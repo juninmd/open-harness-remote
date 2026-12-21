@@ -1,0 +1,91 @@
+name: Tauri client
+
+# Build de release do cliente (Linux, Windows, macOS e Android). Windows conta 2x e
+# macOS 10x no minuto cobrado, entao nao roda mais a cada push em src-tauri/package.json:
+# roda na mao (Actions > Tauri client > Run workflow) ou ao criar uma tag v*.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: tauri-client-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Server opened by the installers. Set it in Settings > Secrets and variables > Actions > Variables.
+env:
+  HARNESS_DESKTOP_DEFAULT_URL: ${{ vars.HARNESS_DESKTOP_DEFAULT_URL }}
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            name: linux
+          - os: windows-latest
+            name: windows
+          - os: macos-latest
+            name: macos
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux Tauri dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev
+      - run: bun install --frozen-lockfile
+      - run: bun tauri build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: harness-remote-${{ matrix.name }}
+          path: src-tauri/target/release/bundle/**
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v4
+      - name: Install Android build tools
+        run: |
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - run: bun install --frozen-lockfile
+      - name: Initialize Tauri Android project
+        run: bun tauri android init --ci --skip-targets-install
+      - name: Use stable Android SDK for the debug client
+        run: |
+          sed -i 's/compileSdk = 37/compileSdk = 36/; s/targetSdk = 37/targetSdk = 36/' src-tauri/gen/android/app/build.gradle.kts
+          grep -q 'compileSdk = 36' src-tauri/gen/android/app/build.gradle.kts
+          grep -q 'targetSdk = 36' src-tauri/gen/android/app/build.gradle.kts
+      - name: Build installable debug Android APK
+        run: bun tauri android build --debug --apk --target aarch64 x86_64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: harness-remote-android-debug-apk
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14

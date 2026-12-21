@@ -1,0 +1,115 @@
+/* Unlayered on purpose: touch, safe-area and small-screen tuning that must beat the harness layer. */
+
+.composer {
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right));
+}
+.conversation-topbar, .terminal-topbar { padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right)); }
+.terminal-main { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+.picker-dialog .sn-dialog__panel { padding-bottom: env(safe-area-inset-bottom); }
+
+/* Pressed voice button: the sticky hover on touch must not swap the background under white text. */
+.composer-buttons button[aria-pressed="true"],
+.composer-buttons button[aria-pressed="true"]:not(:disabled):hover { background: var(--sn-color-btn-danger-bg); color: var(--sn-color-btn-danger-fg); border-color: transparent; }
+
+.palette-input input:focus { box-shadow: none; }
+.palette-input:focus-within { box-shadow: inset 0 -2px 0 var(--accent); }
+kbd { font-family: var(--mono); font-size: var(--text-meta); padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); color: var(--text-muted); }
+
+.terminal-topbar .tone-live .status-dot { background: #46f0c1; }
+.terminal-topbar .tone-busy .status-dot { background: #5cc8ff; }
+.terminal-topbar .tone-paused .status-dot { background: #ffc15e; }
+.terminal-topbar .tone-error .status-dot { background: #ff5d73; }
+
+.fatal-screen { display: grid; gap: 10px; place-content: center; justify-items: start; min-height: 100dvh; max-width: 28rem; margin: 0 auto; padding: 2rem; }
+
+@media (hover: none) {
+  /* No hover on touch: show the copy button under the message instead of floating over its first lines. */
+  .message-actions { position: static; order: 99; justify-self: end; margin-top: -8px; opacity: 0.55; }
+  .message.user .message-actions { justify-self: start; }
+  .message-actions .icon-button { background: transparent; border-color: transparent; color: var(--text-faint); }
+}
+
+/* Terminal helper keys: only where there is no hardware keyboard. */
+.terminal-keys { display: none; }
+
+@media (pointer: coarse) {
+  /* Keyboard hints mean nothing on touch. */
+  .diff-shortcuts { display: none; }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea, .composer textarea { font-size: 16px; }
+  .icon-button { width: 2.75rem; height: 2.75rem; }
+  .button { min-height: 2.75rem; }
+  .button.small, .composer-buttons .button, .preview-toolbar .button, .diff-toolbar .button, .model-pill, .diff-file, .diff-toggle, .rewind-button { min-height: 2.75rem; }
+  .segmented button { min-height: 2.75rem; min-width: 2.75rem; }
+  .session-tabs button { min-height: 2.75rem; }
+  .sidebar-item, .sidebar-new, .sidebar-search { min-height: 2.75rem; }
+  .sidebar-push .sidebar-item { min-height: 2.75rem; }
+  .settings-nav a { min-height: 2.75rem; min-width: 2.75rem; }
+  .message-actions .icon-button { width: 2.75rem; height: 2.75rem; }
+  .settings-card .check-row, .catalog-toggle { min-height: 2.75rem; }
+  .settings-card details summary, .settings-shell details summary { display: flex; align-items: center; min-height: 2.75rem; }
+  .board-chip, .board-card-move select, .queue-card button, .diff-viewed, .composer-editing-bar .button, .conversation-find button, .diff-find .icon-button, .prompt-stash .icon-button, .stash-header .icon-button { min-height: 2.75rem; }
+  .board-card-move select { min-width: 2.75rem; }
+  .terminal-keys { display: flex; gap: 6px; overflow-x: auto; padding: 6px 2px calc(6px + env(safe-area-inset-bottom)); scrollbar-width: none; }
+  .terminal-keys button { flex: none; min-width: 2.75rem; min-height: 2.75rem; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface-2); color: var(--text); font: 0.8125rem var(--mono); }
+  .md-code-copy, .md-code-fold-toggle, .md-table-copy, .md-table-download, .md-table-format { min-height: 2.75rem; }
+  .question-option { min-height: 2.75rem; align-items: center; }
+  .terminal-keys button:active { background: var(--surface-3); }
+  .terminal-main { display: flex; flex-direction: column; }
+  .terminal-main > #terminal { flex: 1; min-height: 0; }
+}
+
+@media (max-width: 900px) {
+  .session-toolbar-meta #context-meter { display: none; }
+  /* Stacked panes stay readable on a phone instead of squeezing side by side. */
+  .session-panes[data-view="both"], .session-panes[data-view="split"] { flex-direction: column; overflow-y: auto; }
+  .session-panes[data-view="both"] > *, .session-panes[data-view="split"] > * {
+    flex: 1 1 auto; min-height: min(26rem, 75dvh); border-left: 0;
+  }
+  .session-panes[data-view="both"] > * + *, .session-panes[data-view="split"] > * + * { border-top: 1px solid var(--border); }
+}
+
+@media (max-width: 767px) {
+  /* Keyboard-aware phone layout: the visual viewport inset lifts the composer above the soft keyboard. */
+  .conversation-shell { height: calc(100dvh - var(--kb-inset, 0px)); }
+
+  /* Markdown tables: keep the label column readable and scroll sideways instead of breaking words. */
+  .md-table table { width: max-content; min-width: 100%; }
+  .md-table th, .md-table td { max-width: 18rem; overflow-wrap: break-word; }
+  .md-table th:first-child, .md-table td:first-child { white-space: nowrap; }
+  .md-table { overscroll-behavior-x: contain; }
+
+  /* Two-column label/value tables read better stacked on a phone; wider tables keep the grid. */
+  .md-table:has(table > tbody > tr > td:nth-child(2):last-child) table,
+  .md-table:has(table > tbody > tr > td:nth-child(2):last-child) tbody { display: block; width: 100%; }
+  .md-table:has(table > tbody > tr > td:nth-child(2):last-child) thead { display: none; }
+  .md-table:has(table > tbody > tr > td:nth-child(2):last-child) tr {
+    display: grid; gap: 0.15rem; padding: 0.6rem 0; border-bottom: 1px solid var(--border);
+  }
+  .md-table:has(table > tbody > tr > td:nth-child(2):last-child) tr:last-child { border-bottom: 0; }
+  .md-table:has(table > tbody > tr > td:nth-child(2):last-child) td { display: block; padding: 0; border: 0; max-width: none; }
+  .md-table:has(table > tbody > tr > td:nth-child(2):last-child) td:first-child { color: var(--text); font-weight: 600; white-space: normal; }
+  .md-table:has(table > tbody > tr > td:nth-child(2):last-child) table,
+  .md-table:has(table > tbody > tr > td:nth-child(2):last-child) tbody { border: 0; }
+}
+
+@media (max-width: 620px) {
+  /* The composer already carries the model picker. */
+  .model-chip { display: none; }
+  .turn-minimap { right: 2px; }
+  .turn-minimap-step, .turn-minimap-preview { display: none; }
+  .turn-minimap-rail { padding: 4px 2px; }
+  .turn-minimap-tick { width: 1.25rem; height: 1rem; }
+  .conversation-find { right: 6px; max-width: calc(100% - 12px); }
+  .conversation-find input { width: 8rem; }
+  .quote-button { min-height: 2.75rem; padding: 0 1rem; }
+  .editor-grid { grid-template-columns: minmax(0, 1fr); }
+  .catalog-item { align-items: flex-start; flex-wrap: wrap; }
+  .pr-card .pr-actions .button { flex: 1; }
+  .diff-toolbar { padding: 8px 10px; }
+  .diff-toolbar .muted { max-width: 42%; }
+  .diff-status { padding-inline: 10px; }
+  .diff-body { font-size: var(--text-meta); }
+  .diff-comment { grid-template-columns: minmax(0, 1fr); padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
+  .diff-comment .button { width: 100%; }
+}

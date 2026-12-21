@@ -1,0 +1,35 @@
+/* Tailwind v4 on top of the existing design tokens. Preflight is intentionally not imported yet:
+   the harness layer keeps its own reset until every screen has moved to utilities. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* Only our palette and breakpoints exist as utilities: no stray default colours in the bundle. */
+@theme {
+  --color-*: initial;
+  --breakpoint-*: initial;
+  --breakpoint-sm: 620px;
+  --breakpoint-md: 900px;
+  --breakpoint-lg: 1080px;
+}
+
+/* `inline`: the tokens change with the active Sonido skin at runtime, so utilities must keep pointing at the variables. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-elevated: var(--bg-elevated);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-fg: var(--text);
+  --color-fg-muted: var(--text-muted);
+  --color-fg-faint: var(--text-faint);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-live: var(--live);
+  --color-busy: var(--busy);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+  --font-mono: var(--mono);
+  --font-sans: var(--sans);
+}

@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>Harness — Protótipo final</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <defs>
+      <symbol id="i-logo" viewBox="0 0 24 24"><path d="M7 5.5h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z" fill="currentColor" opacity=".22"/><path d="M8.5 9.5h7M8.5 12.5h5M8.5 15.5h3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m14.5 15.2 1.6 1.6 2.4-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></g></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></g></symbol>
+      <symbol id="i-message" viewBox="0 0 24 24"><path d="M21 14a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+      <symbol id="i-split" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M12 12h9"/></g></symbol>
+      <symbol id="i-diff" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 4v16M17 4v16M7 8h4M13 16h4M7 12h2M15 8h2"/></g></symbol>
+      <symbol id="i-pr" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M6 8.2v7.6M18 15.8V9a3 3 0 0 0-3-3h-3M10.5 4.5 8 7l2.5 2.5"/></g></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 17.36 1.7 1.7 0 0 0 14 18.92V19a2 2 0 1 1-4 0v-.11A1.7 1.7 0 0 0 8.97 17.36a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15 1.7 1.7 0 0 0 3.08 13.97H3a2 2 0 1 1 0-4h.11A1.7 1.7 0 0 0 4.7 8.97 1.7 1.7 0 0 0 4.36 7.1l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.64 1.7 1.7 0 0 0 10.03 3.08V3a2 2 0 1 1 4 0v.11A1.7 1.7 0 0 0 15.03 4.64a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.6.68 1.03 1.3 1.03H21a2 2 0 1 1 0 4h-.21A1.7 1.7 0 0 0 19.4 15Z"/></g></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7"><rect x="7" y="2.8" width="10" height="18.4" rx="2.4"/><path d="M10.8 18.6h2.4"/></g></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 7 4.5 4.5L5 16M12 17h7"/></g></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.5 3.6 5.4 3.6 8.5s-1.2 6-3.6 8.5c-2.4-2.5-3.6-5.4-3.6-8.5s1.2-6 3.6-8.5Z"/></g></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 10.5 13.5M21 3l-6.8 18-3.7-7.5L3 9.8 21 3Z"/></g></symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/></g></symbol>
+      <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m20.7 12.6-8.4 8.4a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 6.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 4.3 2.8 17.3A2 2 0 0 0 4.5 20h15a2 2 0 0 0 1.7-2.7L13.7 4.3a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 16.5h.01"/></g></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3.5 13.7 9l5.5 1.7-5.5 1.7L12 18l-1.7-5.6L4.8 10.7 10.3 9 12 3.5Z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></g></symbol>
+      <symbol id="i-branch" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 8.2v7.6M18 10.2c0 3-2 4.4-5 4.8"/></g></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v5h-5M4 19v-5h5"/><path d="M6.1 9a7 7 0 0 1 11.6-2.6L20 9M4 15l2.3 2.6A7 7 0 0 0 17.9 15"/></g></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></symbol>
+      <symbol id="i-external" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></g></symbol>
+      <symbol id="i-key" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15.5" r="3.5"/><path d="m10.5 13 8-8M15.5 8l2.5 2.5M18 5.5 20.5 8"/></g></symbol>
+      <symbol id="i-server" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01" stroke-linecap="round"/></g></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></g></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5"/></g></symbol>
+    </defs>
+  </svg>
+
+  <div class="app" id="app">
+    <aside class="sidebar" aria-label="Navegação principal">
+      <button class="brand" data-route="overview" type="button">
+        <span class="brand-mark"><svg class="icon"><use href="#i-logo"/></svg></span>
+        <span class="brand-copy"><strong>Harness</strong><small>Agent control plane</small></span>
+        <span class="brand-badge">PROTÓTIPO</span>
+      </button>
+
+      <button class="search-trigger" id="open-palette" type="button">
+        <svg class="icon"><use href="#i-search"/></svg><span>Buscar ou executar…</span><kbd>⌘K</kbd>
+      </button>
+      <button class="new-thread" id="open-new" type="button"><svg class="icon"><use href="#i-plus"/></svg>Nova thread</button>
+
+      <nav class="nav" aria-label="Áreas do produto">
+        <button class="nav-item" data-route="overview" type="button"><svg class="icon"><use href="#i-grid"/></svg><span>Visão geral</span><kbd>⌘1</kbd></button>
+        <button class="nav-item" data-route="thread" type="button"><svg class="icon"><use href="#i-message"/></svg><span>Thread</span><kbd>⌘2</kbd></button>
+        <button class="nav-item" data-route="split" type="button"><svg class="icon"><use href="#i-split"/></svg><span>Split workspace</span><kbd>⌘3</kbd></button>
+        <button class="nav-item" data-route="diff" type="button"><svg class="icon"><use href="#i-diff"/></svg><span>Revisão</span><span class="nav-count">3 arquivos</span></button>
+        <button class="nav-item" data-route="prs" type="button"><svg class="icon"><use href="#i-pr"/></svg><span>Pull requests</span><span class="nav-count tone-live">2 abertos</span></button>
+        <button class="nav-item" data-route="providers" type="button"><svg class="icon"><use href="#i-settings"/></svg><span>Providers</span></button>
+        <button class="nav-item" data-route="mobile" type="button"><svg class="icon"><use href="#i-phone"/></svg><span>Companion mobile</span></button>
+      </nav>
+
+      <div class="sidebar-section">
+        <div class="sidebar-heading"><span>Workspaces</span><button class="icon-button" id="open-new-2" type="button" aria-label="Novo workspace"><svg class="icon"><use href="#i-plus"/></svg></button></div>
+        <div id="workspace-list">
+          <p class="project-label">acme/storefront</p>
+          <button class="workspace is-active" data-workspace="checkout" type="button">
+            <span class="ws-copy"><strong data-ws-title>Revisar fluxo de checkout</strong><small><span data-ws-branch>fix/checkout-a11y</span></small></span>
+            <span class="dot live"></span>
+          </button>
+          <button class="workspace" data-workspace="oauth" type="button">
+            <span class="ws-copy"><strong>Migrar autenticação</strong><small>harness/oauth-migration</small></span><span class="ws-badge">PR #128</span>
+          </button>
+          <p class="project-label">acme/harness-remote</p>
+          <button class="workspace" data-workspace="remote" type="button">
+            <span class="ws-copy"><strong>Protótipo final</strong><small>feat/final-prototype</small></span><span class="dot paused"></span>
+          </button>
+          <button class="workspace" data-workspace="billing" type="button">
+            <span class="ws-copy"><strong>Corrigir billing</strong><small>harness/billing-tests</small></span><span class="ws-badge">PR #93</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="sidebar-usage">
+        <div class="usage-row"><span>OpenCode Go · 5h</span><b>42%</b></div>
+        <div class="meter"><span style="--value:42%"></span></div>
+        <div class="usage-row muted"><span>Reinicia em 2h 48m</span><button class="linklike" data-route="providers" type="button">Gerenciar</button></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="account" data-route="providers" type="button">
+          <span class="avatar">A</span><span class="account-copy"><strong>acme</strong><small>Conta pessoal</small></span><svg class="icon dim"><use href="#i-chevron"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="crumbs">
+          <span data-crumb-project>acme/storefront</span>
+          <span class="sep">/</span>
+          <strong data-ws-title>Revisar fluxo de checkout</strong>
+          <span class="branch-chip"><svg class="icon"><use href="#i-branch"/></svg><span data-ws-branch>fix/checkout-a11y</span></span>
+        </div>
+        <div class="topbar-actions">
+          <span class="env-pill"><span class="dot live"></span>minikube · 1/2 vagas</span>
+          <div class="segmented" role="tablist" aria-label="Modo de trabalho">
+            <button data-route="thread" type="button"><svg class="icon"><use href="#i-message"/></svg>Chat</button>
+            <button data-route="split" type="button"><svg class="icon"><use href="#i-split"/></svg>Split</button>
+            <button data-route="diff" type="button"><svg class="icon"><use href="#i-diff"/></svg>Diff</button>
+          </div>
+          <button class="button ghost" data-route="mobile" type="button"><svg class="icon"><use href="#i-phone"/></svg><span class="hide-sm">Mobile</span></button>
+          <button class="button primary" id="commit-pr" type="button"><svg class="icon"><use href="#i-pr"/></svg>Commit &amp; PR</button>
+        </div>
+      </header>
+
+      <!-- OVERVIEW -->
+      <main class="view" id="view-overview">
+        <section class="hero">
+          <div>
+            <p class="eyebrow">Agent development environment</p>
+            <h1>Envie trabalho para vários agentes.<br><span>Continue no comando.</span></h1>
+            <p class="hero-copy">Cada thread tem workspace isolado, branch própria, diff revisável e um botão para publicar. Chat, terminal, browser e PR ficam no mesmo lugar.</p>
+            <div class="hero-actions">
+              <button class="button primary large" data-route="thread" type="button"><svg class="icon"><use href="#i-message"/></svg>Abrir thread ativa</button>
+              <button class="button ghost large" data-route="split" type="button"><svg class="icon"><use href="#i-split"/></svg>Ver split workspace</button>
+            </div>
+          </div>
+          <div class="fleet-card" aria-label="Atividade da frota">
+            <div class="card-head"><strong>Frota agora</strong><span class="chip live"><span class="dot live"></span>2 executando</span></div>
+            <button class="fleet-row" data-route="thread" data-workspace-link="checkout" type="button">
+              <span class="fleet-icon live"><svg class="icon"><use href="#i-activity"/></svg></span>
+              <span class="fleet-copy"><strong>checkout</strong><small>Aguarda sua aprovação para rodar os testes</small></span><time>agora</time>
+            </button>
+            <button class="fleet-row" data-route="diff" data-workspace-link="oauth" type="button">
+              <span class="fleet-icon accent"><svg class="icon"><use href="#i-check"/></svg></span>
+              <span class="fleet-copy"><strong>oauth</strong><small>Diff pronto · 9 checks, 4 aprovados</small></span><time>2m</time>
+            </button>
+            <button class="fleet-row" data-route="prs" type="button">
+              <span class="fleet-icon paused"><svg class="icon"><use href="#i-pr"/></svg></span>
+              <span class="fleet-copy"><strong>billing</strong><small>PR #93 · checks verdes, aguardando revisão</small></span><time>1h</time>
+            </button>
+          </div>
+        </section>
+
+        <section class="section-head"><div><h2>Workspaces em andamento</h2><p>Troque de contexto sem perder a conversa, o terminal ou o diff.</p></div><button class="button ghost" id="open-new-3" type="button"><svg class="icon"><use href="#i-plus"/></svg>Novo workspace</button></section>
+        <div class="workspace-grid">
+          <article class="ws-card">
+            <div class="ws-card-top"><span class="chip live"><span class="dot live"></span>Em execução</span><time>há 2 min</time></div>
+            <h3>Revisar fluxo de checkout</h3><p>acme/storefront · correção de acessibilidade no AddressForm.</p>
+            <div class="meta-row"><span><svg class="icon"><use href="#i-branch"/></svg>fix/checkout-a11y</span><span>+128 −34</span></div>
+            <div class="card-actions"><button class="button primary small" data-route="thread" data-workspace-link="checkout" type="button">Continuar thread</button><button class="button ghost small" data-route="split" data-workspace-link="checkout" type="button">Abrir split</button></div>
+          </article>
+          <article class="ws-card">
+            <div class="ws-card-top"><span class="chip accent">Revisão</span><time>há 15 min</time></div>
+            <h3>Migrar autenticação</h3><p>acme/api · OAuth com PKCE, sessões e allowlist.</p>
+            <div class="meta-row"><span><svg class="icon"><use href="#i-branch"/></svg>harness/oauth</span><span>PR #128</span></div>
+            <div class="card-actions"><button class="button primary small" data-route="diff" data-workspace-link="oauth" type="button">Revisar diff</button><button class="button ghost small" data-route="prs" type="button">Ver checks</button></div>
+          </article>
+          <article class="ws-card">
+            <div class="ws-card-top"><span class="chip paused">Parada</span><time>ontem</time></div>
+            <h3>Protótipo final</h3><p>acme/harness-remote · nova superfície inspirada em Orca e T3.</p>
+            <div class="meta-row"><span><svg class="icon"><use href="#i-branch"/></svg>feat/final-prototype</span><span>3 arquivos</span></div>
+            <div class="card-actions"><button class="button ghost small" data-route="thread" data-workspace-link="remote" type="button">Retomar</button><button class="button ghost small" data-route="providers" type="button">Providers</button></div>
+          </article>
+        </div>
+
+        <section class="overview-lower">
+          <div class="panel">
+            <div class="card-head"><strong>Atividade recente</strong><button class="linklike" data-route="prs" type="button">Ver PRs</button></div>
+            <div class="timeline">
+              <div><span class="dot live"></span><p><b>checkout</b> concluiu a leitura do formulário <small>há 2 min · AddressForm.tsx</small></p></div>
+              <div><span class="dot paused"></span><p><b>oauth</b> precisa de aprovação para executar os testes <small>há 4 min · shell</small></p></div>
+              <div><span class="dot accent"></span><p><b>billing</b> abriu o PR #93 <small>há 1 h · 12/12 checks</small></p></div>
+            </div>
+          </div>
+          <div class="panel usage-panel">
+            <div class="card-head"><strong>Uso conectado</strong><button class="linklike" data-route="providers" type="button">Gerenciar</button></div>
+            <div class="usage-line"><span>Janela de 5 horas</span><b>42%</b></div><div class="meter"><span style="--value:42%"></span></div>
+            <div class="usage-line"><span>Semana</span><b>59%</b></div><div class="meter"><span style="--value:59%"></span></div>
+            <div class="usage-line"><span>Mês</span><b>31%</b></div><div class="meter"><span class="soft" style="--value:31%"></span></div>
+          </div>
+        </section>
+      </main>
+
+      <!-- THREAD -->
+      <main class="view" id="view-thread">
+        <div class="thread-layout">
+          <section class="thread-main" aria-label="Conversa do workspace">
+            <div class="thread-scroll" id="thread-scroll">
+              <div class="chat-lane" id="chat-lane">
+                <article class="message user">
+                  <div class="message-head"><span class="avatar small">J</span><span>Você</span><time>agora</time></div>
+                  <div class="bubble">Analise o fluxo de <b>checkout</b> e proponha uma melhoria de acessibilidade. Considere leitores de tela e navegação por teclado.</div>
+                </article>
+                <article class="message assistant">
+                  <div class="message-head"><span class="avatar small accent"><svg class="icon"><use href="#i-spark"/></svg></span><span>OpenCode</span><time>há 9 min</time><button class="icon-button copy-btn" type="button" aria-label="Copiar mensagem"><svg class="icon"><use href="#i-copy"/></svg></button></div>
+                  <div class="message-body">
+                    <h3>Diagnóstico</h3>
+                    <p>Encontrei três pontos no componente <code>AddressForm.tsx</code>:</p>
+                    <ul><li>O CEP não anuncia o formato esperado.</li><li>O botão de continuar não recebe foco após a validação.</li><li>O erro não está ligado ao input via <code>aria-describedby</code>.</li></ul>
+                    <div class="code-block"><span>TypeScript</span><pre>export function AddressForm() {
+  const [error, setError] = useState&lt;string&gt;();
+  return &lt;form aria-label="Endereço de entrega"&gt;…&lt;/form&gt;;
+}</pre></div>
+                    <p>Vou aplicar a correção e rodar os testes do pacote.</p>
+                  </div>
+                </article>
+                <details class="tool-card" open>
+                  <summary><svg class="icon"><use href="#i-terminal"/></svg><span>src/checkout/AddressForm.tsx</span><span class="tool-status completed">concluída</span></summary>
+                  <pre>Read 64 lines · 3 pontos de acessibilidade identificados</pre>
+                </details>
+                <article class="approval-card" id="approval-card">
+                  <div class="approval-head"><svg class="icon"><use href="#i-alert"/></svg><strong>Autorização necessária · shell</strong><span>echo harness-tool-ok</span></div>
+                  <p>O agente quer executar um comando no workspace isolado.</p>
+                  <div class="approval-actions">
+                    <button class="button primary small" data-approve="once" type="button"><svg class="icon"><use href="#i-check"/></svg>Permitir uma vez</button>
+                    <button class="button ghost small" data-approve="always" type="button">Permitir sempre</button>
+                    <button class="button danger small" data-approve="reject" type="button"><svg class="icon"><use href="#i-x"/></svg>Recusar</button>
+                  </div>
+                  <p class="approval-result" hidden></p>
+                </article>
+                <article class="message user">
+                  <div class="message-head"><span class="avatar small">J</span><span>Você</span><time>há 3 min</time></div>
+                  <div class="bubble">Aplique a correção e rode os testes do pacote <code>checkout</code>.</div>
+                </article>
+                <article class="message assistant">
+                  <div class="message-head"><span class="avatar small accent"><svg class="icon"><use href="#i-spark"/></svg></span><span>OpenCode</span><time>agora</time></div>
+                  <div class="message-body"><p>Correção aplicada: erro ligado ao campo, foco no primeiro inválido e formato do CEP anunciado. Os testes estão em execução.</p></div>
+                </article>
+              </div>
+            </div>
+            <form class="composer" id="thread-composer">
+              <div class="composer-box">
+                <label class="sr-only" for="prompt">Mensagem para o agente</label>
+                <textarea id="prompt" rows="2" placeholder="Pergunte, use /comando ou @arquivo…"></textarea>
+                <div class="composer-bar">
+                  <div class="composer-tools">
+                    <button class="icon-button" type="button" aria-label="Anexar" data-toast="Anexo simulado adicionado ao prompt"><svg class="icon"><use href="#i-paperclip"/></svg></button>
+                    <button class="icon-button" type="button" aria-label="Ditado por voz" data-toast="Ditado ativado (simulado)"><svg class="icon"><use href="#i-mic"/></svg></button>
+                    <span class="hint">Enter envia · Shift+Enter quebra · / comando · @ menção</span>
+                  </div>
+                  <div class="composer-actions">
+                    <button class="model-chip" id="model-picker" type="button"><span data-model-label>opencode-go/kimi-k2.5</span><svg class="icon"><use href="#i-chevron"/></svg></button>
+                    <button class="button primary" type="submit"><svg class="icon"><use href="#i-send"/></svg>Enviar</button>
+                  </div>
+                </div>
+              </div>
+            </form>
+          </section>
+
+          <aside class="inspector" aria-label="Detalhes do workspace">
+            <div class="tabs" role="tablist" aria-label="Inspector">
+              <button class="is-active" data-tab="changes" type="button">Mudanças</button>
+              <button data-tab="preview" type="button">Preview</button>
+              <button data-tab="details" type="button">Detalhes</button>
+            </div>
+            <div class="tab-panel is-active" data-panel="changes">
+              <div class="change-summary"><strong>3 arquivos</strong><span class="add">+128</span><span class="del">−34</span></div>
+              <div class="file-bars">
+                <button class="file-row" data-route="diff" type="button"><span>AddressForm.tsx</span><span class="add">+64 −8</span></button>
+                <button class="file-row" data-route="diff" type="button"><span>validators.ts</span><span class="add">+41 −12</span></button>
+                <button class="file-row" data-route="diff" type="button"><span>checkout.test.ts</span><span class="add">+23 −14</span></button>
+              </div>
+              <button class="button primary block" data-route="diff" type="button">Revisar diff completo</button>
+            </div>
+            <div class="tab-panel" data-panel="preview">
+              <div class="mini-browser">
+                <div class="browser-bar"><span class="dot live"></span><span>localhost:5173/checkout</span><svg class="icon"><use href="#i-external"/></svg></div>
+                <div class="mini-page"><p class="eyebrow">Checkout</p><h3>Endereço de entrega</h3><div class="fake-field">Nome completo</div><div class="fake-field">CEP · 00000-000</div><button class="button primary small" type="button" data-toast="Preview interativa está no Split workspace" data-route-link="split">Abrir no split</button></div>
+              </div>
+            </div>
+            <div class="tab-panel" data-panel="details">
+              <dl class="details-list">
+                <div><dt>Projeto</dt><dd data-crumb-project>acme/storefront</dd></div>
+                <div><dt>Branch</dt><dd data-ws-branch>fix/checkout-a11y</dd></div>
+                <div><dt>Base</dt><dd>main</dd></div>
+                <div><dt>Ambiente</dt><dd>minikube · harness-sessions</dd></div>
+                <div><dt>Contexto</dt><dd>68k / 200k tokens</dd></div>
+              </dl>
+              <div class="meter"><span style="--value:34%"></span></div>
+              <button class="button ghost block" data-route="providers" type="button">Configurar modelo</button>
+            </div>
+          </aside>
+        </div>
+      </main>
+
+      <!-- SPLIT -->
+      <main class="view" id="view-split">
+        <div class="split-grid">
+          <section class="pane thread-pane">
+            <header class="pane-head"><span class="dot live"></span><strong>Thread</strong><span class="muted">resumo vivo</span><button class="icon-button" data-route="thread" type="button" aria-label="Abrir thread completa"><svg class="icon"><use href="#i-external"/></svg></button></header>
+            <div class="mini-thread">
+              <div class="mini-msg user">Corrija o formulário de checkout e valide os testes.</div>
+              <div class="mini-msg assistant"><b>OpenCode</b><p>Três correções de acessibilidade aplicadas. Aguardando aprovação do shell.</p><span class="chip paused">aguarda aprovação</span></div>
+              <div class="mini-msg assistant"><b>OpenCode</b><p>AddressForm.tsx atualizado · validators.ts atualizado.</p></div>
+            </div>
+            <form class="mini-composer" id="split-form"><input id="split-prompt" placeholder="Mensagem rápida para a thread…" aria-label="Mensagem rápida"><button class="icon-button" type="submit" aria-label="Enviar"><svg class="icon"><use href="#i-send"/></svg></button></form>
+          </section>
+          <section class="pane terminal-pane">
+            <header class="pane-head"><svg class="icon"><use href="#i-terminal"/></svg><strong>Terminal</strong><span class="muted">/session/workspace</span><span class="chip live">conectado</span></header>
+            <div class="terminal-output" id="terminal-output" aria-live="polite">
+              <p><span class="term-dim">$</span> pnpm test src/checkout</p>
+              <p class="term-ok">✓ checkout valida CEP</p>
+              <p class="term-ok">✓ checkout mantém foco no erro</p>
+              <p><span class="term-dim">2 passed</span> · 95ms</p>
+              <p class="term-dim">Pronto no prompt. Digite um comando abaixo.</p>
+            </div>
+            <form class="terminal-input" id="terminal-form"><span>$</span><input id="terminal-command" placeholder="git status · pnpm dev · bun test" aria-label="Comando do terminal" autocomplete="off"><button class="icon-button" type="submit" aria-label="Executar"><svg class="icon"><use href="#i-send"/></svg></button></form>
+          </section>
+          <section class="pane browser-pane">
+            <header class="pane-head"><svg class="icon"><use href="#i-globe"/></svg><strong>Browser</strong><span class="chip accent">preview isolada</span></header>
+            <form class="browser-bar-form" id="browser-form"><span class="dot live"></span><input id="browser-url" value="localhost:5173/checkout" aria-label="URL da prévia"><button class="button ghost small" type="submit">Recarregar</button></form>
+            <div class="browser-page" id="browser-page">
+              <div class="browser-page-head"><p class="eyebrow">Checkout</p><button class="button ghost small" id="design-mode" type="button" aria-pressed="false"><svg class="icon"><use href="#i-spark"/></svg>Design mode</button></div>
+              <h3 id="browser-title">Endereço de entrega</h3>
+              <div class="fake-field" data-selector="#full-name">Jordan Lee</div><div class="fake-field" data-selector="#street">Rua das Flores, 123</div><div class="fake-field" data-selector="#cep">CEP · 01310-000</div>
+              <button class="button primary" type="button" data-toast="Continuar para pagamento (simulado)">Continuar para pagamento</button>
+              <p class="preview-note">A prévia roda dentro do pod e é servida por subdomínio assinado.</p>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <!-- DIFF -->
+      <main class="view" id="view-diff">
+        <div class="diff-layout">
+          <aside class="panel files-panel">
+            <div class="card-head"><strong>Arquivos alterados</strong><span class="badge">3</span></div>
+            <button class="file-item is-active" data-file="form" type="button"><span>AddressForm.tsx</span><b class="add">+64 −8</b></button>
+            <button class="file-item" data-file="validators" type="button"><span>validators.ts</span><b class="add">+41 −12</b></button>
+            <button class="file-item" data-file="tests" type="button"><span>checkout.test.ts</span><b class="add">+23 −14</b></button>
+            <div class="panel-actions"><button class="button primary block" id="open-pr-from-diff" type="button"><svg class="icon"><use href="#i-pr"/></svg>Commit &amp; abrir PR</button></div>
+          </aside>
+          <section class="panel diff-panel">
+            <header class="diff-head"><div><strong id="diff-title">src/checkout/AddressForm.tsx</strong><span class="muted">há 2 min · agente editou</span></div><div class="diff-stats"><span class="add">+64</span><span class="del">−8</span></div></header>
+            <div class="diff-body" id="diff-body" aria-label="Diff"></div>
+            <form class="comment-box" id="comment-form">
+              <label for="review-comment">Comentário para o agente</label>
+              <textarea id="review-comment" rows="2" placeholder="Peça um ajuste, aponte um risco ou aprove o comportamento…"></textarea>
+              <div class="comment-actions"><button class="button ghost" type="button" data-toast="Mudanças solicitadas enviadas para a thread">Solicitar mudanças</button><button class="button primary" type="submit">Comentar</button></div>
+            </form>
+            <div class="review-comments" id="review-comments"><p><b>Você</b> manteve o foco no campo inválido após o erro? <small>agora</small></p></div>
+          </section>
+        </div>
+      </main>
+
+      <!-- PRS -->
+      <main class="view" id="view-prs">
+        <section class="section-head"><div><h2>Pull requests &amp; pipelines</h2><p>Estado e checks das branches criadas pelas threads.</p></div><button class="button ghost" id="refresh-prs" type="button"><svg class="icon"><use href="#i-refresh"/></svg>Atualizar</button></section>
+        <div class="segmented" id="pr-filters"><button class="is-active" data-filter="all" type="button">Todos</button><button data-filter="open" type="button">Abertos</button><button data-filter="merged" type="button">Integrados</button></div>
+        <div class="pr-list" id="pr-list">
+          <article class="pr-card" data-state="open">
+            <div><div class="pr-title-row"><span class="chip paused">Aberto</span><h3>Migrar autenticação para OAuth</h3></div><p>acme/api · harness/oauth-migration · PR #128</p><div class="check-row"><span class="check pending">Pipeline em execução · 4/9</span><span class="muted">atualizado há 2 min</span></div></div>
+            <div class="pr-actions"><button class="button ghost small" data-route="diff" data-workspace-link="oauth" type="button">Revisar</button><button class="button ghost small" type="button" data-toast="PR #128 aberto em nova aba (simulado)"><svg class="icon"><use href="#i-external"/></svg>Abrir</button></div>
+          </article>
+          <article class="pr-card" data-state="open">
+            <div><div class="pr-title-row"><span class="chip live">Checks verdes</span><h3>Corrigir testes do pipeline de billing</h3></div><p>acme/billing · harness/billing-tests · PR #93</p><div class="check-row"><span class="check success">12/12 checks aprovados</span><span class="muted">pronto para revisão</span></div></div>
+            <div class="pr-actions"><button class="button primary small" data-route="diff" data-workspace-link="billing" type="button">Revisar</button><button class="button ghost small" type="button" data-toast="PR #93 aberto em nova aba (simulado)"><svg class="icon"><use href="#i-external"/></svg>Abrir</button></div>
+          </article>
+          <article class="pr-card" data-state="merged">
+            <div><div class="pr-title-row"><span class="chip accent">Integrado</span><h3>Documentar arquitetura do gateway</h3></div><p>acme/gateway · harness/gateway-docs · PR #77</p><div class="check-row"><span class="check success">8/8 checks aprovados</span><span class="muted">há 2 dias</span></div></div>
+            <div class="pr-actions"><button class="button ghost small" data-route="diff" data-workspace-link="remote" type="button">Ver diff</button></div>
+          </article>
+        </div>
+      </main>
+
+      <!-- PROVIDERS -->
+      <main class="view" id="view-providers">
+        <section class="section-head"><div><h2>Providers, modelos e uso</h2><p>Credenciais cifradas no banco e injetadas por sessão. Nada aqui é real neste protótipo.</p></div><button class="button primary" id="save-providers" type="button"><svg class="icon"><use href="#i-check"/></svg>Salvar</button></section>
+        <div class="providers-grid">
+          <article class="provider-card">
+            <div class="provider-head"><span class="provider-icon accent"><svg class="icon"><use href="#i-spark"/></svg></span><div><h3>OpenCode Go</h3><p>kimi-k2.5 · luna</p></div><span class="chip live">conectado</span></div>
+            <label>API key<input type="password" value="oc_live_demo" aria-label="Chave OpenCode Go"></label>
+            <div class="quota"><div class="usage-line"><span>5 horas</span><b>42%</b></div><div class="meter"><span style="--value:42%"></span></div><small>Reinicia em 2h 48m</small></div>
+            <div class="quota"><div class="usage-line"><span>Semana</span><b>59%</b></div><div class="meter"><span style="--value:59%"></span></div><small>Reinicia em 4d 6h</small></div>
+          </article>
+          <article class="provider-card">
+            <div class="provider-head"><span class="provider-icon"><svg class="icon"><use href="#i-server"/></svg></span><div><h3>LiteLLM</h3><p>gateway OpenAI-compatible</p></div><label class="switch"><input type="checkbox" checked aria-label="Ativar LiteLLM"><span></span></label></div>
+            <label>URL base<input value="https://llm.exemplo.com" aria-label="URL LiteLLM"></label>
+            <label>Modelo padrão<select id="provider-model"><option>cloud/deepseek-v4-flash</option><option>opencode-go/kimi-k2.5</option><option>openai/gpt-5</option></select></label>
+            <p class="muted small">Modelos são descobertos do gateway e selecionáveis no meio da thread.</p>
+          </article>
+          <article class="provider-card">
+            <div class="provider-head"><span class="provider-icon"><svg class="icon"><use href="#i-branch"/></svg></span><div><h3>GitHub</h3><p>acme · 100 repositórios</p></div><span class="chip live">conectado</span></div>
+            <label>Token<input type="password" value="github_pat_demo" aria-label="Token GitHub"></label>
+            <p class="muted small">Clona em branch isolada, publica a branch sem expor o token ao agente e abre o PR.</p>
+            <div class="provider-actions"><button class="button ghost small" type="button" data-toast="Repositórios GitHub atualizados (simulado)">Atualizar repositórios</button></div>
+          </article>
+          <article class="provider-card">
+            <div class="provider-head"><span class="provider-icon paused"><svg class="icon"><use href="#i-key"/></svg></span><div><h3>GitLab</h3><p>gitlab.com · não configurado</p></div><label class="switch"><input type="checkbox" aria-label="Ativar GitLab"><span></span></label></div>
+            <label>Domínio<input value="https://gitlab.com" aria-label="Domínio GitLab"></label>
+            <label>Token<input type="password" placeholder="Opcional" aria-label="Token GitLab"></label>
+            <p class="muted small">Projetos self-hosted entram pelo mesmo seletor de repositório.</p>
+          </article>
+        </div>
+      </main>
+
+      <!-- MOBILE -->
+      <main class="view" id="view-mobile">
+        <div class="mobile-layout">
+          <section class="mobile-copy">
+            <p class="eyebrow">Companion</p><h1>Quando um agente precisa de você, a resposta cabe em um toque.</h1>
+            <p>O celular não é um terminal menor. Ele mostra apenas o que exige decisão: aprovações, workers concluídos, checks e o próximo passo.</p>
+            <ul class="feature-list">
+              <li><svg class="icon"><use href="#i-check"/></svg>Aprovar comando sem abrir o laptop</li>
+              <li><svg class="icon"><use href="#i-activity"/></svg>Acompanhar workers e quotas</li>
+              <li><svg class="icon"><use href="#i-pr"/></svg>Receber PR pronto para revisão</li>
+            </ul>
+            <button class="button primary" data-route="thread" type="button">Voltar para a thread</button>
+          </section>
+          <div class="phone" aria-label="Prévia do aplicativo mobile">
+            <div class="phone-notch"></div>
+            <div class="phone-head"><span>9:41</span><strong>Harness</strong><span class="dot live"></span></div>
+            <div class="phone-card alert">
+              <span class="chip paused">Precisa de você</span>
+              <h3>checkout · aprovar shell</h3><p><code>echo harness-tool-ok</code></p>
+              <div class="phone-actions"><button class="button primary small" id="phone-approve" type="button">Permitir uma vez</button><button class="button ghost small" id="phone-reject" type="button">Recusar</button></div>
+              <p class="phone-result" id="phone-result" hidden></p>
+            </div>
+            <div class="phone-card"><span class="chip live">Concluído</span><h3>billing</h3><p>PR #93 pronto · 12/12 checks</p></div>
+            <div class="phone-card"><div class="usage-line"><span>Go · 5h</span><b>42%</b></div><div class="meter"><span style="--value:42%"></span></div><small>Reinicia em 2h 48m</small></div>
+            <div class="phone-nav"><span class="is-active">Threads</span><span>PRs</span><span>Uso</span></div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="palette" hidden>
+    <div class="palette" role="dialog" aria-modal="true" aria-label="Paleta de comandos">
+      <div class="palette-input"><svg class="icon"><use href="#i-search"/></svg><input id="palette-search" placeholder="Buscar workspace, ação ou tela…" aria-label="Buscar na paleta"><kbd>esc</kbd></div>
+      <div class="palette-list" id="palette-list">
+        <button data-palette-route="overview" type="button"><strong>Visão geral</strong><span>Frota, uso e workspaces</span><kbd>⌘1</kbd></button>
+        <button data-palette-route="thread" type="button"><strong>Abrir thread</strong><span>checkout · fix/checkout-a11y</span><kbd>⌘2</kbd></button>
+        <button data-palette-route="split" type="button"><strong>Split workspace</strong><span>Chat, terminal e browser</span><kbd>⌘3</kbd></button>
+        <button data-palette-route="diff" type="button"><strong>Revisar diff</strong><span>3 arquivos alterados</span><kbd>⌘4</kbd></button>
+        <button data-palette-route="prs" type="button"><strong>Pull requests</strong><span>2 abertos · 1 integrado</span><kbd>⌘5</kbd></button>
+        <button data-palette-route="providers" type="button"><strong>Providers e modelos</strong><span>Go, LiteLLM, GitHub, GitLab</span><kbd>⌘6</kbd></button>
+        <button data-palette-route="mobile" type="button"><strong>Companion mobile</strong><span>Aprovações em um toque</span><kbd>⌘7</kbd></button>
+        <button data-palette-new type="button"><strong>Nova thread</strong><span>Criar workspace isolado</span><kbd>N</kbd></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="new-modal" hidden>
+    <form class="modal" id="new-form" role="dialog" aria-modal="true" aria-labelledby="new-title">
+      <header><div><p class="eyebrow">Novo workspace</p><h2 id="new-title">Criar thread isolada</h2><p class="muted">Pod, PVC, branch e conversa próprios desde o primeiro segundo.</p></div><button class="icon-button" id="close-new" type="button" aria-label="Fechar"><svg class="icon"><use href="#i-x"/></svg></button></header>
+      <label>Título<input id="new-title-input" required placeholder="Ex.: Corrigir regressão no login" maxlength="80"></label>
+      <label>Projeto<select id="new-project"><option>acme/storefront</option><option>acme/api</option><option>acme/harness-remote</option><option>Sem repositório</option></select></label>
+      <label>Modelo<select id="new-model"><option>opencode-go/kimi-k2.5</option><option>cloud/deepseek-v4-flash</option><option>openai/gpt-5</option></select></label>
+      <div class="modal-actions"><button class="button ghost" id="cancel-new" type="button">Cancelar</button><button class="button primary" type="submit"><svg class="icon"><use href="#i-plus"/></svg>Criar workspace</button></div>
+    </form>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="dark light">
+    <title>Harness Remote</title>
+    <meta name="theme-color" content="#0f1013">
+    <meta name="description" content="Controle sessões OpenCode isoladas em Kubernetes de qualquer dispositivo.">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Harness">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <style>@layer theme, base, sonido.tokens, sonido.base, components, harness, sonido.components, sonido.motion, utilities; /* cascade order: Tailwind theme/base < Sonido tokens/base < harness < Sonido components < Tailwind utilities (the minifier drops statement-only @layer) */</style>
+    <script src="/theme-init.js" data-storage-key="harness-appearance"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/main.tsx"></script>
+  </body>
+</html>

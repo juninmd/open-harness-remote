@@ -1,0 +1,285 @@
+# Local homologation stack for minikube.
+#
+#   minikube start --driver=docker --cpus=6 --memory=8192 --disk-size=30g
+#   docker build -t harness-remote:dev .
+#   minikube image load harness-remote:dev
+#   minikube image load ghcr.io/juninmd/open-harness-remote-runner:2.4.5-tools4
+#   kubectl apply -f deploy/minikube.yaml
+#   kubectl -n harness-system rollout status deploy/harness-remote
+#   kubectl -n harness-system port-forward svc/harness-remote 8080:80
+#   openssl req -x509 -newkey rsa:2048 -nodes -days 2 \
+#     -keyout deploy/minikube-key.pem -out deploy/minikube-cert.pem \
+#     -subj "/CN=*.127.0.0.1.nip.io" \
+#     -addext "subjectAltName=DNS:*.127.0.0.1.nip.io,DNS:vibe.127.0.0.1.nip.io"
+#   bun deploy/minikube-proxy.ts
+#
+# Open https://vibe.127.0.0.1.nip.io and accept the self-signed certificate.
+# Homologation uses the API token below (login form on the home page, or
+# `Authorization: Bearer <token>` / `x-harness-token`). HARNESS_DEV_NO_AUTH=1
+# is also required by the server guard to allow token auth off-loopback.
+# Never use this manifest or token in a shared or public environment;
+# production (deploy/kubernetes.yaml) must use GitHub OAuth without a token.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: harness-system
+  labels:
+    app.kubernetes.io/part-of: harness-remote
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: harness-sessions
+  labels:
+    app.kubernetes.io/part-of: harness-remote
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: harness-manager
+  namespace: harness-system
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: harness-session-manager
+  namespace: harness-sessions
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "create", "update", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["pods/portforward"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: harness-session-manager
+  namespace: harness-sessions
+subjects:
+  - kind: ServiceAccount
+    name: harness-manager
+    namespace: harness-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: harness-session-manager
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ghcr-pull-secret
+  namespace: harness-sessions
+type: kubernetes.io/dockerconfigjson
+data:
+  # {"auths":{}} — the local minikube node already has the images loaded.
+  .dockerconfigjson: eyJhdXRocyI6e319
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: harness-postgres-data
+  namespace: harness-system
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: harness-postgres
+  namespace: harness-system
+  labels:
+    app.kubernetes.io/name: harness-postgres
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: harness-postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: harness-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: harness
+            - name: POSTGRES_USER
+              value: harness
+            - name: POSTGRES_PASSWORD
+              value: harness
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "harness", "-d", "harness"]
+            periodSeconds: 3
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: harness-postgres-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: harness-postgres
+  namespace: harness-system
+spec:
+  selector:
+    app.kubernetes.io/name: harness-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: harness-remote
+  namespace: harness-system
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: harness-remote
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: harness-remote
+  namespace: harness-system
+  labels:
+    app.kubernetes.io/name: harness-remote
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: harness-remote
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: harness-remote
+    spec:
+      serviceAccountName: harness-manager
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: wait-for-db
+          image: postgres:17-alpine
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -ec
+            - until pg_isready -h harness-postgres -p 5432 -U harness -d harness; do sleep 1; done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+      containers:
+        - name: app
+          image: harness-remote:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: DATABASE_URL
+              value: postgres://harness:harness@harness-postgres:5432/harness
+            - name: HARNESS_AUTH_SECRET
+              value: local-minikube-auth-secret-0123456789abcdef
+            - name: HARNESS_DEV_NO_AUTH
+              value: "1"
+            - name: HARNESS_API_TOKEN
+              value: local-homologation-token-0123456789abcdef
+            - name: HARNESS_NAMESPACE
+              value: harness-sessions
+            - name: HARNESS_CAPACITY
+              value: "2"
+            - name: HARNESS_PUBLIC_URL
+              value: https://vibe.127.0.0.1.nip.io
+            - name: HARNESS_PREVIEW_DOMAIN
+              value: 127.0.0.1.nip.io
+            - name: HARNESS_BIND_ADDRESS
+              value: 0.0.0.0
+            - name: HARNESS_ENABLE_TERMINAL
+              value: "1"
+            - name: HARNESS_RUNNER_IMAGE
+              value: ghcr.io/juninmd/open-harness-remote-runner:2.4.5-tools4
+            - name: HARNESS_STORAGE_CLASS
+              value: standard
+            - name: PORT
+              value: "3000"
+          readinessProbe:
+            httpGet:
+              path: /api/auth
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: vibe.127.0.0.1.nip.io
+            initialDelaySeconds: 2
+            periodSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /api/auth
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: vibe.127.0.0.1.nip.io
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

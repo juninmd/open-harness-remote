@@ -1,0 +1,109 @@
+{
+ "objects": [
+  {
+   "downloads": {
+    "monthly": 7572,
+    "weekly": 2033
+   },
+   "dependents": 0,
+   "updated": "2026-12-02T07:43:38.971Z",
+   "searchScore": 207.02563,
+   "package": {
+    "name": "@anthonyhaussman/opencode-agy-auth",
+    "version": "1.5.18",
+    "description": "[![npm version](https://img.shields.io/npm/v/@anthonyhaussman/opencode-agy-auth)](https://www.npmjs.com/package/@anthonyhaussman/opencode-agy-auth) [![npm downloads](https://img.shields.io/npm/dw/@anthonyhaussman/opencode-agy-auth)](https://www.npmjs.com/",
+    "keywords": [
+     "opencode",
+     "opencode-plugin",
+     "gemini",
+     "antigravity",
+     "agy",
+     "google-gemini",
+     "oauth",
+     "ai-coding",
+     "gemini-flash"
+    ],
+    "publisher": {
+     "email": "npm-oidc-no-reply@github.com",
+     "trustedPublisher": {
+      "oidcConfigId": "b1d1a0bf-2198-4862-8811-b9b05479bd1e",
+      "id": "github"
+     },
+     "username": "GitHub Actions"
+    },
+    "links": {
+     "homepage": "https://github.com/anthonyhaussman/opencode-agy-auth#readme",
+     "repository": "git+https://github.com/anthonyhaussman/opencode-agy-auth.git",
+     "bugs": "https://github.com/anthonyhaussman/opencode-agy-auth/issues",
+     "npm": "https://www.npmjs.com/package/@anthonyhaussman/opencode-agy-auth"
+    }
+   },
+   "score": {
+    "final": 207.02563,
+    "detail": {
+     "popularity": 1,
+     "quality": 1,
+     "maintenance": 1
+    }
+   },
+   "flags": {
+    "insecure": 0
+   }
+  },
+  {
+   "downloads": {
+    "monthly": 1007306,
+    "weekly": 263280
+   },
+   "dependents": "18",
+   "updated": "2026-12-07T06:18:20.570Z",
+   "searchScore": 168.71413,
+   "package": {
+    "name": "opencode-poe-auth",
+    "version": "0.0.4",
+    "description": "Poe OAuth authentication plugin for OpenCode",
+    "keywords": [
+     "opencode",
+     "opencode-plugin",
+     "poe",
+     "oauth",
+     "oauth2",
+     "authentication",
+     "auth",
+     "login",
+     "pkce",
+     "plugin",
+     "ai",
+     "typescript"
+    ],
+    "publisher": {
+     "email": "npm-oidc-no-reply@github.com",
+     "trustedPublisher": {
+      "oidcConfigId": "oidc:2478eacf-e177-441b-a24c-3f7df0c14eb3",
+      "id": "github"
+     },
+     "username": "GitHub Actions"
+    },
+    "links": {
+     "homepage": "https://github.com/poe-platform/poe-code/tree/main/packages/opencode-poe-auth",
+     "repository": "git+https://github.com/poe-platform/poe-code.git",
+     "bugs": "https://github.com/poe-platform/poe-code/issues",
+     "npm": "https://www.npmjs.com/package/opencode-poe-auth"
+    }
+   },
+   "score": {
+    "final": 168.71413,
+    "detail": {
+     "popularity": 1,
+     "quality": 1,
+     "maintenance": 1
+    }
+   },
+   "flags": {
+    "insecure": 0
+   }
+  }
+ ],
+ "total": 3713,
+ "time": "2026-12-07T12:31:26.673Z"
+}

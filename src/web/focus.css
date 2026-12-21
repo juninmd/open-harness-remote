@@ -1,0 +1,67 @@
+@layer harness {
+/* ============================================================
+   Login and server-outage screens. Layout rules for the app
+   shell and pages live in shell.css; this file keeps the
+   unauthenticated surfaces.
+   ============================================================ */
+
+.auth-card {
+  width: 100%;
+  max-width: 24rem;
+  margin: 0;
+  padding: 2rem 1.9rem 1.75rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  text-align: left;
+  overflow: visible;
+}
+
+.auth-brand { display: flex; align-items: center; gap: 0.55rem; margin-bottom: 1.75rem; }
+.auth-brand .auth-mark {
+  display: grid; place-items: center; width: 1.75rem; height: 1.75rem; margin: 0;
+  border-radius: 6px; background: var(--accent); color: var(--on-accent);
+  box-shadow: none;
+}
+.auth-brand .auth-mark .icon { width: 1.15rem; height: 1.15rem; }
+.auth-brand-copy { display: flex; align-items: baseline; gap: 0.35rem; }
+.auth-brand-copy strong { font-size: 0.95rem; font-weight: 600; letter-spacing: -0.015em; }
+.auth-brand-copy small { font-size: var(--text-meta); color: var(--text-muted); }
+
+.auth-card h2 { margin: 0 0 0.55rem; font-size: 1.75rem; font-weight: 600; line-height: 1.15; letter-spacing: -0.03em; text-wrap: balance; }
+.auth-lead { margin: 0 0 1.5rem; color: var(--text-muted); font-size: 0.86rem; line-height: 1.55; text-wrap: pretty; }
+.auth-actions { display: grid; gap: 0.55rem; margin: 0 0 1.25rem; }
+.auth-provider {
+  width: 100%; height: 2.6rem; border: 1px solid var(--border); background: var(--surface-2);
+  color: var(--text); font-size: 0.86rem;
+}
+.auth-provider:hover { background: var(--surface-3); border-color: var(--border-strong); }
+.auth-provider.primary { border-color: transparent; background: var(--accent); color: var(--on-accent); }
+.auth-card > .small, .auth-card > .muted { font-size: var(--text-meta); color: var(--text-faint); }
+.auth-foot { margin: 1.15rem 0 0; padding-top: 0.95rem; border-top: 1px solid var(--border); }
+
+.token-login { display: grid; gap: 0.45rem; margin: 0 0 1rem; color: var(--text-muted); font-size: var(--text-meta); font-weight: 500; }
+.token-login label { color: var(--text-secondary); }
+.token-row { display: flex; align-items: stretch; gap: 0.45rem; }
+.token-row input { flex: 1; min-width: 0; min-height: 2.5rem; }
+.token-row .auth-provider { width: auto; flex: none; height: auto; min-height: 2.5rem; padding-inline: 0.95rem; }
+.token-login small { color: var(--text-faint); font-size: var(--text-meta); font-weight: 400; line-height: 1.5; }
+
+/* Server outage: one sentence, the technical detail in code and the retry action beside it. */
+.auth-error-card {
+  display: grid; justify-items: start; gap: 0.55rem; width: min(26rem, 100%);
+  padding: 1.5rem 1.6rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.auth-error-icon { display: grid; place-items: center; width: 2.3rem; height: 2.3rem; border-radius: 7px; background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+.auth-error-card h2 { margin: 0; font-size: 1.1rem; letter-spacing: -0.02em; }
+.auth-error-card p { margin: 0; font-size: var(--text-meta); }
+.auth-error-card code { display: block; max-width: 100%; padding: 0.45rem 0.6rem; border-radius: 5px; background: var(--field); color: var(--text-muted); font-family: var(--mono); font-size: var(--text-meta); overflow-wrap: anywhere; }
+.auth-error-card .button { margin-top: 0.35rem; }
+
+@media (max-width: 520px) {
+  .auth-card { padding: 1.6rem 1.35rem 1.4rem; }
+  .auth-card h2 { font-size: 1.55rem; }
+}
+}

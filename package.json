@@ -1,0 +1,43 @@
+{
+  "name": "harness-remote",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "bun src/server/index.ts",
+    "dev": "vite",
+    "build:web": "vite build",
+    "build": "vite build",
+    "check": "tsc --noEmit",
+    "doctor": "bun src/server/doctor-cli.ts",
+    "test": "bun test",
+    "test:e2e": "playwright test",
+    "test:e2e:audit": "playwright test e2e/visual-audit.spec.ts",
+    "audit:visual": "playwright test e2e/visual-audit.spec.ts",
+    "test:fuzz": "bun test test/fuzz.test.ts",
+    "tauri": "tauri",
+    "tauri:android:init": "tauri android init --ci",
+    "tauri:android:build": "tauri android build --debug --apk --target aarch64 x86_64"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@tauri-apps/cli": "2.13.1",
+    "@types/bun": "latest",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "axe-core": "^4.14.1",
+    "fast-check": "^5.0.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  },
+  "dependencies": {
+    "@juninmd/sonido": "3.21.1",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

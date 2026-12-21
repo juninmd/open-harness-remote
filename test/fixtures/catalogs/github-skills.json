@@ -1,0 +1,18 @@
+{
+ "total_count": 15,
+ "incomplete_results": false,
+ "items": [
+  {
+   "full_name": "konraddzbik/architecture-diagram-skill",
+   "html_url": "https://github.com/konraddzbik/architecture-diagram-skill",
+   "description": "Build click-through, animated system architecture diagrams as a single HTML file. Drop it into a workshop, design review, or onboarding doc and let people watch the data flow instead of reading static boxes-and-arrows.",
+   "stargazers_count": 188
+  },
+  {
+   "full_name": "datit309/supergraph",
+   "html_url": "https://github.com/datit309/supergraph",
+   "description": "Engineering workflow system for AI coding agents \u2014 mandatory planning, TDD, verification, review, and intelligent codebase graph analysis.",
+   "stargazers_count": 23
+  }
+ ]
+}

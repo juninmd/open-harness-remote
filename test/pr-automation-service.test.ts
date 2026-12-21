@@ -1,0 +1,167 @@
+import { describe, expect, test } from "bun:test";
+import { createAutomationLlmGetter, createConflictDetector, createPrAutomationGateway } from "../src/server/pr-automation-service";
+import type { ProviderSettings } from "../src/server/providers";
+import type { AutomationSession, PullRequestSnapshot } from "../src/server/pr-automation";
+
+const session: AutomationSession = {
+  id: "11111111-2222-4333-8444-555555555555",
+  owner: "github:1",
+  title: "Fix",
+  prUrl: "https://github.com/o/r/pull/7",
+  prNumber: 7,
+  branchName: "harness/1234abcd",
+  repositoryUrl: "https://github.com/o/r.git",
+  description: null,
+  state: "stopped",
+};
+
+const headSha = "b".repeat(40);
+
+function providersWith(profile: Record<string, unknown>, status?: Record<string, unknown>) {
+  return {
+    readFresh: async () => profile,
+    pullRequestStatus: async () => status ?? {
+      state: "open", checks: "success", passed: 1, total: 1, title: "Fix",
+      url: session.prUrl, headSha,
+    },
+  } as unknown as ProviderSettings;
+}
+
+describe("production PR automation gateway", () => {
+  test("builds a per-owner LiteLLM completion function only when configured", async () => {
+    const requests: { url: string; auth: string | null }[] = [];
+    const fake = (async (input: string | URL | Request, init?: RequestInit) => {
+      requests.push({ url: String(input), auth: new Headers(init?.headers).get("Authorization") });
+      return Response.json({ choices: [{ message: { content: "ok" } }] });
+    }) as unknown as typeof fetch;
+    const getLlm = createAutomationLlmGetter({
+      readFresh: async () => ({
+        litellmBaseUrl: "https://llm.example.test/v1", litellmApiKey: "secret-key",
+        litellmModels: ["model-a", "model-b"], defaultModel: "litellm/model-b",
+      }),
+    } as unknown as Pick<ProviderSettings, "readFresh">, fake);
+    const llm = await getLlm("github:1");
+    expect(await llm!("pid")).toBe("ok");
+    expect(requests[0]).toEqual({ url: "https://llm.example.test/v1/chat/completions", auth: "Bearer secret-key" });
+
+    const noLlm = createAutomationLlmGetter({ readFresh: async () => ({ litellmModels: [] }) } as unknown as Pick<ProviderSettings, "readFresh">);
+    expect(await noLlm("github:1")).toBeUndefined();
+    const failing = createAutomationLlmGetter({ readFresh: async () => { throw new Error("unreadable"); } } as unknown as Pick<ProviderSettings, "readFresh">);
+    expect(await failing("github:1")).toBeUndefined();
+  });
+
+  test("snapshots GitHub CI failures with failed job logs and review feedback", async () => {
+    const urls: string[] = [];
+    const fake = (async (input: string | URL | Request) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.includes("actions/runs?head_sha=")) {
+        return Response.json({ workflow_runs: [{ id: 77, name: "CI", status: "completed", conclusion: "failure", html_url: "u" }] });
+      }
+      if (url.includes("/actions/runs/77/jobs")) {
+        return Response.json({ jobs: [{ name: "test", conclusion: "failure", html_url: "j", steps: [{ name: "unit", conclusion: "failure" }] }] });
+      }
+      if (url === "https://api.github.com/graphql") {
+        return Response.json({ data: { repository: { pullRequest: { reviewDecision: "CHANGES_REQUESTED" } } } });
+      }
+      if (url.includes("/pulls/7/comments")) {
+        return Response.json([{ id: 1, user: { login: "ana" }, body: "fix", html_url: "c" }]);
+      }
+      return new Response("", { status: 404 });
+    }) as unknown as typeof fetch;
+    const gateway = createPrAutomationGateway(providersWith(
+      { githubToken: "tok", gitlabToken: null, gitlabBaseUrl: null, litellmModels: [] },
+      { state: "open", checks: "failure", passed: 0, total: 1, title: "Fix", url: session.prUrl, headSha },
+    ), fake);
+    const snapshot = await gateway.snapshot(session);
+    expect(snapshot).toEqual({
+      headSha,
+      ci: { status: "failure", id: "77", logs: expect.stringContaining("Job: test") },
+      review: { decision: "changes_requested", comments: [{ id: "1", author: "ana", body: "fix", path: undefined, line: undefined, url: "c" }] },
+    } satisfies PullRequestSnapshot);
+    expect(urls.some(url => url.includes("/actions/runs?head_sha="))).toBe(true);
+    // Diff uses the v3 diff media type through fetchPrDiff.
+    const diffCalls: RequestInit[] = [];
+    const diffFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      diffCalls.push(init ?? {});
+      if (String(input).endsWith("/pulls/7")) return new Response("diff --git a/x b/x\n+ok");
+      if (String(input) === "https://api.github.com/graphql") return Response.json({ data: { repository: { pullRequest: { reviewDecision: "APPROVED" } } } });
+      return new Response("", { status: 404 });
+    }) as unknown as typeof fetch;
+    const diffGateway = createPrAutomationGateway(providersWith({ githubToken: "tok", litellmModels: [] }), diffFetch);
+    expect(await diffGateway.diff(session)).toContain("+ok");
+    expect(new Headers(diffCalls[0]!.headers).get("Accept")).toBe("application/vnd.github.v3.diff");
+  });
+
+  test("skips GitHub snapshots without a token and supports GitLab checks, discussions and diff", async () => {
+    const noToken = createPrAutomationGateway(providersWith({ githubToken: null, litellmModels: [] }));
+    expect(await noToken.snapshot(session)).toBeNull();
+    expect(await noToken.diff(session)).toBe("");
+
+    const gitlabSession: AutomationSession = {
+      ...session,
+      prUrl: "https://gitlab.example.test/group/project/-/merge_requests/5",
+      prNumber: 5,
+      repositoryUrl: "https://gitlab.example.test/group/project.git",
+      branchName: "harness/1234abcd",
+    };
+    const urls: string[] = [];
+    const fake = (async (input: string | URL | Request) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.includes("/discussions")) {
+        return Response.json([
+          { notes: [
+            { id: 1, body: "resolve isso", resolvable: true, author: { username: "ana" }, position: { new_path: "a.ts", new_line: 4 } },
+            { id: 2, body: "sistema", system: true, resolvable: true },
+            { id: 3, body: "resolvida", resolvable: true, resolved: true },
+          ] },
+        ]);
+      }
+      if (url.endsWith("/changes")) {
+        return Response.json({ changes: [{ old_path: "a.ts", new_path: "a.ts", diff: "+fix" }] });
+      }
+      return new Response("", { status: 404 });
+    }) as unknown as typeof fetch;
+    const gateway = createPrAutomationGateway(providersWith({
+      githubToken: null, gitlabToken: "glpat", gitlabBaseUrl: "https://gitlab.example.test", litellmModels: [],
+    }, { state: "open", checks: "failure", passed: 0, total: 1, title: "Fix", url: gitlabSession.prUrl, headSha }), fake);
+    const snapshot = await gateway.snapshot(gitlabSession);
+    expect(snapshot).toMatchObject({
+      headSha,
+      ci: { status: "failure", id: headSha, logs: expect.stringContaining("merge request !5") },
+      review: { decision: "changes_requested", comments: [{ id: "1", author: "ana", path: "a.ts", line: 4 }] },
+    });
+    expect(await gateway.diff(gitlabSession)).toContain("diff --git a/a.ts b/a.ts");
+    expect(urls.some(url => url.includes("/discussions"))).toBe(true);
+  });
+
+  test("detects GitHub and GitLab conflicts and returns false without credentials or on errors", async () => {
+    const github = createConflictDetector(providersWith({ githubToken: "tok", litellmModels: [] }), (async (input: string | URL | Request) => {
+      if (String(input).endsWith("/pulls/7")) return Response.json({ mergeable: false, head: { sha: headSha } });
+      return new Response("", { status: 404 });
+    }) as unknown as typeof fetch);
+    expect(await github({
+      id: session.id, owner: session.owner, title: "T", prUrl: session.prUrl,
+      branchName: session.branchName, repositoryUrl: session.repositoryUrl, baseBranch: "main",
+    })).toEqual({ conflicting: true, key: headSha });
+
+    const gitlab = createConflictDetector(providersWith({
+      githubToken: null, gitlabToken: "glpat", gitlabBaseUrl: "https://gitlab.example.test", litellmModels: [],
+    }), (async (input: string | URL | Request) => {
+      if (String(input).endsWith("/merge_requests/5")) return Response.json({ has_conflicts: true, sha: headSha });
+      return new Response("", { status: 404 });
+    }) as unknown as typeof fetch);
+    expect(await gitlab({
+      id: session.id, owner: session.owner, title: "T",
+      prUrl: "https://gitlab.example.test/group/project/-/merge_requests/5",
+      branchName: session.branchName, repositoryUrl: "https://gitlab.example.test/group/project.git", baseBranch: "main",
+    })).toEqual({ conflicting: true, key: headSha });
+
+    const none = createConflictDetector(providersWith({ githubToken: null, litellmModels: [] }));
+    expect(await none({
+      id: session.id, owner: session.owner, title: "T", prUrl: session.prUrl,
+      branchName: session.branchName, repositoryUrl: session.repositoryUrl, baseBranch: "main",
+    })).toEqual({ conflicting: false });
+  });
+});

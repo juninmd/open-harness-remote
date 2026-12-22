@@ -1,0 +1,16 @@
+name: Validate PR
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    uses: juninmd/base-actions/.github/workflows/reusable-validate.yml@main

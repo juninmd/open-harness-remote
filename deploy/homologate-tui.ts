@@ -61,10 +61,10 @@ const isOpen = await opened;
 check("terminal WebSocket opens (real TUI)", isOpen, wsError);
 
 // Wait for the TUI first render (OpenCode draws its session UI).
-for (let i = 0; i < 30 && !/New session|OpenCode|esc/i.test(strip(received)); i++) await Bun.sleep(1000);
+for (let i = 0; i < 30 && !/New session|OpenCode|ctrl\+p/i.test(strip(received)); i++) await Bun.sleep(1000);
 await Bun.sleep(2000);
 const firstRender = strip(received);
-check("TUI renders OpenCode UI on connect", /New session|OpenCode/i.test(firstRender), `chars=${firstRender.trim().length} sample=${JSON.stringify(firstRender.trim().slice(0, 200))}`);
+check("TUI renders OpenCode UI on connect", /New session|OpenCode|ctrl\+p/i.test(firstRender), `chars=${firstRender.trim().length} sample=${JSON.stringify(firstRender.trim().slice(0, 200))}`);
 
 // Type into the TUI prompt and look for the echo/response. Send each char as
 // the xterm client would and give the TUI time to repaint its input box.

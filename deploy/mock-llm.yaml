@@ -194,6 +194,12 @@ spec:
       labels:
         app.kubernetes.io/name: mock-llm
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: server
           image: harness-remote:dev
@@ -213,6 +219,13 @@ spec:
           volumeMounts:
             - name: script
               mountPath: /mock
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           resources:
             requests:
               cpu: 10m
@@ -224,6 +237,8 @@ spec:
         - name: script
           configMap:
             name: mock-llm
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service

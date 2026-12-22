@@ -67,6 +67,8 @@ export class VsCodeProxy {
       const upgraded = upgrade({
         kind: "vscode",
         sessionId,
+        // Plain ws only to the local port-forward; the browser side is wss through the ingress.
+        // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket
         target: `ws://${target.host}:${target.port}${rest}${url.search}`,
         origin: `http://${target.host}:${target.port}`,
         protocols,

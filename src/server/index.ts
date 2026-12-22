@@ -277,6 +277,8 @@ async function handlePreviewRequest(
     if (cookieHeader?.length) upstreamHeaders.Cookie = cookieHeader.join("; ");
     const release = executor.retainPreview(id, port);
     const upgraded = upgrade(request, {
+      // Plain ws only to the local port-forward; the browser side is wss through the ingress.
+      // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket
       previewUrl: `ws://${target.host}:${target.port}${url.pathname}${url.search}`,
       upstreamHeaders,
       protocols: (request.headers.get("sec-websocket-protocol") ?? "").split(",").map(value => value.trim()).filter(Boolean),

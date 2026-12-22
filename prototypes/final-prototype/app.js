@@ -4,6 +4,12 @@ const models = ["opencode-go/kimi-k2.5", "cloud/deepseek-v4-flash", "openai/gpt-
 let modelIndex = 0;
 let toastTimer;
 
+function escapeHtml(value) {
+  const holder = document.createElement("span");
+  holder.textContent = value;
+  return holder.innerHTML;
+}
+
 const workspaces = {
   checkout: { project: "acme/storefront", title: "Revisar fluxo de checkout", branch: "fix/checkout-a11y", model: "opencode-go/kimi-k2.5" },
   oauth: { project: "acme/api", title: "Migrar autenticação", branch: "harness/oauth-migration", model: "cloud/deepseek-v4-flash" },
@@ -109,7 +115,7 @@ function renderDiff(key) {
     const sign = kind === "add" ? "+" : kind === "del" ? "−" : " ";
     const text = kind === "ctx" ? rawText : rawText.replace(/^[-+]\s?/, "");
     void lineNo;
-    return `<div class="diff-line ${kind}"><span class="no">${left}</span><span class="no">${right}</span><span><span class="sign">${sign}</span><code>${text.replaceAll("<", "&lt;")}</code></span></div>`;
+    return `<div class="diff-line ${kind}"><span class="no">${left}</span><span class="no">${right}</span><span><span class="sign">${sign}</span><code>${escapeHtml(text)}</code></span></div>`;
   }).join("");
   for (const button of document.querySelectorAll("[data-file]")) button.classList.toggle("is-active", button.dataset.file === key);
 }
@@ -253,7 +259,7 @@ document.querySelector("#split-form")?.addEventListener("submit", event => {
   setTimeout(() => {
     const reply = document.createElement("div");
     reply.className = "mini-msg assistant";
-    reply.innerHTML = `<b>OpenCode</b><p>Mensagem recebida no split: “${text.replaceAll("<", "&lt;")}”.</p>`;
+    reply.innerHTML = `<b>OpenCode</b><p>Mensagem recebida no split: “${escapeHtml(text)}”.</p>`;
     box.append(reply);
     box.scrollTop = box.scrollHeight;
   }, 500);
@@ -266,7 +272,7 @@ document.querySelector("#terminal-form")?.addEventListener("submit", event => {
   if (!command) return;
   const output = document.querySelector("#terminal-output");
   const line = document.createElement("p");
-  line.innerHTML = `<span class="term-dim">$</span> ${command.replaceAll("<", "&lt;")}`;
+  line.innerHTML = `<span class="term-dim">$</span> ${escapeHtml(command)}`;
   output.append(line);
   const result = document.createElement("p");
   if (/test/i.test(command)) result.textContent = "✓ 27 testes passaram · 1.2s";
@@ -318,7 +324,7 @@ document.querySelector("#comment-form")?.addEventListener("submit", event => {
   const text = input.value.trim();
   if (!text) return;
   const node = document.createElement("p");
-  node.innerHTML = `<b>Você</b> ${text.replaceAll("<", "&lt;")} <small>agora</small>`;
+  node.innerHTML = `<b>Você</b> ${escapeHtml(text)} <small>agora</small>`;
   document.querySelector("#review-comments").prepend(node);
   input.value = "";
   toast("Comentário enviado para a thread.");

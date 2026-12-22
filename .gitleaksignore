@@ -1,0 +1,7 @@
+# Reviewed false positives: a mock LLM key, the local minikube database, an empty registry
+# credential ({"auths":{}}) and two public OAuth endpoint URLs.
+3332142cb2321e7b4b407cdc80347be8a1c75ea5:deploy/homologate.ts:juninmd-litellm-api-key:45
+3332142cb2321e7b4b407cdc80347be8a1c75ea5:deploy/minikube.yaml:juninmd-db-uri-credentials:232
+3332142cb2321e7b4b407cdc80347be8a1c75ea5:deploy/minikube.yaml:kubernetes-secret-yaml:80
+3332142cb2321e7b4b407cdc80347be8a1c75ea5:src/server/auth.ts:juninmd-env-secret-assignment:7
+3332142cb2321e7b4b407cdc80347be8a1c75ea5:src/server/auth.ts:juninmd-env-secret-assignment:13

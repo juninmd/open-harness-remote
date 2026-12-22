@@ -40,6 +40,7 @@ metadata:
   namespace: harness-system
 automountServiceAccountToken: true
 ---
+# The manager reaches session files, terminals and git through exec, in this namespace only.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -77,16 +78,6 @@ roleRef:
   name: harness-session-manager
 ---
 apiVersion: v1
-kind: Secret
-metadata:
-  name: ghcr-pull-secret
-  namespace: harness-sessions
-type: kubernetes.io/dockerconfigjson
-data:
-  # {"auths":{}} — the local minikube node already has the images loaded.
-  .dockerconfigjson: eyJhdXRocyI6e319
----
-apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: harness-postgres-data
@@ -116,6 +107,14 @@ spec:
       labels:
         app.kubernetes.io/name: harness-postgres
     spec:
+      # 70 is the postgres user of the Alpine image.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: postgres
           image: postgres:17-alpine
@@ -139,6 +138,15 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           resources:
             requests:
               cpu: 100m
@@ -150,6 +158,10 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: harness-postgres-data
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
@@ -220,6 +232,11 @@ spec:
             limits:
               cpu: 100m
               memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
       containers:
         - name: app
           image: harness-remote:dev
@@ -250,6 +267,9 @@ spec:
               value: "1"
             - name: HARNESS_RUNNER_IMAGE
               value: ghcr.io/juninmd/open-harness-remote-runner:2.4.5-tools4
+            # Empty: the local node already has the images loaded.
+            - name: HARNESS_IMAGE_PULL_SECRET
+              value: ""
             - name: HARNESS_STORAGE_CLASS
               value: standard
             - name: PORT
@@ -281,5 +301,13 @@ spec:
               memory: 768Mi
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # kubeconfig and Bun/kubectl scratch files; everything else in the image is read-only.
+        - name: tmp
+          emptyDir: {}

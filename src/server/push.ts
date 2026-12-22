@@ -80,7 +80,7 @@ export class PushService {
       if (canEncrypt) {
         try {
           const raw = Buffer.from(row.private_key, "base64url");
-          const decipher = createDecipheriv("aes-256-gcm", keyCipher(this.secret), raw.subarray(0, 12));
+          const decipher = createDecipheriv("aes-256-gcm", keyCipher(this.secret), raw.subarray(0, 12), { authTagLength: 16 });
           decipher.setAuthTag(raw.subarray(12, 28));
           const privateKey = Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8");
           return { publicKey: row.public_key, privateKey };

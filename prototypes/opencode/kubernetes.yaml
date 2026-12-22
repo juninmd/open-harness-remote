@@ -22,15 +22,20 @@ metadata:
   namespace: harness-opencode-prototype
 spec:
   automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile: {type: RuntimeDefault}
   initContainers:
     - name: workspace
-      image: alpine:3.22
+      image: alpine/git:v2.49.1
       command: ["/bin/sh", "-ec"]
       args:
         - |
           mkdir -p /session/workspace /session/home
           if [ ! -d /session/workspace/.git ]; then
-            apk add --no-cache git
             git init /session/workspace
             printf '%s\n' '# Disposable OpenCode workspace' > /session/workspace/README.md
           fi
@@ -39,6 +44,11 @@ spec:
         limits: {cpu: 250m, memory: 128Mi}
       volumeMounts:
         - {name: session, mountPath: /session}
+        - {name: tmp, mountPath: /tmp}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
   containers:
     - name: opencode
       image: ghcr.io/anomalyco/opencode:2.4.4
@@ -55,7 +65,14 @@ spec:
         limits: {cpu: "1", memory: 768Mi}
       volumeMounts:
         - {name: session, mountPath: /session}
+        - {name: tmp, mountPath: /tmp}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
   volumes:
     - name: session
       persistentVolumeClaim:
         claimName: session-data
+    - name: tmp
+      emptyDir: {}

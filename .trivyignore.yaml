@@ -1,0 +1,8 @@
+# Accepted by design. Anything else at HIGH or above fails the SAST workflow.
+misconfigurations:
+  - id: KSV-0053
+    paths: ["deploy/kubernetes.yaml", "deploy/minikube.yaml"]
+    statement: The manager reaches session files, terminals and git through exec, limited to the sessions namespace.
+  - id: DS-0002
+    paths: ["deploy/runner.Dockerfile"]
+    statement: Agents install packages and build inside their own disposable pod, so the runner image keeps root.

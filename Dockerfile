@@ -28,4 +28,6 @@ RUN sed -i 's/\r$//' /usr/local/bin/harness-entrypoint \
     && chmod 0755 /usr/local/bin/harness-entrypoint
 ENV NODE_ENV=production PORT=3000 HARNESS_BIND_ADDRESS=0.0.0.0
 EXPOSE 3000
+# The bun user of the base image; numeric so Kubernetes can enforce runAsNonRoot.
+USER 1000:1000
 ENTRYPOINT ["/usr/local/bin/harness-entrypoint"]

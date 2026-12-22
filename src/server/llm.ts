@@ -2,11 +2,10 @@ export type LlmFn = (prompt: string, system?: string) => Promise<string | undefi
 
 /** Extracts the first JSON object containing `key` (tolerates fences and surrounding prose). */
 export function extractJsonObject<T = Record<string, unknown>>(text: string, key: string): T | null {
-  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const fenced = new RegExp(`\`\`\`(?:json)?\\s*(\\{[\\s\\S]*"${escaped}"[\\s\\S]*\\})\\s*\`\`\``).exec(text);
-  const loose = new RegExp(`\\{[\\s\\S]*"${escaped}"[\\s\\S]*\\}`).exec(text);
-  for (const candidate of [fenced?.[1], loose?.[0]]) {
-    if (!candidate) continue;
+  const fenced = /```(?:json)?\s*(\{[\s\S]*\})\s*```/.exec(text)?.[1];
+  const loose = text.slice(Math.max(text.indexOf("{"), 0), text.lastIndexOf("}") + 1);
+  for (const candidate of [fenced, loose]) {
+    if (!candidate?.includes(`"${key}"`)) continue;
     try { return JSON.parse(candidate) as T; } catch { /* Try the next candidate. */ }
   }
   return null;

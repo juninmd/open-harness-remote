@@ -340,7 +340,7 @@ export class ProviderSettings {
     if (!row) return blank();
     if (!this.key) throw new ProviderConfigurationError("O servidor ainda não está configurado para armazenar credenciais de providers.");
     try {
-      const decipher = createDecipheriv("aes-256-gcm", this.key, row.iv);
+      const decipher = createDecipheriv("aes-256-gcm", this.key, row.iv, { authTagLength: 16 });
       decipher.setAAD(Buffer.from(`owner:${owner}:provider-settings:v1`));
       decipher.setAuthTag(row.auth_tag);
       const plaintext = Buffer.concat([decipher.update(row.ciphertext), decipher.final()]).toString("utf8");

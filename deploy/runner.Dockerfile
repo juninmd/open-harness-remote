@@ -1,5 +1,6 @@
 FROM oven/bun:1.4.5 AS bun
 
+# Agents install packages and build inside their own disposable pod, so this image keeps root.
 FROM ubuntu:24.04
 
 ARG TARGETARCH

@@ -80,8 +80,13 @@ export class OpenCode {
    * Read-only snapshot used by the push watcher. Unlike `handle`, it never creates the
    * conversation: a session that has not started one simply reports idle with nothing pending.
    */
-  async peek(session: Session, options: { questions?: boolean } = {}): Promise<{ working: boolean; permissionIds: string[]; questions: { id: string; text: string }[] }> {
-    if (session.state !== "running" || !session.pod_uid) return { working: false, permissionIds: [], questions: [] };
+  async peek(session: Session, options: { questions?: boolean } = {}): Promise<{
+    working: boolean;
+    permissionIds: string[];
+    permissions: { id: string; action: string; resources: string[] }[];
+    questions: { id: string; text: string }[];
+  }> {
+    if (session.state !== "running" || !session.pod_uid) return { working: false, permissionIds: [], permissions: [], questions: [] };
     const id = conversationId(session.id);
     // Each request is a `kubectl exec`; only the push watcher pays for the forms, and a failed read never hides the rest.
     const [active, permissions, forms] = await Promise.all([
@@ -100,13 +105,25 @@ export class OpenCode {
       } catch { /* An unreadable status counts as not working. */ }
     }
     const permissionIds: string[] = [];
+    const pending: { id: string; action: string; resources: string[] }[] = [];
     if (permissions.status >= 200 && permissions.status < 300) {
       try {
         const payload: unknown = JSON.parse(permissions.body);
         const rows = Array.isArray(payload) ? payload
           : payload && typeof payload === "object" && "data" in payload && Array.isArray(payload.data) ? payload.data : [];
         for (const row of rows) {
-          if (row && typeof row === "object" && "id" in row && typeof row.id === "string") permissionIds.push(row.id);
+          if (!row || typeof row !== "object" || !("id" in row) || typeof row.id !== "string") continue;
+          permissionIds.push(row.id);
+          // OpenCode 2.x: `{ action: "shell", resources: ["git push"] }`; 1.x used `permission`/`patterns`.
+          const value = row as Record<string, unknown>;
+          const action = typeof value.action === "string" ? value.action : typeof value.permission === "string" ? value.permission : "ação do agente";
+          const list = Array.isArray(value.resources) ? value.resources : Array.isArray(value.patterns) ? value.patterns : [];
+          pending.push({
+            id: row.id,
+            action: action.slice(0, 80),
+            // Cut well past the 200-char notification body, which is redacted before its own cut.
+            resources: list.filter((item): item is string => typeof item === "string").slice(0, 5).map(item => item.slice(0, 300)),
+          });
         }
       } catch { /* No readable permissions means nothing pending. */ }
     }
@@ -127,7 +144,7 @@ export class OpenCode {
         }
       } catch { /* No readable forms means nothing pending. */ }
     }
-    return { working, permissionIds, questions };
+    return { working, permissionIds, permissions: pending, questions };
   }
 
   /** Agents the running OpenCode reports (built-ins, config and `.opencode/agents`); never creates a conversation. */

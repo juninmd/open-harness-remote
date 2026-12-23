@@ -312,9 +312,25 @@ test("peek reports pending agent questions, including forms only the TUI can ren
   expect(await openCode.peek(session, { questions: true })).toEqual({
     working: true,
     permissionIds: [],
+    permissions: [],
     questions: [{ id: "frm_1", text: "Qual banco o serviço deve usar?" }, { id: "frm_2", text: "Configurar porta" }],
   });
   // Other callers skip the extra `kubectl exec`.
   expect((await openCode.peek(session)).questions).toEqual([]);
-  expect(await openCode.peek({ ...session, state: "stopped" })).toEqual({ working: false, permissionIds: [], questions: [] });
+  expect(await openCode.peek({ ...session, state: "stopped" })).toEqual({ working: false, permissionIds: [], permissions: [], questions: [] });
+});
+
+test("peek describes pending approvals so a notification can show them", async () => {
+  const session: Session = { id: "b1e8c49f-9ca7-4d2d-889c-ebbf6e731abc", state: "running", title: "T", pod_uid: "pod-a", last_error: null };
+  // Row recorded from OpenCode 2.4.5 with the "ask" permission mode.
+  const openCode = new OpenCode(async (_id, _uid, path) => path.endsWith("/permission")
+    ? { status: 200, body: JSON.stringify({ data: [
+      { id: "per_1", action: "shell", resources: ["echo harness-tool-ok"], save: ["echo *"], source: { type: "tool" } },
+      { id: "per_2", permission: "edit", patterns: ["src/a.ts", 42] },
+    ] }) }
+    : { status: 200, body: '{"data":{}}' });
+  expect((await openCode.peek(session)).permissions).toEqual([
+    { id: "per_1", action: "shell", resources: ["echo harness-tool-ok"] },
+    { id: "per_2", action: "edit", resources: ["src/a.ts"] },
+  ]);
 });

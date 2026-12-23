@@ -90,6 +90,21 @@ describe("redactSecrets", () => {
     expect(out.split(REDACTED).length - 1).toBe(4);
   });
 
+  it("redacts credentials passed on a command line", () => {
+    const commands = [
+      "docker login --password S3cr3tValue registry.example.com",
+      "gh auth login --token=abcd1234efgh",
+      "curl -H 'X-Api-Key: 9f8e7d6c5b4a3210' https://api.example.com",
+      "npm config set //registry.example.com/:_authToken npm_" + "a".repeat(36),
+      "npm config set //registry.example.com/:_authToken=plainvalue99",
+    ];
+    for (const command of commands) expect(redactSecrets(command)).toContain(REDACTED);
+    const out = redactSecrets(commands.join("\n"));
+    for (const secret of ["S3cr3tValue", "abcd1234efgh", "9f8e7d6c5b4a3210", "npm_aaaa", "plainvalue99"]) expect(out).not.toContain(secret);
+    expect(out).toContain("registry.example.com");
+    expect(redactSecrets("mkdir -p src && git push origin main")).toBe("mkdir -p src && git push origin main");
+  });
+
   it("redacts secret-like env values and assignments", () => {
     const before = process.env.HARNESS_TEST_SERVICE_TOKEN;
     process.env.HARNESS_TEST_SERVICE_TOKEN = "env-token-value-xyz";

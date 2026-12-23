@@ -26,6 +26,11 @@ const TOKEN_PATTERNS: RegExp[] = [
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*/g,
   // URL userinfo; lookbehind/lookahead keep scheme and host: https://[REDACTED]@host
   /(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s/:@]*:[^\s/@]+(?=@)/gi,
+  /\bnpm_[A-Za-z0-9]{30,}\b/g,
+  // Credentials passed on a command line, which approval notifications now show.
+  /(--(?:password|passwd|token|secret|api-key|auth-token)(?:=|\s+))[^\s"'`;]{4,}/gi,
+  /(\b(?:X-)?(?:Api-Key|Auth-Token|Access-Token|Private-Token):\s*)[^\s"'`;]{8,}/gi,
+  /(\b_authToken\s*=\s*)[^\s"'`;]+/g,
   // Secret-looking environment assignments printed by a shell or an env dump.
   /(\b[A-Z][A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|ACCESS_KEY)\s*=\s*)(["']?)([^\s"'`;]{8,})\2/gi,
 ];

@@ -19,6 +19,13 @@ export type PushPayload = {
   tag: string;
   url: string;
   kind: "approval" | "question" | "completed" | "pull-request" | "test";
+  /** A single pending approval the notification buttons can answer (`once` or `reject`). */
+  permission?: { sessionId: string; id: string };
+  /**
+   * Text for channels without end-to-end encryption (Telegram). Web Push is encrypted to the
+   * device, so only it carries the command the agent wants to run.
+   */
+  plainBody?: string;
 };
 
 export type PushSubscriptionInput = { endpoint: string; p256dh: string; auth: string; userAgent?: string };
@@ -135,15 +142,17 @@ export class PushService {
       }
     }
     if (this.extraNotifier) {
-      try { await this.extraNotifier(owner, payload); } catch { /* A failing secondary channel never blocks Web Push. */ }
+      const { permission: _permission, plainBody, ...rest } = payload;
+      try { await this.extraNotifier(owner, { ...rest, body: plainBody ?? payload.body }); } catch { /* A failing secondary channel never blocks Web Push. */ }
     }
     return totals;
   }
 }
 
 export type PendingQuestion = { id: string; text: string };
-/** `questions` is optional so callers that only track permissions keep compiling. */
-export type SessionSnapshot = { working: boolean; permissionIds: string[]; questions?: PendingQuestion[] };
+export type PendingPermission = { id: string; action: string; resources: string[] };
+/** `questions` and `permissions` are optional so callers that only track ids keep compiling. */
+export type SessionSnapshot = { working: boolean; permissionIds: string[]; questions?: PendingQuestion[]; permissions?: PendingPermission[] };
 
 /** Push bodies stay short (lock-screen size) and never carry a secret the agent echoed. */
 const BODY_MAX = 200;
@@ -153,6 +162,24 @@ function notificationBody(display: string, detail: string): string {
   // Code points, not UTF-16 units: a split emoji leaves a lone surrogate that Telegram rejects.
   const chars = Array.from(`${display} · ${clean}`);
   return chars.length > BODY_MAX ? `${chars.slice(0, BODY_MAX - 1).join("")}…` : chars.join("");
+}
+
+/**
+ * What the agent wants to do, so the person can decide from the lock screen. Buttons only when exactly one
+ * approval is pending: with several, the notification cannot say which one a tap would answer.
+ */
+function approvalPayload(sessionId: string, display: string, url: string, snapshot: SessionSnapshot): PushPayload {
+  const base = { kind: "approval" as const, title: "Aprovação necessária", tag: `approval-${sessionId}`, url };
+  const details = snapshot.permissions ?? [];
+  if (snapshot.permissionIds.length > 1) return { ...base, body: notificationBody(display, `${snapshot.permissionIds.length} autorizações pendentes`) };
+  const only = details.length === 1 && details[0]!.id === snapshot.permissionIds[0] ? details[0]! : undefined;
+  if (!only) return { ...base, body: display };
+  return {
+    ...base,
+    body: notificationBody(display, only.resources.length ? `${only.action}: ${only.resources.join(" · ")}` : only.action),
+    plainBody: notificationBody(display, only.action),
+    permission: { sessionId, id: only.id },
+  };
 }
 
 /**
@@ -176,7 +203,7 @@ export class AttentionTracker {
     const approval = [...permissions].some(id => !previous.permissions.has(id));
     // OpenCode keeps the session "running" while a form waits, so the other rules would never fire.
     const asked = pendingQuestions.find(question => !previous.questions.has(question.id));
-    if (approval) out.push({ kind: "approval", title: "Aprovação necessária", body: display, tag: `approval-${sessionId}`, url });
+    if (approval) out.push(approvalPayload(sessionId, display, url, snapshot));
     if (asked) out.push({ kind: "question", title: "O agente fez uma pergunta", body: notificationBody(display, asked.text), tag: `question-${sessionId}`, url });
     if (!approval && !asked && previous.working && !snapshot.working && permissions.size === 0 && questions.size === 0) {
       out.push({ kind: "completed", title: "Turno concluído", body: display, tag: `run-${sessionId}`, url });

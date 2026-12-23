@@ -31,12 +31,12 @@ const approval = {
 const pushEvent = (data: unknown) => ({ data: { json: () => data } });
 
 describe("service worker approval notifications", () => {
-  test("adds allow-once and reject buttons only to a single, well-formed approval", async () => {
+  test("adds open-to-allow and reject buttons only to a single, well-formed approval", async () => {
     const worker = loadWorker(async () => new Response(null));
     await worker.dispatch("push", pushEvent(approval));
     await worker.dispatch("push", pushEvent({ ...approval, permission: { sessionId: "not-a-uuid", id: "per_1" } }));
     await worker.dispatch("push", pushEvent({ ...approval, kind: "completed" }));
-    expect(worker.shown[0]!.options.actions).toEqual([{ action: "once", title: "Permitir uma vez" }, { action: "reject", title: "Recusar" }]);
+    expect(worker.shown[0]!.options.actions).toEqual([{ action: "open", title: "Abrir para permitir" }, { action: "reject", title: "Recusar" }]);
     expect(worker.shown[1]!.options.actions).toBeUndefined();
     expect(worker.shown[2]!.options.actions).toBeUndefined();
   });
@@ -66,10 +66,24 @@ describe("service worker approval notifications", () => {
     for (const failure of failures) {
       const worker = loadWorker(failure);
       await worker.dispatch("push", pushEvent(approval));
-      await worker.dispatch("notificationclick", { action: "once", notification: { data: worker.shown[0]!.options.data, close: () => {} } });
+      await worker.dispatch("notificationclick", { action: "reject", notification: { data: worker.shown[0]!.options.data, close: () => {} } });
       expect(worker.opened).toEqual(["https://harness.example/session?id=b1e8c49f-9ca7-4d2d-889c-ebbf6e731abc"]);
       expect(worker.shown).toHaveLength(1);
     }
+  });
+
+  test("allowing never answers from the notification: it opens the session, which asks to unlock first", async () => {
+    const calls: string[] = [];
+    const worker = loadWorker(async url => { calls.push(url); return new Response('{"data":true}'); });
+    await worker.dispatch("push", pushEvent(approval));
+    const data = worker.shown[0]!.options.data;
+    // "once" is the old button; a notification shown before the update must not allow either.
+    for (const action of ["open", "once"]) await worker.dispatch("notificationclick", { action, notification: { data, close: () => {} } });
+    expect(calls).toEqual([]);
+    expect(worker.opened).toEqual([
+      "https://harness.example/session?id=b1e8c49f-9ca7-4d2d-889c-ebbf6e731abc",
+      "https://harness.example/session?id=b1e8c49f-9ca7-4d2d-889c-ebbf6e731abc",
+    ]);
   });
 
   test("a tap on the body, or an unknown action, only opens the session and never answers", async () => {

@@ -45,9 +45,11 @@ self.addEventListener("fetch", event => {
 // A push may carry one pending approval; only well-formed ids reach the API from a button.
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PERMISSION_ID = /^[a-zA-Z0-9_-]{1,120}$/;
-// "Permitir sempre" stays in the app: a standing rule deserves more than a tap on the lock screen.
-const APPROVAL_ACTIONS = [{ action: "once", title: "Permitir uma vez" }, { action: "reject", title: "Recusar" }];
-const ANSWERED = { once: "Autorização concedida uma vez", reject: "Autorização recusada" };
+// Android can show notification buttons on the lock screen, where anyone holding the phone can tap them. So only
+// "Recusar" answers from the notification; allowing opens the session, and opening the app asks to unlock first.
+// "Permitir uma vez" and "Permitir sempre" stay on the approval card in the app.
+const APPROVAL_ACTIONS = [{ action: "open", title: "Abrir para permitir" }, { action: "reject", title: "Recusar" }];
+const ANSWERED = { reject: "Autorização recusada" };
 
 function approvalTarget(data) {
   const permission = data && data.kind === "approval" ? data.permission : undefined;
@@ -115,7 +117,7 @@ async function answerApproval(data, reply) {
 self.addEventListener("notificationclick", event => {
   event.notification.close();
   const data = event.notification.data ?? {};
-  if (event.action === "once" || event.action === "reject") {
+  if (event.action === "reject") {
     event.waitUntil(answerApproval(data, event.action));
     return;
   }

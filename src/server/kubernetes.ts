@@ -19,7 +19,7 @@ type ContainerState = {
   waiting?: { reason?: string; message?: string };
   terminated?: { reason?: string; message?: string; exitCode?: number };
 };
-type ContainerStatus = { state?: ContainerState; lastState?: ContainerState };
+type ContainerStatus = { state?: ContainerState; lastState?: ContainerState; restartCount?: number };
 type Resource = {
   metadata: {
     uid: string;
@@ -276,6 +276,7 @@ export class Kubernetes implements Executor {
       ready: readyCondition?.status === "True",
       // When the pod last stopped being Ready: a long-lived pod whose container restarts is not a slow start.
       notReadySince: readyCondition && readyCondition.status !== "True" ? readyCondition.lastTransitionTime : undefined,
+      restartCount: Math.max(0, ...(pod.status?.containerStatuses ?? []).map(status => status.restartCount ?? 0)),
       terminating: Boolean(pod.metadata.deletionTimestamp),
       createdAt: pod.metadata.creationTimestamp,
       deletionTimestamp: pod.metadata.deletionTimestamp,

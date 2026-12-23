@@ -243,7 +243,7 @@ test.skipIf(!testUrl)("captures the transcript on stop and fails a start that ne
   const db = new SQL(testUrl!);
   const environment = `capture-${crypto.randomUUID()}`;
   const owner = "local";
-  const pods = new Map<string, { uid: string; ready: boolean; terminating: boolean; createdAt?: string; notReadySince?: string }>();
+  const pods = new Map<string, { uid: string; ready: boolean; terminating: boolean; createdAt?: string; notReadySince?: string; restartCount?: number; waitingReason?: string }>();
   const captured: string[] = [];
   const executor: Executor = {
     async ensureVolume() {},
@@ -307,7 +307,23 @@ test.skipIf(!testUrl)("captures the transcript on stop and fails a start that ne
     // …but still stops once it has been unavailable past the timeout.
     longPod.notReadySince = new Date(Date.now() - 11 * 60_000).toISOString();
     await service.reconcile();
-    expect((await service.get(third.id, owner)).failure_code).toBe("timeout");
+    const lost = await service.get(third.id, owner);
+    expect(lost.failure_code).toBe("timeout");
+    expect(lost.last_error).toContain("indisponível por 10 minutos");
+
+    // A container that crashes again after every probe pass keeps resetting the clock: stop it by restarts.
+    const fourth = await service.create(crypto.randomUUID(), "Crash loop", owner);
+    await service.reconcile();
+    const flapping = pods.get(fourth.id)!;
+    Object.assign(flapping, { ready: false, notReadySince: new Date(Date.now() - 5_000).toISOString(), restartCount: 4, waitingReason: "CrashLoopBackOff" });
+    await service.reconcile();
+    expect((await service.get(fourth.id, owner)).state).toBe("starting");
+    flapping.restartCount = 5;
+    await service.reconcile();
+    const crashed = await service.get(fourth.id, owner);
+    expect(crashed.state).toBe("stopped");
+    expect(crashed.failure_code).toBe("provisioning");
+    expect(crashed.last_error).toContain("CrashLoopBackOff");
     await service.renameGeneratedTitle(second.id, owner, "Fix the checkout flow");
     expect((await service.get(second.id, owner)).title).toBe("Fix the checkout flow");
     await service.renameGeneratedTitle(second.id, owner, "Something else");

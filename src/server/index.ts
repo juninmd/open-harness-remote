@@ -39,6 +39,7 @@ import { GzipCache } from "./static-gzip";
 import { MAX_REQUEST_BODY_BYTES, parseImageAttachment } from "./attachments";
 import { AutomationStore, SessionAutomation } from "./session-automation";
 import { PrAutomation } from "./pr-automation";
+import { ClosedPullRequests, pollablePullRequests, publishRefusal } from "./closed-pull-requests";
 import { ConflictResolver } from "./conflict-resolver";
 import { Routines, parseRoutineCreate, parseRoutinePatch, type Routine } from "./routines";
 import { RoutineRunner } from "./routine-runner";
@@ -406,6 +407,8 @@ if (reactionsEnv) {
 
 const automationStore = new AutomationStore(db, namespace);
 const routines = new Routines(db, namespace);
+// Merged or closed PRs stop being polled by the PR automation and the conflict check.
+const closedPullRequests = new ClosedPullRequests();
 const sessionAutomation = new SessionAutomation({
   store: automationStore,
   getSession: (id, owner) => sessions.get(id, owner),
@@ -428,6 +431,9 @@ const sessionAutomation = new SessionAutomation({
     }
     const provider = await providerSettings.runnerEnvironment(job.ownerId, session.repository_url, session.default_branch, session.work_branch);
     if (!provider) throw new ProviderConfigurationError("As credenciais Git não estão disponíveis para publicar a branch.");
+    // The PR may have been merged or closed while the agent worked on the fix.
+    const refusal = await publishRefusal(job, session, number => providerSettings.pullRequestStatus(job.ownerId, session.repository_url!, number), closedPullRequests);
+    if (refusal) throw new Error(refusal);
     await executor.pushBranch(session.id, provider, { forceWithLease: job.mode === "conflict" });
     if (job.mode === "create" && !session.github_pr_number) {
       await sessions.createPullRequest(session.id, job.ownerId, async current =>
@@ -454,25 +460,28 @@ const notifyAutomation = async (owner: string, sessionId: string, title: string,
   }).catch(() => {});
 };
 
-const prCandidateRows = async () => (await automationStore.listPullRequestSessions()).flatMap(row => {
-  if (!row.prUrl || !row.prNumber || !row.branchName || !row.repositoryUrl) return [];
-  return [{ row, candidate: {
-    id: row.id,
-    owner: row.owner,
-    title: row.title,
-    prUrl: row.prUrl,
-    prNumber: row.prNumber,
-    branchName: row.branchName,
-    repositoryUrl: row.repositoryUrl,
-    description: row.description,
-    state: row.state,
-  } }];
-});
+const prCandidateRows = async () => {
+  const rows = pollablePullRequests(await automationStore.listPullRequestSessions(), closedPullRequests);
+  return rows.flatMap(row => {
+    if (!row.prUrl || !row.prNumber || !row.branchName || !row.repositoryUrl) return [];
+    return [{ row, candidate: {
+      id: row.id,
+      owner: row.owner,
+      title: row.title,
+      prUrl: row.prUrl,
+      prNumber: row.prNumber,
+      branchName: row.branchName,
+      repositoryUrl: row.repositoryUrl,
+      description: row.description,
+      state: row.state,
+    } }];
+  });
+};
 
 const automationLlm = createAutomationLlmGetter(providerSettings);
 const prAutomation = new PrAutomation({
   listSessions: async () => (await prCandidateRows()).map(item => item.candidate),
-  gateway: createPrAutomationGateway(providerSettings),
+  gateway: createPrAutomationGateway(providerSettings, fetch, (session, state) => closedPullRequests.record(session.id, session.prNumber, state)),
   isBusy: async session => session.state !== "stopped" || await automationStore.hasPending(session.id),
   relaunch: async (session, prompt) => {
     const current = await sessions.get(session.id, session.owner);

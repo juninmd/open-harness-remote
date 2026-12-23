@@ -312,7 +312,7 @@ export class SessionAutomation {
       const jobs = await this.deps.store.pendingPublish();
       const live = new Set(jobs.map(job => job.sessionId));
       for (const id of [...this.quiet.keys()]) if (!live.has(id)) this.quiet.delete(id);
-      for (const job of jobs) {
+      for (let job of jobs) {
         const session = await this.load(job.sessionId, job.ownerId);
         if (!session) {
           await this.deps.store.clearPublish(job.sessionId).catch(() => {});
@@ -321,6 +321,11 @@ export class SessionAutomation {
         if (await this.deps.store.hasPendingPrompts(job.sessionId)) continue;
         if (session.state === "stopped" && !session.pod_uid) {
           this.quiet.delete(job.sessionId);
+          // The list above was read before the session stopped; the job may have changed since (for instance, the
+          // agent's own PR request turned a routine's "create" into "stop"). Publish what is queued now.
+          const current = (await this.deps.store.pendingPublish()).find(entry => entry.sessionId === job.sessionId);
+          if (!current) continue;
+          job = current;
           try {
             await this.deps.publish(session, job);
             await this.deps.store.clearPublish(job.sessionId);

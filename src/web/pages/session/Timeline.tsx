@@ -8,6 +8,7 @@ import { WorkLog } from "./WorkLog";
 import { isTodoTool, workEntryFromPart } from "./workEntries";
 import { partImages, type PartImage } from "./images";
 import { messageText, turnKeyFor } from "./chatView";
+import { readAloud } from "./speech";
 import type { Message, Part } from "./types";
 import type { TurnRecord } from "./useSessionTurns";
 
@@ -29,6 +30,30 @@ function CopyButton({ value }: { value: string }) {
   return (
     <button type="button" className={`icon-button${copied ? " tone-live" : ""}`} title={failed ? "Não foi possível copiar" : "Copiar mensagem"} aria-label="Copiar mensagem" onClick={() => void copy()}>
       <Icon name={copied ? "check" : "copy"} />
+    </button>
+  );
+}
+
+const canRead = typeof window !== "undefined" && "speechSynthesis" in window;
+
+/** Reads the reply with the device's own voice, so it can be followed without looking at the screen. */
+function ReadAloudButton({ value }: { value: string }) {
+  const [reading, setReading] = useState(false);
+  const stop = useRef<() => void>(undefined);
+  // Leaving the conversation stops this reply's voice, never another reply's.
+  useEffect(() => () => stop.current?.(), []);
+  if (!canRead) return null;
+  function toggle() {
+    if (stop.current) { stop.current(); return; }
+    const started = readAloud(value, () => { stop.current = undefined; setReading(false); });
+    if (!started) return;
+    stop.current = started;
+    setReading(true);
+  }
+  const label = reading ? "Parar leitura" : "Ouvir resposta";
+  return (
+    <button type="button" className={`icon-button${reading ? " tone-live" : ""}`} title={label} aria-label={label} data-reading={reading || undefined} onClick={toggle}>
+      <Icon name={reading ? "stop" : "volume"} />
     </button>
   );
 }
@@ -121,7 +146,7 @@ const MessageView = memo(function MessageView({
   const text = messageText(message);
   return (
     <article className={`message ${role}`} data-turn-key={role === "user" ? turnKey : undefined}>
-      {text && <div className="message-actions"><CopyButton value={text} /></div>}
+      {text && <div className="message-actions">{role === "assistant" && <ReadAloudButton value={text} />}<CopyButton value={text} /></div>}
       <div className="message-head">
         <span className="message-avatar"><Icon name={role === "user" ? "message-square" : "sparkles"} /></span>
         <span>{role === "user" ? "Você" : "OpenCode"}</span>

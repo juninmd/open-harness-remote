@@ -829,6 +829,8 @@ select {
 
 .message-actions { position: absolute; top: -0.2rem; right: 0; opacity: 0; transition: opacity 0.15s; }
 .message:hover .message-actions, .message:focus-within .message-actions { opacity: 1; }
+/* The stop control stays visible while a reply is read aloud. */
+.message .message-actions:has([data-reading]) { opacity: 1; }
 .message-actions .icon-button { width: 1.6rem; height: 1.6rem; background: var(--surface-2); border-color: var(--border); }
 
 .chat-empty { display: grid; justify-items: center; gap: 0.4rem; padding: 4rem 1rem; text-align: center; color: var(--text-muted); }

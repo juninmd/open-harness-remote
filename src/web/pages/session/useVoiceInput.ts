@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { stopReading } from "./speech";
 
 type SpeechResult = ArrayLike<{ transcript: string }> & { isFinal: boolean };
 type SpeechEvent = { resultIndex: number; results: ArrayLike<SpeechResult> };
@@ -41,6 +42,8 @@ export function useVoiceInput(onText: (text: string) => void) {
         recognition.current.stop();
         return;
       }
+      // The mic would otherwise transcribe a reply being read aloud.
+      stopReading();
       const active = new SpeechRecognitionImpl();
       active.lang = navigator.language || "pt-BR";
       active.interimResults = true;

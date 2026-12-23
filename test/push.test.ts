@@ -57,6 +57,50 @@ describe("AttentionTracker", () => {
     expect(tracker.observe("s1", "T", { working: false, permissionIds: ["p1"] }).map(item => item.kind)).toEqual(["approval"]);
   });
 
+  test("notifies when the agent asks a question, which OpenCode reports while still running", () => {
+    const tracker = new AttentionTracker();
+    tracker.observe("s1", "Tarefa", working);
+    // OpenCode 2.4.5 keeps the session "running" with no permission while a form waits for an answer.
+    const asked = tracker.observe("s1", "Tarefa", { working: true, permissionIds: [], questions: [{ id: "frm_1", text: "Qual banco o serviço deve usar?" }] });
+    expect(asked.map(item => item.kind)).toEqual(["question"]);
+    expect(asked[0]!.title).toBe("O agente fez uma pergunta");
+    expect(asked[0]!.body).toBe("Tarefa · Qual banco o serviço deve usar?");
+    expect(asked[0]!.url).toBe("/session?id=s1");
+    expect(tracker.observe("s1", "Tarefa", { working: true, permissionIds: [], questions: [{ id: "frm_1", text: "Qual banco o serviço deve usar?" }] })).toEqual([]);
+  });
+
+  test("does not announce completion while a question is still pending", () => {
+    const tracker = new AttentionTracker();
+    tracker.observe("s1", "T", working);
+    expect(tracker.observe("s1", "T", { working: false, permissionIds: [], questions: [{ id: "frm_1", text: "?" }] }).map(item => item.kind)).toEqual(["question"]);
+  });
+
+  test("announces a question and an approval seen in the same round, then the finished turn once answered", () => {
+    const tracker = new AttentionTracker();
+    tracker.observe("s1", "T", working);
+    const both = tracker.observe("s1", "T", { working: true, permissionIds: ["p1"], questions: [{ id: "frm_1", text: "Qual?" }] });
+    expect(both.map(item => item.kind)).toEqual(["approval", "question"]);
+    expect(tracker.observe("s1", "T", { working: true, permissionIds: [], questions: [] })).toEqual([]);
+    expect(tracker.observe("s1", "T", idle).map(item => item.kind)).toEqual(["completed"]);
+  });
+
+  test("never splits an emoji when cutting a long question", () => {
+    const tracker = new AttentionTracker();
+    tracker.observe("s1", "T", working);
+    const [payload] = tracker.observe("s1", "T", { working: true, permissionIds: [], questions: [{ id: "frm_1", text: "😀".repeat(300) }] });
+    expect(payload!.body.endsWith("…")).toBe(true);
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(payload!.body)).toBe(false);
+  });
+
+  test("keeps question text short and free of secrets", () => {
+    const tracker = new AttentionTracker();
+    tracker.observe("s1", "T", working);
+    const long = `Use a chave ghp_${"a".repeat(36)}? ${"x".repeat(400)}`;
+    const [payload] = tracker.observe("s1", "T", { working: true, permissionIds: [], questions: [{ id: "frm_1", text: long }] });
+    expect(payload!.body).not.toContain("ghp_aaaa");
+    expect(payload!.body.length).toBeLessThanOrEqual(200);
+  });
+
   test("resumed sessions start from a clean baseline", () => {
     const tracker = new AttentionTracker();
     tracker.observe("s1", "T", working);

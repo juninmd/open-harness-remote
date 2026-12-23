@@ -205,7 +205,7 @@ const push = new PushService(db, process.env.HARNESS_AUTH_SECRET ?? "", publicUr
   await telegram.sendPayload(owner, payload);
 });
 await push.initialize();
-const watcher = new SessionWatcher(push, () => sessions.listRunning(), async (id, owner) => openCode.peek(await sessions.get(id, owner)));
+const watcher = new SessionWatcher(push, () => sessions.listRunning(), async (id, owner) => openCode.peek(await sessions.get(id, owner), { questions: true }));
 watcher.start();
 const pullRequestRequests = new PullRequestRequests(db, namespace);
 const validations = new ValidationStore(db);

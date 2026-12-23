@@ -134,18 +134,24 @@ export function encryptWebPushPayload(options: EncryptOptions): EncryptedPush {
   };
 }
 
+/** A P-256 scalar as the 32 bytes RFC 7518 §6.2.2.1 asks for; Node drops leading zero bytes (about 1 key in 256). */
+function scalar32(raw: Buffer) {
+  return raw.length >= 32 ? raw : Buffer.concat([Buffer.alloc(32 - raw.length), raw]);
+}
+
 /** Generates a VAPID keypair (P-256) as base64url scalars. */
 export function generateVapidKeys(): VapidKeys {
   const ecdh = createECDH("prime256v1");
   ecdh.generateKeys();
   return {
     publicKey: bufferToB64url(ecdh.getPublicKey()),
-    privateKey: bufferToB64url(ecdh.getPrivateKey()),
+    privateKey: bufferToB64url(scalar32(ecdh.getPrivateKey())),
   };
 }
 
 function vapidPrivateKey(keys: VapidKeys) {
-  const d = b64urlToBuffer(keys.privateKey);
+  // Keys saved before the padding (or pasted in HARNESS_PUSH_VAPID_PRIVATE) may still be short.
+  const d = scalar32(b64urlToBuffer(keys.privateKey));
   const publicKey = b64urlToBuffer(keys.publicKey);
   return createPrivateKey({
     key: {

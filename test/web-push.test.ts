@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { createPublicKey, verify } from "node:crypto";
+import { createECDH, createPublicKey, verify } from "node:crypto";
 import {
   encryptWebPushPayload,
   generateVapidKeys,
@@ -42,6 +42,20 @@ describe("encryptWebPushPayload", () => {
 });
 
 describe("vapidAuthorization", () => {
+  it("still signs with a private key saved without its leading zero byte", () => {
+    let ecdh = createECDH("prime256v1");
+    do { ecdh = createECDH("prime256v1"); ecdh.generateKeys(); } while (ecdh.getPrivateKey()[0] !== 0 && ecdh.getPrivateKey().length === 32);
+    const keys = {
+      publicKey: ecdh.getPublicKey().toString("base64url"),
+      privateKey: ecdh.getPrivateKey().subarray(ecdh.getPrivateKey().length - 31).toString("base64url"),
+    };
+    const [, jwt] = /^vapid t=([^,]+), k=/.exec(vapidAuthorization("https://push.example.com/abc", keys, "mailto:ops@example.com", 0)) ?? [];
+    const [encodedHeader, encodedClaims, signature] = jwt!.split(".");
+    const point = Buffer.from(keys.publicKey, "base64url");
+    const key = createPublicKey({ key: { kty: "EC", crv: "P-256", x: point.subarray(1, 33).toString("base64url"), y: point.subarray(33, 65).toString("base64url") }, format: "jwk" });
+    expect(verify("sha256", Buffer.from(`${encodedHeader}.${encodedClaims}`), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(signature!, "base64url"))).toBe(true);
+  });
+
   it("signs an ES256 JWT the push service can verify", () => {
     const keys = generateVapidKeys();
     const header = vapidAuthorization(

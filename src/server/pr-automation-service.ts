@@ -62,6 +62,8 @@ async function githubSnapshot(
     const token = profile.githubToken;
     if (!token) return null;
     const status = await providers.pullRequestStatus(session.owner, session.repositoryUrl, session.prNumber);
+    // A merged or closed PR has nothing left to fix: reacting to its last red CI would reopen the work.
+    if (status.state !== "open") return null;
     let ci: PullRequestSnapshot["ci"] = null;
     if (status.checks === "failure") {
       const run = await pollGitHubCiForSha(slug, status.headSha, token, request);
@@ -96,6 +98,7 @@ async function gitlabSnapshot(
     const projectPath = gitlabProjectPath(base, session.repositoryUrl);
     if (!projectPath) return null;
     const status = await providers.pullRequestStatus(session.owner, session.repositoryUrl, session.prNumber);
+    if (status.state !== "open") return null;
     const ci: PullRequestSnapshot["ci"] = status.checks === "failure"
       ? { status: "failure", id: status.headSha, logs: `Pipeline failed in merge request !${session.prNumber}.` }
       : status.checks === "unavailable" || status.checks === "none"
@@ -203,7 +206,7 @@ export function createConflictDetector(
       );
       if (!response.ok) return { conflicting: false };
       const data = await response.json().catch(() => null) as Record<string, unknown> | null;
-      if (!data) return { conflicting: false };
+      if (!data || (typeof data.state === "string" && data.state !== "opened")) return { conflicting: false };
       const key = typeof data.sha === "string" ? data.sha : undefined;
       const conflicting = data.has_conflicts === true || data.merge_status === "cannot_be_merged";
       return { conflicting, ...(key ? { key } : {}) };

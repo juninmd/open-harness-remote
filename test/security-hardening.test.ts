@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { CONTENT_SECURITY_POLICY, PERMISSIONS_POLICY, contentSecurityPolicy, withSecurityHeaders } from "../src/server/security/headers";
-import { AUTH_RATE_LIMIT, FixedWindowLimiter, clientKey, rateLimitResponse } from "../src/server/security/rate-limit";
+import { AUTH_RATE_LIMIT, FixedWindowLimiter, clientKey, rateLimitResponse, trustedProxyHops } from "../src/server/security/rate-limit";
 import { gitHubTokenStatus, gitLabTokenStatus, resetTokenHealthCache } from "../src/server/security/token-health";
 import { REDACTED, redactJson, redactSecrets, registerSecretSource, resetSecretCache } from "../src/server/utils/secret-redactor";
 
@@ -62,10 +62,38 @@ describe("FixedWindowLimiter", () => {
     expect(response.headers.get("Retry-After")).toBe("300");
   });
 
-  it("uses the first X-Forwarded-For address, then X-Real-IP", () => {
-    expect(clientKey(new Headers({ "x-forwarded-for": "203.0.113.9, 10.0.0.1" }))).toBe("203.0.113.9");
-    expect(clientKey(new Headers({ "x-real-ip": "198.51.100.2" }))).toBe("198.51.100.2");
+  it("keys on the address the trusted proxy appended, never on one the client wrote", () => {
+    // Traefik appends the peer it saw; anything before that came from the client.
+    expect(clientKey(new Headers({ "x-forwarded-for": "1.2.3.4, 203.0.113.9" }))).toBe("203.0.113.9");
+    expect(clientKey(new Headers({ "x-forwarded-for": "203.0.113.9" }))).toBe("203.0.113.9");
+    // Two proxies in front (load balancer + Traefik): the client is second from the right.
+    expect(clientKey(new Headers({ "x-forwarded-for": "1.2.3.4, 203.0.113.9, 10.0.0.1" }), { trustedHops: 2 })).toBe("203.0.113.9");
+    expect(clientKey(new Headers({ "x-forwarded-for": "203.0.113.9" }), { trustedHops: 2 })).toBe("203.0.113.9");
+    // Without a proxy chain the client wrote X-Real-IP too, so the TCP peer wins.
+    expect(clientKey(new Headers({ "x-real-ip": "198.51.100.2" }), { peer: "192.0.2.7" })).toBe("192.0.2.7");
+    expect(clientKey(new Headers(), { peer: "192.0.2.7" })).toBe("192.0.2.7");
+    expect(clientKey(new Headers(), { peer: "::ffff:192.0.2.7" })).toBe("192.0.2.7");
+    expect(clientKey(new Headers({ "x-forwarded-for": "evil, 203.0.113.9:5555" }))).toBe("203.0.113.9");
+    expect(clientKey(new Headers({ "x-forwarded-for": "[2001:db8::1]:443" }))).toBe("2001:db8::1");
+    expect(clientKey(new Headers({ "x-forwarded-for": "2001:db8::1" }))).toBe("2001:db8::1");
+    expect(clientKey(new Headers({ "x-forwarded-for": "203.0.113.9", "x-real-ip": "1.1.1.1" }), { trustedHops: 0, peer: "10.0.0.5" })).toBe("10.0.0.5");
     expect(clientKey(new Headers())).toBe("unknown");
+  });
+
+  it("cannot be bypassed by rotating a forged X-Forwarded-For prefix", () => {
+    const limiter = new FixedWindowLimiter(AUTH_RATE_LIMIT.limit, AUTH_RATE_LIMIT.windowMs);
+    let allowed = 0;
+    for (let attempt = 0; attempt < 1000; attempt++) {
+      if (limiter.take(clientKey(new Headers({ "x-forwarded-for": `10.9.${attempt >> 8}.${attempt & 255}, 203.0.113.9` })))) allowed++;
+    }
+    expect(allowed).toBe(AUTH_RATE_LIMIT.limit);
+  });
+
+  it("reads the trusted proxy count from the environment", () => {
+    expect(trustedProxyHops({})).toBe(1);
+    expect(trustedProxyHops({ HARNESS_TRUSTED_PROXY_HOPS: "2" })).toBe(2);
+    expect(trustedProxyHops({ HARNESS_TRUSTED_PROXY_HOPS: "0" })).toBe(0);
+    expect(() => trustedProxyHops({ HARNESS_TRUSTED_PROXY_HOPS: "x" })).toThrow();
   });
 });
 
@@ -88,6 +116,21 @@ describe("redactSecrets", () => {
     expect(out).toContain("Bearer [REDACTED]");
     expect(out).toContain("short stays");
     expect(out.split(REDACTED).length - 1).toBe(4);
+  });
+
+  it("redacts credentials passed on a command line", () => {
+    const commands = [
+      "docker login --password S3cr3tValue registry.example.com",
+      "gh auth login --token=abcd1234efgh",
+      "curl -H 'X-Api-Key: 9f8e7d6c5b4a3210' https://api.example.com",
+      "npm config set //registry.example.com/:_authToken npm_" + "a".repeat(36),
+      "npm config set //registry.example.com/:_authToken=plainvalue99",
+    ];
+    for (const command of commands) expect(redactSecrets(command)).toContain(REDACTED);
+    const out = redactSecrets(commands.join("\n"));
+    for (const secret of ["S3cr3tValue", "abcd1234efgh", "9f8e7d6c5b4a3210", "npm_aaaa", "plainvalue99"]) expect(out).not.toContain(secret);
+    expect(out).toContain("registry.example.com");
+    expect(redactSecrets("mkdir -p src && git push origin main")).toBe("mkdir -p src && git push origin main");
   });
 
   it("redacts secret-like env values and assignments", () => {

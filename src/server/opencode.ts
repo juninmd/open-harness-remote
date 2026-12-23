@@ -80,12 +80,21 @@ export class OpenCode {
    * Read-only snapshot used by the push watcher. Unlike `handle`, it never creates the
    * conversation: a session that has not started one simply reports idle with nothing pending.
    */
-  async peek(session: Session): Promise<{ working: boolean; permissionIds: string[] }> {
-    if (session.state !== "running" || !session.pod_uid) return { working: false, permissionIds: [] };
+  async peek(session: Session, options: { questions?: boolean } = {}): Promise<{
+    working: boolean;
+    permissionIds: string[];
+    permissions: { id: string; action: string; resources: string[] }[];
+    questions: { id: string; text: string }[];
+  }> {
+    if (session.state !== "running" || !session.pod_uid) return { working: false, permissionIds: [], permissions: [], questions: [] };
     const id = conversationId(session.id);
-    const [active, permissions] = await Promise.all([
+    // Each request is a `kubectl exec`; only the push watcher pays for the forms, and a failed read never hides the rest.
+    const [active, permissions, forms] = await Promise.all([
       this.request(session.id, session.pod_uid, "/api/session/active"),
       this.request(session.id, session.pod_uid, `/api/session/${id}/permission`),
+      options.questions
+        ? this.request(session.id, session.pod_uid, `/api/session/${id}/form`).catch(() => ({ status: 0, body: "" }))
+        : Promise.resolve({ status: 0, body: "" }),
     ]);
     let working = false;
     if (active.status >= 200 && active.status < 300) {
@@ -96,17 +105,46 @@ export class OpenCode {
       } catch { /* An unreadable status counts as not working. */ }
     }
     const permissionIds: string[] = [];
+    const pending: { id: string; action: string; resources: string[] }[] = [];
     if (permissions.status >= 200 && permissions.status < 300) {
       try {
         const payload: unknown = JSON.parse(permissions.body);
         const rows = Array.isArray(payload) ? payload
           : payload && typeof payload === "object" && "data" in payload && Array.isArray(payload.data) ? payload.data : [];
         for (const row of rows) {
-          if (row && typeof row === "object" && "id" in row && typeof row.id === "string") permissionIds.push(row.id);
+          if (!row || typeof row !== "object" || !("id" in row) || typeof row.id !== "string") continue;
+          permissionIds.push(row.id);
+          // OpenCode 2.x: `{ action: "shell", resources: ["git push"] }`; 1.x used `permission`/`patterns`.
+          const value = row as Record<string, unknown>;
+          const action = typeof value.action === "string" ? value.action : typeof value.permission === "string" ? value.permission : "ação do agente";
+          const list = Array.isArray(value.resources) ? value.resources : Array.isArray(value.patterns) ? value.patterns : [];
+          pending.push({
+            id: row.id,
+            action: action.slice(0, 80),
+            // Cut well past the 200-char notification body, which is redacted before its own cut.
+            resources: list.filter((item): item is string => typeof item === "string").slice(0, 5).map(item => item.slice(0, 300)),
+          });
         }
       } catch { /* No readable permissions means nothing pending. */ }
     }
-    return { working, permissionIds };
+    // A pending form blocks the agent while the session still reports "running"; forms the web card
+    // cannot render are announced too, because the person can still answer them in the TUI.
+    const questions: { id: string; text: string }[] = [];
+    if (forms.status >= 200 && forms.status < 300) {
+      try {
+        const payload: unknown = JSON.parse(forms.body);
+        const rows = payload && typeof payload === "object" && "data" in payload && Array.isArray(payload.data) ? payload.data : [];
+        for (const row of rows) {
+          if (!row || typeof row !== "object") continue;
+          const value = row as Record<string, unknown>;
+          if (typeof value.id !== "string" || !/^[a-zA-Z0-9_-]{1,120}$/.test(value.id)) continue;
+          if (typeof value.sessionID === "string" && value.sessionID !== id) continue;
+          const text = questionsFromForm(value)[0]?.question ?? (typeof value.title === "string" ? value.title : "");
+          questions.push({ id: value.id, text: text.slice(0, 500) });
+        }
+      } catch { /* No readable forms means nothing pending. */ }
+    }
+    return { working, permissionIds, permissions: pending, questions };
   }
 
   /** Agents the running OpenCode reports (built-ins, config and `.opencode/agents`); never creates a conversation. */

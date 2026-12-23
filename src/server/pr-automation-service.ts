@@ -1,6 +1,7 @@
 import { extractGitHubCiLogs, parseGitHubSlug, pollGitHubCiForSha } from "./ci-monitor";
 import { fetchGitHubPrConflict, type ConflictCheck, type ConflictSession } from "./conflict-resolver";
 import { createOpenAiCompatibleLlm, type LlmFn } from "./llm";
+import type { PullRequestState } from "./closed-pull-requests";
 import type { ProviderSettings } from "./providers";
 import type { AutomationSession, PrAutomationGateway, PullRequestSnapshot } from "./pr-automation";
 import {
@@ -50,10 +51,13 @@ export function createAutomationLlmGetter(
   };
 }
 
+type StateObserver = (session: AutomationSession, state: PullRequestState) => void;
+
 async function githubSnapshot(
   providers: ProviderSource,
   session: AutomationSession,
   request: typeof fetch,
+  observe?: StateObserver,
 ): Promise<PullRequestSnapshot | null> {
   const slug = parseGitHubSlug(session.repositoryUrl);
   if (!slug) return null;
@@ -62,6 +66,9 @@ async function githubSnapshot(
     const token = profile.githubToken;
     if (!token) return null;
     const status = await providers.pullRequestStatus(session.owner, session.repositoryUrl, session.prNumber);
+    observe?.(session, status.state);
+    // A merged or closed PR has nothing left to fix: reacting to its last red CI would reopen the work.
+    if (status.state !== "open") return null;
     let ci: PullRequestSnapshot["ci"] = null;
     if (status.checks === "failure") {
       const run = await pollGitHubCiForSha(slug, status.headSha, token, request);
@@ -88,6 +95,7 @@ async function gitlabSnapshot(
   providers: ProviderSource,
   session: AutomationSession,
   request: typeof fetch,
+  observe?: StateObserver,
 ): Promise<PullRequestSnapshot | null> {
   try {
     const profile = await providers.readFresh(session.owner);
@@ -96,6 +104,8 @@ async function gitlabSnapshot(
     const projectPath = gitlabProjectPath(base, session.repositoryUrl);
     if (!projectPath) return null;
     const status = await providers.pullRequestStatus(session.owner, session.repositoryUrl, session.prNumber);
+    observe?.(session, status.state);
+    if (status.state !== "open") return null;
     const ci: PullRequestSnapshot["ci"] = status.checks === "failure"
       ? { status: "failure", id: status.headSha, logs: `Pipeline failed in merge request !${session.prNumber}.` }
       : status.checks === "unavailable" || status.checks === "none"
@@ -142,13 +152,14 @@ async function gitlabSnapshot(
 export function createPrAutomationGateway(
   providers: ProviderSource,
   request: typeof fetch = fetch,
+  observe?: StateObserver,
 ): PrAutomationGateway {
   return {
     async snapshot(session) {
       if (/^https:\/\/github\.com\//i.test(session.repositoryUrl)) {
-        return githubSnapshot(providers, session, request);
+        return githubSnapshot(providers, session, request, observe);
       }
-      return gitlabSnapshot(providers, session, request);
+      return gitlabSnapshot(providers, session, request, observe);
     },
     async diff(session) {
       try {
@@ -203,7 +214,7 @@ export function createConflictDetector(
       );
       if (!response.ok) return { conflicting: false };
       const data = await response.json().catch(() => null) as Record<string, unknown> | null;
-      if (!data) return { conflicting: false };
+      if (!data || (typeof data.state === "string" && data.state !== "opened")) return { conflicting: false };
       const key = typeof data.sha === "string" ? data.sha : undefined;
       const conflicting = data.has_conflicts === true || data.merge_status === "cannot_be_merged";
       return { conflicting, ...(key ? { key } : {}) };

@@ -39,6 +39,7 @@ import { GzipCache } from "./static-gzip";
 import { MAX_REQUEST_BODY_BYTES, parseImageAttachment } from "./attachments";
 import { AutomationStore, SessionAutomation } from "./session-automation";
 import { PrAutomation } from "./pr-automation";
+import { ClosedPullRequests, pollablePullRequests, publishRefusal } from "./closed-pull-requests";
 import { ConflictResolver } from "./conflict-resolver";
 import { Routines, parseRoutineCreate, parseRoutinePatch, type Routine } from "./routines";
 import { RoutineRunner } from "./routine-runner";
@@ -48,7 +49,7 @@ import { buildTaskExecutionPlan } from "./task-plan";
 import { expandShortDescription } from "./planner";
 import { createAutomationLlmGetter, createConflictDetector, createPrAutomationGateway } from "./pr-automation-service";
 import { withSecurityHeaders } from "./security/headers";
-import { AUTH_RATE_LIMIT, FixedWindowLimiter, clientKey, rateLimitResponse } from "./security/rate-limit";
+import { AUTH_RATE_LIMIT, FixedWindowLimiter, clientKey, rateLimitResponse, trustedProxyHops } from "./security/rate-limit";
 import { redactSecrets } from "./utils/secret-redactor";
 import { inspectOpenCode } from "./opencode-doctor";
 
@@ -205,7 +206,7 @@ const push = new PushService(db, process.env.HARNESS_AUTH_SECRET ?? "", publicUr
   await telegram.sendPayload(owner, payload);
 });
 await push.initialize();
-const watcher = new SessionWatcher(push, () => sessions.listRunning(), async (id, owner) => openCode.peek(await sessions.get(id, owner)));
+const watcher = new SessionWatcher(push, () => sessions.listRunning(), async (id, owner) => openCode.peek(await sessions.get(id, owner), { questions: true }));
 watcher.start();
 const pullRequestRequests = new PullRequestRequests(db, namespace);
 const validations = new ValidationStore(db);
@@ -406,6 +407,8 @@ if (reactionsEnv) {
 
 const automationStore = new AutomationStore(db, namespace);
 const routines = new Routines(db, namespace);
+// Merged or closed PRs stop being polled by the PR automation and the conflict check.
+const closedPullRequests = new ClosedPullRequests();
 const sessionAutomation = new SessionAutomation({
   store: automationStore,
   getSession: (id, owner) => sessions.get(id, owner),
@@ -428,6 +431,9 @@ const sessionAutomation = new SessionAutomation({
     }
     const provider = await providerSettings.runnerEnvironment(job.ownerId, session.repository_url, session.default_branch, session.work_branch);
     if (!provider) throw new ProviderConfigurationError("As credenciais Git não estão disponíveis para publicar a branch.");
+    // The PR may have been merged or closed while the agent worked on the fix.
+    const refusal = await publishRefusal(job, session, number => providerSettings.pullRequestStatus(job.ownerId, session.repository_url!, number), closedPullRequests);
+    if (refusal) throw new Error(refusal);
     await executor.pushBranch(session.id, provider, { forceWithLease: job.mode === "conflict" });
     if (job.mode === "create" && !session.github_pr_number) {
       await sessions.createPullRequest(session.id, job.ownerId, async current =>
@@ -454,25 +460,28 @@ const notifyAutomation = async (owner: string, sessionId: string, title: string,
   }).catch(() => {});
 };
 
-const prCandidateRows = async () => (await automationStore.listPullRequestSessions()).flatMap(row => {
-  if (!row.prUrl || !row.prNumber || !row.branchName || !row.repositoryUrl) return [];
-  return [{ row, candidate: {
-    id: row.id,
-    owner: row.owner,
-    title: row.title,
-    prUrl: row.prUrl,
-    prNumber: row.prNumber,
-    branchName: row.branchName,
-    repositoryUrl: row.repositoryUrl,
-    description: row.description,
-    state: row.state,
-  } }];
-});
+const prCandidateRows = async () => {
+  const rows = pollablePullRequests(await automationStore.listPullRequestSessions(), closedPullRequests);
+  return rows.flatMap(row => {
+    if (!row.prUrl || !row.prNumber || !row.branchName || !row.repositoryUrl) return [];
+    return [{ row, candidate: {
+      id: row.id,
+      owner: row.owner,
+      title: row.title,
+      prUrl: row.prUrl,
+      prNumber: row.prNumber,
+      branchName: row.branchName,
+      repositoryUrl: row.repositoryUrl,
+      description: row.description,
+      state: row.state,
+    } }];
+  });
+};
 
 const automationLlm = createAutomationLlmGetter(providerSettings);
 const prAutomation = new PrAutomation({
   listSessions: async () => (await prCandidateRows()).map(item => item.candidate),
-  gateway: createPrAutomationGateway(providerSettings),
+  gateway: createPrAutomationGateway(providerSettings, fetch, (session, state) => closedPullRequests.record(session.id, session.prNumber, state)),
   isBusy: async session => session.state !== "stopped" || await automationStore.hasPending(session.id),
   relaunch: async (session, prompt) => {
     const current = await sessions.get(session.id, session.owner);
@@ -577,8 +586,9 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const origin = publicUrl.origin;
 // Login and OAuth callbacks are public: cap scripted abuse per client before parsing state/codes.
 const authLimiter = new FixedWindowLimiter(AUTH_RATE_LIMIT.limit, AUTH_RATE_LIMIT.windowMs);
-function limitPublicAuth(request: Request): Response | undefined {
-  return authLimiter.take(clientKey(request.headers)) ? undefined : rateLimitResponse();
+const proxyHops = trustedProxyHops();
+function limitPublicAuth(request: Request, peer?: string): Response | undefined {
+  return authLimiter.take(clientKey(request.headers, { trustedHops: proxyHops, peer })) ? undefined : rateLimitResponse();
 }
 const previewHostPattern = previewDomain
   ? new RegExp(`^p([0-9a-f]{32})x([0-9]{4,5})\\.${previewDomain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i")
@@ -685,7 +695,7 @@ Bun.serve<SessionSocket>({
         if ((auth.required || clientOrigin) && clientOrigin !== origin && !bearerToken) return new Response("Invalid origin", { status: 403 });
         if (request.method === "POST" && url.pathname === "/auth/logout") return auth.logout(request);
         if (url.pathname === "/auth/token") {
-          const limited = limitPublicAuth(request);
+          const limited = limitPublicAuth(request, server.requestIP(request)?.address);
           if (limited) return limited;
           return auth.loginWithToken(request);
         }
@@ -695,7 +705,7 @@ Bun.serve<SessionSocket>({
         const customCallback = (Object.entries(callbackPaths) as ["github" | "google", string | undefined][])
           .find(([, path]) => path === url.pathname)?.[0];
         if (customCallback || login) {
-          const limited = limitPublicAuth(request);
+          const limited = limitPublicAuth(request, server.requestIP(request)?.address);
           if (limited) return limited;
         }
         if (customCallback) return auth.finish(request, customCallback);
@@ -708,7 +718,7 @@ Bun.serve<SessionSocket>({
         return Response.json({ signedIn: Boolean(owner), providers: auth.enabled, oidcLabel: auth.oidcLabel, tokenEnabled: auth.tokenEnabled, terminalEnabled, vscodeEnabled, admin: admin.isAdmin(owner), account: owner ?? null }, { headers: { "Cache-Control": "no-store" } });
       }
       if (githubApp && request.method === "GET" && (url.pathname === "/auth/github-app" || url.pathname === "/auth/github-app/callback")) {
-        const limited = limitPublicAuth(request);
+        const limited = limitPublicAuth(request, server.requestIP(request)?.address);
         if (limited) return limited;
         if (!owner) return new Response(null, { status: 303, headers: { Location: "/" } });
         return url.pathname === "/auth/github-app"

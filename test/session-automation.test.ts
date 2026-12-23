@@ -117,6 +117,23 @@ function harness(options: {
 }
 
 describe("SessionAutomation", () => {
+  test("publishes the job as it stands when the session stops, not as it was listed", async () => {
+    const stopped = session({ state: "stopped", pod_uid: null });
+    const h = harness({ sessions: new Map([[stopped.id, stopped]]) });
+    await h.store.enqueuePublish(stopped.id, "github:1", { mode: "create", title: "Rotina", body: "" });
+    const listed = h.store.pendingPublish.bind(h.store);
+    let calls = 0;
+    h.store.pendingPublish = async () => {
+      const jobs = await listed();
+      // The agent's request turns the routine's job into "stop" right after the first read.
+      if (++calls === 1) await h.store.enqueuePublish(stopped.id, "github:1", { mode: "stop" });
+      return jobs;
+    };
+    await h.automation.tick();
+    expect(h.log).toEqual([`publish:stop:${stopped.id}`]);
+    expect(h.notes).toEqual([]);
+  });
+
   test("launch resumes a stopped session then queues prompt and publish job", async () => {
     const stopped = session({ state: "stopped", pod_uid: null });
     const h = harness({ sessions: new Map([[stopped.id, stopped]]) });

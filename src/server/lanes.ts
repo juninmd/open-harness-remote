@@ -134,7 +134,8 @@ export type LaneSession = Pick<Session,
 export interface LaneSessionStore {
   list(owner: string): Promise<{ sessions: LaneSession[] }>;
   setIssueLane(id: string, owner: string, lane: string | null): Promise<void>;
-  setBoardLane(id: string, owner: string, lane: string | null): Promise<LaneSession>;
+  /** With `onlyIfStopped`, a session that is no longer stopped comes back unchanged. */
+  setBoardLane(id: string, owner: string, lane: string | null, onlyIfStopped?: boolean): Promise<LaneSession>;
   importIssue(owner: string, input: {
     repositoryUrl: string;
     defaultBranch: string;
@@ -460,7 +461,9 @@ export class LaneSyncService {
             await this.deps.sessions.setIssueLane(session.id, owner, action.lane);
             result.pushed++;
           } else if (action.kind === "pull") {
-            await this.deps.sessions.setBoardLane(session.id, owner, action.lane);
+            // The list above may be older than a resume; leave a card that started running for the next sync.
+            const moved = await this.deps.sessions.setBoardLane(session.id, owner, action.lane, true);
+            if (moved.state !== "stopped") continue;
             await this.deps.sessions.setIssueLane(session.id, owner, action.lane);
             result.pulled++;
           }

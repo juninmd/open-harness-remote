@@ -38,9 +38,16 @@ export class PullRequestRequests {
       WHERE automation.session_id = ${id} AND automation.owner_id = ${session.owner_id}`;
     if (routine && !routine.open_pr) throw new SessionError(409, "Esta rotina está configurada sem abrir PR ao final.");
     if (session.state !== "running") throw new SessionError(409, "A sessão precisa estar em execução para solicitar um pull request.");
-    await this.db`INSERT INTO harness_pull_request_requests (session_id, owner_id, title, body)
-      VALUES (${id}, ${session.owner_id}, ${input.title}, ${input.body})
-      ON CONFLICT (session_id) DO UPDATE SET title = EXCLUDED.title, body = EXCLUDED.body, state = 'pending', error = NULL, requested_at = now()`;
+    // A routine with open_pr already queued its own publish job. Left alone, both flows would push the branch
+    // and race to open the PR. The agent's explicit request wins (it carries the agent's title, description and
+    // validation evidence); the routine's job only stops the session, as it does when open_pr is off.
+    await this.db.begin(async tx => {
+      await tx`UPDATE harness_session_publish_jobs SET mode = 'stop', title = '', body = ''
+        WHERE session_id = ${id} AND owner_id = ${session.owner_id} AND mode = 'create'`;
+      await tx`INSERT INTO harness_pull_request_requests (session_id, owner_id, title, body)
+        VALUES (${id}, ${session.owner_id}, ${input.title}, ${input.body})
+        ON CONFLICT (session_id) DO UPDATE SET title = EXCLUDED.title, body = EXCLUDED.body, state = 'pending', error = NULL, requested_at = now()`;
+    });
   }
 
   async view(id: string, owner: string): Promise<PullRequestRequestView | null> {

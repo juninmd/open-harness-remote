@@ -42,23 +42,41 @@ self.addEventListener("fetch", event => {
   }
 });
 
+// A push may carry one pending approval; only well-formed ids reach the API from a button.
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PERMISSION_ID = /^[a-zA-Z0-9_-]{1,120}$/;
+// Android can show notification buttons on the lock screen, where anyone holding the phone can tap them. So only
+// "Recusar" answers from the notification; allowing opens the session, and opening the app asks to unlock first.
+// "Permitir uma vez" and "Permitir sempre" stay on the approval card in the app.
+const APPROVAL_ACTIONS = [{ action: "open", title: "Abrir para permitir" }, { action: "reject", title: "Recusar" }];
+const ANSWERED = { reject: "Autorização recusada" };
+
+function approvalTarget(data) {
+  const permission = data && data.kind === "approval" ? data.permission : undefined;
+  return permission && typeof permission.sessionId === "string" && SESSION_ID.test(permission.sessionId) &&
+    typeof permission.id === "string" && PERMISSION_ID.test(permission.id)
+    ? { sessionId: permission.sessionId, id: permission.id } : undefined;
+}
+
 self.addEventListener("push", event => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { /* Malformed payloads fall back to a generic notice. */ }
   const title = typeof data.title === "string" ? data.title : "Harness Remote";
+  const permission = approvalTarget(data);
+  const body = typeof data.body === "string" ? data.body : "";
   event.waitUntil(self.registration.showNotification(title, {
-    body: typeof data.body === "string" ? data.body : "",
+    body,
     tag: typeof data.tag === "string" ? data.tag : undefined,
     icon: "/icon.svg",
     badge: "/icon.svg",
-    data: { url: typeof data.url === "string" && data.url.startsWith("/") ? data.url : "/" },
+    ...(permission ? { actions: APPROVAL_ACTIONS, requireInteraction: true } : {}),
+    data: { url: typeof data.url === "string" && data.url.startsWith("/") && !data.url.startsWith("//") ? data.url : "/", permission, body },
   }));
 });
 
-self.addEventListener("notificationclick", event => {
-  event.notification.close();
-  const target = new URL(event.notification.data?.url ?? "/", self.location.origin).href;
-  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(windows => {
+function openTarget(url) {
+  const target = new URL(url ?? "/", self.location.origin).href;
+  return self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(windows => {
     for (const client of windows) {
       if ("focus" in client) {
         if ("navigate" in client) void client.navigate(target);
@@ -66,5 +84,42 @@ self.addEventListener("notificationclick", event => {
       }
     }
     return self.clients.openWindow(target);
-  }));
+  });
+}
+
+/** Answers through the same authenticated API as the approval card; any failure opens the session instead. */
+async function answerApproval(data, reply) {
+  const permission = approvalTarget({ kind: "approval", permission: data.permission });
+  if (!permission) return openTarget(data.url);
+  try {
+    const response = await fetch(`/api/sessions/${permission.sessionId}/permissions/${encodeURIComponent(permission.id)}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reply }),
+      // An auth proxy that bounces to a sign-in page must not read as an answered approval.
+      redirect: "manual",
+    });
+    if (!response.ok) return openTarget(data.url);
+    // Its own tag: a newer approval for the same session must never be replaced by this receipt.
+    return self.registration.showNotification(ANSWERED[reply], {
+      body: typeof data.body === "string" ? data.body : "",
+      tag: `answered-${permission.sessionId}`,
+      icon: "/icon.svg",
+      badge: "/icon.svg",
+      data: { url: data.url },
+    });
+  } catch {
+    return openTarget(data.url);
+  }
+}
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  const data = event.notification.data ?? {};
+  if (event.action === "reject") {
+    event.waitUntil(answerApproval(data, event.action));
+    return;
+  }
+  event.waitUntil(openTarget(data.url));
 });

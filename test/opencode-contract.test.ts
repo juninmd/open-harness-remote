@@ -28,7 +28,7 @@ test("every request to OpenCode exists in the pinned version and sends the field
   for (const [operation, input] of operations) await openCode.handle(session, operation, input);
   await openCode.catalog(session);
   await openCode.agents(session);
-  await openCode.peek(session);
+  await openCode.peek(session, { questions: true });
   await openCode.revert(session, "msg_1");
   conversation = 404;
   await openCode.handle(session, "status");

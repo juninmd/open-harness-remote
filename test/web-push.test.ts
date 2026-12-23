@@ -42,17 +42,23 @@ describe("encryptWebPushPayload", () => {
 });
 
 describe("vapidAuthorization", () => {
-  it("still signs with a private key saved without its leading zero byte", () => {
-    let ecdh = createECDH("prime256v1");
-    do { ecdh = createECDH("prime256v1"); ecdh.generateKeys(); } while (ecdh.getPrivateKey()[0] !== 0 && ecdh.getPrivateKey().length === 32);
-    const keys = {
-      publicKey: ecdh.getPublicKey().toString("base64url"),
-      privateKey: ecdh.getPrivateKey().subarray(ecdh.getPrivateKey().length - 31).toString("base64url"),
-    };
+  it("still signs with a private key saved without its leading zero bytes", () => {
+    // Keys generated before the padding fix were stored short. Node accepts them today; the padding on load keeps
+    // them working if that ever tightens, and this guards that they still sign.
+    let raw: Buffer;
+    let publicKey: Buffer;
+    do {
+      const ecdh = createECDH("prime256v1");
+      ecdh.generateKeys();
+      raw = Buffer.concat([Buffer.alloc(32 - ecdh.getPrivateKey().length), ecdh.getPrivateKey()]);
+      publicKey = ecdh.getPublicKey();
+    } while (raw[0] !== 0);
+    let start = 0;
+    while (raw[start] === 0) start++;
+    const keys = { publicKey: publicKey.toString("base64url"), privateKey: raw.subarray(start).toString("base64url") };
     const [, jwt] = /^vapid t=([^,]+), k=/.exec(vapidAuthorization("https://push.example.com/abc", keys, "mailto:ops@example.com", 0)) ?? [];
     const [encodedHeader, encodedClaims, signature] = jwt!.split(".");
-    const point = Buffer.from(keys.publicKey, "base64url");
-    const key = createPublicKey({ key: { kty: "EC", crv: "P-256", x: point.subarray(1, 33).toString("base64url"), y: point.subarray(33, 65).toString("base64url") }, format: "jwk" });
+    const key = createPublicKey({ key: { kty: "EC", crv: "P-256", x: publicKey.subarray(1, 33).toString("base64url"), y: publicKey.subarray(33, 65).toString("base64url") }, format: "jwk" });
     expect(verify("sha256", Buffer.from(`${encodedHeader}.${encodedClaims}`), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(signature!, "base64url"))).toBe(true);
   });
 

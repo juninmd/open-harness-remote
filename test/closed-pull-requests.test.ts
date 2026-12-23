@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ClosedPullRequests, closedPullRequestMessage } from "../src/server/closed-pull-requests";
+import { ClosedPullRequests, closedPullRequestMessage, pollablePullRequests, publishRefusal } from "../src/server/closed-pull-requests";
 import { createPrAutomationGateway } from "../src/server/pr-automation-service";
 import type { AutomationSession } from "../src/server/pr-automation";
 import type { ProviderSettings } from "../src/server/providers";
@@ -42,4 +42,21 @@ test("the gateway reports each PR state it reads, on GitHub and GitLab", async (
   await createPrAutomationGateway(providers("open", { gitlabToken: "g", gitlabBaseUrl: "https://gitlab.example.test" }), quiet, observe)
     .snapshot({ ...base, prNumber: 5, prUrl: "https://gitlab.example.test/g/p/-/merge_requests/5", repositoryUrl: "https://gitlab.example.test/g/p.git" });
   expect(seen).toEqual(["7:merged", "5:open"]);
+});
+
+test("the PR loops skip finished PRs and the publish refuses to push onto one", async () => {
+  const closed = new ClosedPullRequests();
+  const rows = [{ id: "a", prNumber: 7 }, { id: "b", prNumber: 8 }, { id: "c", prNumber: null }];
+  expect(pollablePullRequests(rows, closed)).toEqual(rows);
+  closed.record("a", 7, "merged");
+  expect(pollablePullRequests(rows, closed).map(row => row.id)).toEqual(["b", "c"]);
+
+  const states: Record<number, "open" | "closed" | "merged"> = { 8: "open", 9: "closed" };
+  const status = async (n: number) => ({ state: states[n]! });
+  expect(await publishRefusal({ mode: "update" }, { id: "b", github_pr_number: 8 }, status, closed)).toBeNull();
+  expect(await publishRefusal({ mode: "conflict" }, { id: "d", github_pr_number: 9 }, status, closed)).toContain("fechado");
+  expect(closed.skip("d", 9)).toBe(true);
+  // Opening a PR, or a status that cannot be read, never blocks the push.
+  expect(await publishRefusal({ mode: "create" }, { id: "d", github_pr_number: 9 }, status, closed)).toBeNull();
+  expect(await publishRefusal({ mode: "update" }, { id: "e", github_pr_number: 10 }, async () => { throw new Error("offline"); }, closed)).toBeNull();
 });

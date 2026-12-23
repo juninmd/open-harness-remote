@@ -37,3 +37,26 @@ export function closedPullRequestMessage(state: PullRequestState): string | null
   if (state === "closed") return "O PR foi fechado; as mudanças ficaram só na sessão, sem push.";
   return null;
 }
+
+/** The PR rows still worth polling: drops known-finished PRs and forgets sessions that left the list. */
+export function pollablePullRequests<T extends { id: string; prNumber: number | null }>(rows: readonly T[], closed: ClosedPullRequests): T[] {
+  closed.retain(rows.map(row => row.id));
+  return rows.filter(row => row.prNumber === null || !closed.skip(row.id, row.prNumber));
+}
+
+/**
+ * Before an automation fix (update/conflict) is pushed, checks that its PR is still open. Returns the reason to
+ * refuse, or null to push. If the status cannot be read the push goes ahead, as before this check existed.
+ */
+export async function publishRefusal(
+  job: { mode: string },
+  session: { id: string; github_pr_number?: number | null },
+  status: (prNumber: number) => Promise<{ state: PullRequestState } | null>,
+  closed: ClosedPullRequests,
+): Promise<string | null> {
+  if ((job.mode !== "update" && job.mode !== "conflict") || !session.github_pr_number) return null;
+  const current = await status(session.github_pr_number).catch(() => null);
+  if (!current) return null;
+  closed.record(session.id, session.github_pr_number, current.state);
+  return closedPullRequestMessage(current.state);
+}

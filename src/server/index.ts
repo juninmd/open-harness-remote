@@ -39,7 +39,7 @@ import { GzipCache } from "./static-gzip";
 import { MAX_REQUEST_BODY_BYTES, parseImageAttachment } from "./attachments";
 import { AutomationStore, SessionAutomation } from "./session-automation";
 import { PrAutomation } from "./pr-automation";
-import { ClosedPullRequests, closedPullRequestMessage } from "./closed-pull-requests";
+import { ClosedPullRequests, pollablePullRequests, publishRefusal } from "./closed-pull-requests";
 import { ConflictResolver } from "./conflict-resolver";
 import { Routines, parseRoutineCreate, parseRoutinePatch, type Routine } from "./routines";
 import { RoutineRunner } from "./routine-runner";
@@ -431,15 +431,9 @@ const sessionAutomation = new SessionAutomation({
     }
     const provider = await providerSettings.runnerEnvironment(job.ownerId, session.repository_url, session.default_branch, session.work_branch);
     if (!provider) throw new ProviderConfigurationError("As credenciais Git não estão disponíveis para publicar a branch.");
-    if ((job.mode === "update" || job.mode === "conflict") && session.github_pr_number) {
-      // The PR may have been merged or closed while the agent worked on the fix.
-      const status = await providerSettings.pullRequestStatus(job.ownerId, session.repository_url, session.github_pr_number).catch(() => null);
-      const refusal = status ? closedPullRequestMessage(status.state) : null;
-      if (refusal) {
-        closedPullRequests.record(session.id, session.github_pr_number, status!.state);
-        throw new Error(refusal);
-      }
-    }
+    // The PR may have been merged or closed while the agent worked on the fix.
+    const refusal = await publishRefusal(job, session, number => providerSettings.pullRequestStatus(job.ownerId, session.repository_url!, number), closedPullRequests);
+    if (refusal) throw new Error(refusal);
     await executor.pushBranch(session.id, provider, { forceWithLease: job.mode === "conflict" });
     if (job.mode === "create" && !session.github_pr_number) {
       await sessions.createPullRequest(session.id, job.ownerId, async current =>
@@ -467,11 +461,9 @@ const notifyAutomation = async (owner: string, sessionId: string, title: string,
 };
 
 const prCandidateRows = async () => {
-  const rows = await automationStore.listPullRequestSessions();
-  closedPullRequests.retain(rows.map(row => row.id));
+  const rows = pollablePullRequests(await automationStore.listPullRequestSessions(), closedPullRequests);
   return rows.flatMap(row => {
     if (!row.prUrl || !row.prNumber || !row.branchName || !row.repositoryUrl) return [];
-    if (closedPullRequests.skip(row.id, row.prNumber)) return [];
     return [{ row, candidate: {
       id: row.id,
       owner: row.owner,

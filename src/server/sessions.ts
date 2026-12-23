@@ -36,7 +36,7 @@ export const untitledSessionTitle = "Nova sessão";
 export type Executor = {
   ensureVolume(id: string): Promise<void>;
   getPod(id: string): Promise<{
-    uid: string; ready: boolean; terminating: boolean; createdAt?: string; deletionTimestamp?: string;
+    uid: string; ready: boolean; terminating: boolean; createdAt?: string; deletionTimestamp?: string; notReadySince?: string; restartCount?: number;
     phase?: string; waitingReason?: string; waitingMessage?: string; schedulingReason?: string; schedulingMessage?: string;
   } | undefined>;
   createPod(id: string, provider?: { env: Record<string, string> }): Promise<void>;
@@ -49,7 +49,31 @@ export type Executor = {
 };
 
 export const EXECUTOR_START_TIMEOUT_MS = 10 * 60_000;
+
+/**
+ * How long the executor has been unavailable: since the pod last stopped being Ready, or since it was
+ * created if it never was. Timing from creation alone stopped hours-old sessions on a container restart.
+ */
 export const POD_DELETE_TIMEOUT_MS = 5 * 60_000;
+/** A container that keeps crashing after passing its probe never stays not-Ready for 10 minutes in a row. */
+export const EXECUTOR_CRASH_RESTARTS = 5;
+
+/**
+ * How long the executor has been unavailable: since the pod last stopped being Ready, or since it was
+ * created if it never was. Timing from creation alone stopped hours-old sessions on a container restart.
+ */
+export function notReadyForMs(pod: { createdAt?: string; notReadySince?: string }, now = Date.now()): number {
+  // The kubelet's clock stamps Ready; a node clock ahead of the manager must not push the start into the future.
+  const since = Math.min(now, Math.max(Date.parse(pod.createdAt ?? "") || 0, Date.parse(pod.notReadySince ?? "") || 0));
+  return since ? now - since : 0;
+}
+
+/** Was Ready before and lost it, as opposed to a pod still starting. */
+export function lostReadiness(pod: { createdAt?: string; notReadySince?: string; restartCount?: number }): boolean {
+  const created = Date.parse(pod.createdAt ?? "");
+  const lost = Date.parse(pod.notReadySince ?? "");
+  return (pod.restartCount ?? 0) > 0 || (Number.isFinite(created) && Number.isFinite(lost) && lost - created > 60_000);
+}
 
 export class SessionError extends Error {
   constructor(readonly status: number, message: string, readonly capacityExceeded = false) {
@@ -428,14 +452,23 @@ export class Sessions {
             uid = null;
             error = hint?.message ?? "O pod do executor falhou ao iniciar.";
             failureCode = hint?.code ?? "provisioning";
-          } else if (!pod.ready && !pod.terminating && pod.createdAt && Date.now() - Date.parse(pod.createdAt) > EXECUTOR_START_TIMEOUT_MS) {
+          } else if (!pod.ready && !pod.terminating && pod.waitingReason === "CrashLoopBackOff" && (pod.restartCount ?? 0) >= EXECUTOR_CRASH_RESTARTS) {
+            // Crashing after each restart keeps resetting the Ready clock, so the timeout alone would never fire.
+            await this.executor.stopPod(id);
+            state = "stopped";
+            uid = null;
+            error = `O executor reiniciou ${pod.restartCount} vezes seguidas (CrashLoopBackOff). A sessão foi parada com o workspace preservado; veja os logs do pod e tente iniciar novamente.`;
+            failureCode = "provisioning";
+          } else if (!pod.ready && !pod.terminating && notReadyForMs(pod) > EXECUTOR_START_TIMEOUT_MS) {
             // The executor never became ready (slow image pull, probe never
             // passes). Fail the start explicitly instead of spinning in
             // "starting" forever; the PVC/workspace is preserved.
             await this.executor.stopPod(id);
             state = "stopped";
             uid = null;
-            error = "O executor não ficou pronto em 10 minutos (primeira inicialização baixa a imagem do runner). A sessão foi parada com o workspace preservado; tente iniciar novamente.";
+            error = lostReadiness(pod)
+              ? "O executor ficou indisponível por 10 minutos. A sessão foi parada com o workspace preservado; tente iniciar novamente."
+              : "O executor não ficou pronto em 10 minutos (primeira inicialização baixa a imagem do runner). A sessão foi parada com o workspace preservado; tente iniciar novamente.";
             failureCode = "timeout";
           } else {
             state = pod.ready && !pod.terminating ? "running" : "starting";

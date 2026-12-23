@@ -69,8 +69,14 @@ describe("FixedWindowLimiter", () => {
     // Two proxies in front (load balancer + Traefik): the client is second from the right.
     expect(clientKey(new Headers({ "x-forwarded-for": "1.2.3.4, 203.0.113.9, 10.0.0.1" }), { trustedHops: 2 })).toBe("203.0.113.9");
     expect(clientKey(new Headers({ "x-forwarded-for": "203.0.113.9" }), { trustedHops: 2 })).toBe("203.0.113.9");
-    expect(clientKey(new Headers({ "x-real-ip": "198.51.100.2" }))).toBe("198.51.100.2");
+    // Without a proxy chain the client wrote X-Real-IP too, so the TCP peer wins.
+    expect(clientKey(new Headers({ "x-real-ip": "198.51.100.2" }), { peer: "192.0.2.7" })).toBe("192.0.2.7");
     expect(clientKey(new Headers(), { peer: "192.0.2.7" })).toBe("192.0.2.7");
+    expect(clientKey(new Headers(), { peer: "::ffff:192.0.2.7" })).toBe("192.0.2.7");
+    expect(clientKey(new Headers({ "x-forwarded-for": "evil, 203.0.113.9:5555" }))).toBe("203.0.113.9");
+    expect(clientKey(new Headers({ "x-forwarded-for": "[2001:db8::1]:443" }))).toBe("2001:db8::1");
+    expect(clientKey(new Headers({ "x-forwarded-for": "2001:db8::1" }))).toBe("2001:db8::1");
+    expect(clientKey(new Headers({ "x-forwarded-for": "203.0.113.9", "x-real-ip": "1.1.1.1" }), { trustedHops: 0, peer: "10.0.0.5" })).toBe("10.0.0.5");
     expect(clientKey(new Headers())).toBe("unknown");
   });
 

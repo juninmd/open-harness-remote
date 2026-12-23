@@ -44,7 +44,17 @@ export function clientKey(headers: Headers, options: { trustedHops?: number; pee
   const hops = options.trustedHops ?? 1;
   const chain = (headers.get("x-forwarded-for") ?? "").split(",").map(entry => entry.trim()).filter(Boolean);
   const forwarded = hops > 0 && chain.length ? chain[Math.max(0, chain.length - hops)] : undefined;
-  return forwarded || (hops > 0 ? headers.get("x-real-ip")?.trim() : undefined) || options.peer || "unknown";
+  // X-Real-IP only counts beside a proxy chain: alone, the client may have written it too.
+  const realIp = forwarded && hops > 0 ? undefined : chain.length && hops > 0 ? headers.get("x-real-ip")?.trim() : undefined;
+  return normalize(forwarded || realIp || options.peer) || "unknown";
+}
+
+/** One key per client: drop a port some balancers append (`1.2.3.4:5555`, `[::1]:443`) and the IPv4-mapped prefix. */
+function normalize(address: string | undefined): string | undefined {
+  if (!address) return undefined;
+  const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(address)?.[1];
+  const withoutPort = bracketed ?? (/^[\d.]+:\d+$/.test(address) ? address.slice(0, address.lastIndexOf(":")) : address);
+  return withoutPort.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, "");
 }
 
 /** Proxies in front of the manager that append X-Forwarded-For (Traefik alone is 1; 0 trusts no header). */

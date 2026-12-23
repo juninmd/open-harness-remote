@@ -42,6 +42,8 @@ Se a imagem do executor for pública, defina `HARNESS_IMAGE_PULL_SECRET` vazio.
 | `HARNESS_RUNNER_MEMORY_REQUEST` / `HARNESS_RUNNER_MEMORY_LIMIT` | `256Mi` / `768Mi` | Memória dos mesmos containers |
 | `HARNESS_VALIDATION_CPU_LIMIT` / `HARNESS_VALIDATION_MEMORY_LIMIT` | `2` / `2Gi` | Pod que roda as verificações do repositório antes do PR |
 
+O limite de tentativas de login identifica cada cliente pelo endereço que o proxy confiável anexou ao `X-Forwarded-For`. `HARNESS_TRUSTED_PROXY_HOPS` (padrão `1`) diz quantos proxies anexam esse cabeçalho: `1` para o Traefik sozinho, `2` quando um balanceador HTTP na frente também anexa e o Traefik confia nele, `0` sem proxy (vale o IP da conexão). Com um número menor que o real, todos os usuários dividem a cota do IP do balanceador.
+
 Um valor inválido impede o gerenciador de iniciar e a mensagem cita a variável. Ajuste a `ResourceQuota` do manifesto junto com esses limites. Isolamento por nó, runtime e login corporativo estão em [enterprise.md](./enterprise.md); a lista completa de variáveis está em [`.env.example`](../.env.example).
 
 ## 5. Clientes Tauri

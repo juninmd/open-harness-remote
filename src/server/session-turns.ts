@@ -2,7 +2,7 @@
 // the agent starts, so the diff and rewind APIs can address one turn at a time.
 import type { SQL } from "bun";
 import { CheckpointConflict, type Checkpoint } from "./checkpoints";
-import type { Session } from "./sessions";
+import { SessionError, type Session } from "./sessions";
 
 export type Turn = {
   id: string;
@@ -182,18 +182,39 @@ export class SessionTurns {
     if (!this.executor.restoreCheckpoint) {
       return { ok: false, status: 409, error: "no_checkpoint", message: "O executor não suporta restaurar checkpoints." };
     }
+    // The current files, so a conversation that refuses to rewind does not leave the workspace rewound alone.
+    let safety: Checkpoint | undefined;
+    try {
+      safety = await this.executor.captureCheckpoint?.(session.id, session.pod_uid);
+    } catch {
+      return { ok: false, status: 502, error: "restore_failed", message: "Não foi possível salvar os arquivos atuais antes de voltar o turno." };
+    }
     try {
       await this.executor.restoreCheckpoint(session.id, session.pod_uid, target.checkpoint, target.base_head);
     } catch (failure) {
       if (failure instanceof CheckpointConflict) {
         return { ok: false, status: 409, error: "checkpoint_conflict", message: "Foram feitos commits depois deste ponto; voltar perderia esses commits." };
       }
+      // A restore cut short (exec timeout) can leave the files half rewound: put the saved ones back.
+      if (safety) await this.executor.restoreCheckpoint(session.id, session.pod_uid, safety.checkpoint, safety.baseHead).catch(() => {});
       return {
         ok: false, status: 502, error: "restore_failed",
         message: failure instanceof Error ? failure.message : "Não foi possível restaurar os arquivos do turno.",
       };
     }
-    await this.revertConversation(session, target.message_id);
+    try {
+      await this.revertConversation(session, target.message_id);
+    } catch (failure) {
+      if (safety) {
+        try {
+          await this.executor.restoreCheckpoint(session.id, session.pod_uid, safety.checkpoint, safety.baseHead);
+        } catch {
+          // Say where the files are, instead of a bare error that hides that the workspace moved.
+          throw new SessionError(502, `A conversa não voltou e os arquivos não puderam ser devolvidos; o estado anterior está no commit ${safety.checkpoint}.`);
+        }
+      }
+      throw failure;
+    }
     const rewound = active.slice(index).map(turn => turn.id);
     await this.store.markRewound(session.id, owner, rewound);
     return { ok: true, rewound, message: target.prompt };

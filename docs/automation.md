@@ -30,7 +30,7 @@ Ajuste com `HARNESS_PR_REACTIONS` (JSON com os mesmos campos, por exemplo `{"ci_
 
 Uma rotina é um prompt + repositório + expressão cron de **cinco campos** (minuto hora dia-do-mês mês dia-da-semana; aceita listas, intervalos, passos e nomes como `mon-fri`/`JAN-MAR`). Cada ocorrência cria uma sessão nova com a mesma infraestrutura, envia o prompt quando o executor fica ocioso e, ao final do turno, para a sessão.
 
-- `openPr` ligado: o manager publica a branch e abre o PR/MR ao final (`mode: create`).
+- `openPr` ligado: o manager publica a branch e abre o PR/MR ao final (`mode: create`). Se o agente também pedir o PR com `create_pull_request`, vale o pedido do agente (título, descrição e evidências de validação dele) e a rotina só para a sessão, para a branch não ser publicada duas vezes.
 - `openPr` desligado: a sessão apenas para e a branch fica no PVC, sem push nem PR; o pedido de PR pelo agente (`create_pull_request`) é recusado para rotinas com a opção desligada.
 - `enabled: false` mantém a rotina cadastrada sem disparar; `deadlineAt` desativa a rotina depois do prazo.
 - `priority` (`none`, `low`, `medium`, `high`, `urgent`) ordena a fila de disparos.

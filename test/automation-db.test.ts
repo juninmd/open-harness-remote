@@ -1,8 +1,8 @@
 import { SQL } from "bun";
 import { expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
-import { AutomationStore } from "../src/server/session-automation";
-import { PullRequestRequests } from "../src/server/pr-requests";
+import { AutomationStore, SessionAutomation } from "../src/server/session-automation";
+import { PullRequestProcessor, PullRequestRequests } from "../src/server/pr-requests";
 import { Routines, parseRoutineCreate, parseRoutinePatch } from "../src/server/routines";
 import { Sessions, type Executor } from "../src/server/sessions";
 
@@ -129,6 +129,63 @@ test.skipIf(!testUrl)("automation store keeps criteria, prompts, publish jobs an
       }),
     ]);
     await store.clearSessionJobs(session.id);
+    expect(await store.hasPending(session.id)).toBe(false);
+  } finally {
+    await db`DELETE FROM harness_sessions WHERE environment_id = ${environment}`;
+    await db`DELETE FROM harness_routines WHERE environment_id = ${environment}`;
+    await db`DELETE FROM harness_environments WHERE id = ${environment}`.catch(() => {});
+    await db.close();
+  }
+}, 15000);
+
+test.skipIf(!testUrl)("a routine with open_pr and an agent that also asks for a PR publish the branch once", async () => {
+  const db = new SQL(testUrl!);
+  const environment = `single-pr-${crypto.randomUUID()}`;
+  const owner = `github:${crypto.randomUUID()}`;
+  const sessions = new Sessions(db, environment, executor);
+  const store = new AutomationStore(db, environment);
+  const routines = new Routines(db, environment);
+  const requests = new PullRequestRequests(db, environment);
+  try {
+    await migrate(db);
+    await sessions.initialize(5);
+    const routine = await routines.create(owner, parseRoutineCreate({
+      title: "Rotina diária", prompt: "Atualize as dependências", repositoryUrl: "https://github.com/o/r.git",
+      defaultBranch: "main", cronExpression: "0 9 * * *", openPr: true,
+    }));
+    const session = await sessions.create(crypto.randomUUID(), "Rotina diária", owner, { url: "https://github.com/o/r.git", defaultBranch: "main" });
+    await store.linkRoutine(session.id, owner, routine.id);
+    await store.markPromptSent(await store.enqueuePrompt(session.id, owner, routine.prompt));
+    await store.enqueuePublish(session.id, owner, { mode: "create", title: routine.title, body: "Rotina agendada automaticamente." });
+    await db`UPDATE harness_sessions SET state = 'running', pod_uid = 'pod' WHERE id = ${session.id}`;
+
+    // The agent finishes and calls create_pull_request as well.
+    await requests.request(session.id, { title: "Atualiza dependências", body: "Sobe o bun para 1.3 e corrige o lockfile." });
+    expect(await requests.view(session.id, owner)).toMatchObject({ state: "pending", title: "Atualiza dependências" });
+    expect((await store.pendingPublish()).find(job => job.sessionId === session.id)).toMatchObject({ mode: "stop", title: "", body: "" });
+
+    const pushes: string[] = [];
+    const stop = async (id: string) => { await db`UPDATE harness_sessions SET state = 'stopped', pod_uid = NULL WHERE id = ${id}`; };
+    const quiet = async () => ({ working: false, permissionIds: [] as string[] });
+    const markOpened = async (id: string) => {
+      await db`UPDATE harness_sessions SET github_pr_number = 1, github_pr_url = 'https://github.com/o/r/pull/1' WHERE id = ${id}`;
+      return sessions.get(id, owner);
+    };
+    const processor = new PullRequestProcessor({
+      requests: { pending: () => requests.pending(), fail: (id, error) => requests.fail(id, error), clear: id => requests.clear(id) },
+      stop, peek: quiet, notify: async () => {},
+      open: async id => { pushes.push("agent"); await Bun.sleep(10); return markOpened(id); },
+    });
+    const automation = new SessionAutomation({
+      store, getSession: (id, who) => sessions.get(id, who), resume: async () => {}, stop, peek: quiet,
+      sendPrompt: async () => {}, notify: async () => {},
+      publish: async (current, job) => {
+        if (job.mode === "stop") return;
+        pushes.push("routine"); await Bun.sleep(10); await markOpened(current.id);
+      },
+    });
+    for (let round = 0; round < 4; round++) await Promise.all([processor.tick(), automation.tick()]);
+    expect(pushes).toEqual(["agent"]);
     expect(await store.hasPending(session.id)).toBe(false);
   } finally {
     await db`DELETE FROM harness_sessions WHERE environment_id = ${environment}`;

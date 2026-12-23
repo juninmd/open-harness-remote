@@ -243,7 +243,7 @@ test.skipIf(!testUrl)("captures the transcript on stop and fails a start that ne
   const db = new SQL(testUrl!);
   const environment = `capture-${crypto.randomUUID()}`;
   const owner = "local";
-  const pods = new Map<string, { uid: string; ready: boolean; terminating: boolean; createdAt?: string }>();
+  const pods = new Map<string, { uid: string; ready: boolean; terminating: boolean; createdAt?: string; notReadySince?: string }>();
   const captured: string[] = [];
   const executor: Executor = {
     async ensureVolume() {},
@@ -292,6 +292,22 @@ test.skipIf(!testUrl)("captures the transcript on stop and fails a start that ne
     expect(timedOut.state).toBe("stopped");
     expect(timedOut.last_error).toContain("10 minutos");
     expect(timedOut.failure_code).toBe("timeout");
+
+    // A pod running for hours whose container restarts is not a slow start: it waits to be Ready again.
+    const third = await service.create(crypto.randomUUID(), "Long work", owner);
+    await service.reconcile();
+    const longPod = pods.get(third.id)!;
+    longPod.createdAt = new Date(Date.now() - 3 * 60 * 60_000).toISOString();
+    await service.reconcile();
+    expect((await service.get(third.id, owner)).state).toBe("running");
+    Object.assign(longPod, { ready: false, notReadySince: new Date(Date.now() - 20_000).toISOString() });
+    await service.reconcile();
+    expect((await service.get(third.id, owner)).state).toBe("starting");
+    expect(longPod.terminating).toBe(false);
+    // …but still stops once it has been unavailable past the timeout.
+    longPod.notReadySince = new Date(Date.now() - 11 * 60_000).toISOString();
+    await service.reconcile();
+    expect((await service.get(third.id, owner)).failure_code).toBe("timeout");
     await service.renameGeneratedTitle(second.id, owner, "Fix the checkout flow");
     expect((await service.get(second.id, owner)).title).toBe("Fix the checkout flow");
     await service.renameGeneratedTitle(second.id, owner, "Something else");

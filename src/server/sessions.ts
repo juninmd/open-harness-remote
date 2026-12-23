@@ -36,7 +36,7 @@ export const untitledSessionTitle = "Nova sessão";
 export type Executor = {
   ensureVolume(id: string): Promise<void>;
   getPod(id: string): Promise<{
-    uid: string; ready: boolean; terminating: boolean; createdAt?: string; deletionTimestamp?: string;
+    uid: string; ready: boolean; terminating: boolean; createdAt?: string; deletionTimestamp?: string; notReadySince?: string;
     phase?: string; waitingReason?: string; waitingMessage?: string; schedulingReason?: string; schedulingMessage?: string;
   } | undefined>;
   createPod(id: string, provider?: { env: Record<string, string> }): Promise<void>;
@@ -49,6 +49,15 @@ export type Executor = {
 };
 
 export const EXECUTOR_START_TIMEOUT_MS = 10 * 60_000;
+
+/**
+ * How long the executor has been unavailable: since the pod last stopped being Ready, or since it was
+ * created if it never was. Timing from creation alone stopped hours-old sessions on a container restart.
+ */
+export function notReadyForMs(pod: { createdAt?: string; notReadySince?: string }, now = Date.now()): number {
+  const since = Math.max(Date.parse(pod.createdAt ?? "") || 0, Date.parse(pod.notReadySince ?? "") || 0);
+  return since ? now - since : 0;
+}
 export const POD_DELETE_TIMEOUT_MS = 5 * 60_000;
 
 export class SessionError extends Error {
@@ -428,7 +437,7 @@ export class Sessions {
             uid = null;
             error = hint?.message ?? "O pod do executor falhou ao iniciar.";
             failureCode = hint?.code ?? "provisioning";
-          } else if (!pod.ready && !pod.terminating && pod.createdAt && Date.now() - Date.parse(pod.createdAt) > EXECUTOR_START_TIMEOUT_MS) {
+          } else if (!pod.ready && !pod.terminating && notReadyForMs(pod) > EXECUTOR_START_TIMEOUT_MS) {
             // The executor never became ready (slow image pull, probe never
             // passes). Fail the start explicitly instead of spinning in
             // "starting" forever; the PVC/workspace is preserved.

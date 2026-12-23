@@ -29,7 +29,7 @@ type Resource = {
   };
   status?: {
     phase?: string;
-    conditions?: { type: string; status: string; reason?: string; message?: string }[];
+    conditions?: { type: string; status: string; reason?: string; message?: string; lastTransitionTime?: string }[];
     initContainerStatuses?: ContainerStatus[];
     containerStatuses?: ContainerStatus[];
   };
@@ -270,9 +270,12 @@ export class Kubernetes implements Executor {
     const failing = waiting.find(item => item.reason && !benign.test(item.reason)) ?? waiting[0];
     const scheduling = pod.status?.conditions?.find(condition =>
       condition.type === "PodScheduled" && condition.status !== "True");
+    const readyCondition = pod.status?.conditions?.find(condition => condition.type === "Ready");
     return {
       uid: pod.metadata.uid,
-      ready: pod.status?.conditions?.some(condition => condition.type === "Ready" && condition.status === "True") ?? false,
+      ready: readyCondition?.status === "True",
+      // When the pod last stopped being Ready: a long-lived pod whose container restarts is not a slow start.
+      notReadySince: readyCondition && readyCondition.status !== "True" ? readyCondition.lastTransitionTime : undefined,
       terminating: Boolean(pod.metadata.deletionTimestamp),
       createdAt: pod.metadata.creationTimestamp,
       deletionTimestamp: pod.metadata.deletionTimestamp,

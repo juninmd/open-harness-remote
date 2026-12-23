@@ -89,6 +89,7 @@ describe("RoutineRunner", () => {
   } = {}) {
     let now = options.now ?? Date.parse("2026-12-17T09:00:00.000Z");
     const triggered: string[] = [];
+    const triggeredRoutines: Routine[] = [];
     const advanced: { id: string; next: string | null }[] = [];
     const errors: string[] = [];
     let expired = 0;
@@ -99,6 +100,7 @@ describe("RoutineRunner", () => {
       updateAfterRun: async (id, next) => { advanced.push({ id, next }); },
       trigger: async item => {
         triggered.push(item.id);
+        triggeredRoutines.push(item);
         if (options.trigger) return options.trigger(item);
         return { id: "session" };
       },
@@ -107,7 +109,7 @@ describe("RoutineRunner", () => {
       onError: (_routine, error) => { errors.push(error instanceof Error ? error.message : String(error)); },
     }, 60_000, options.queueSize ?? 10);
     return {
-      runner, triggered, advanced, errors,
+      runner, triggered, triggeredRoutines, advanced, errors,
       setDue(next: Routine[]) { due = next; },
       setNow(next: number) { now = next; },
       expired: () => expired,
@@ -148,14 +150,43 @@ describe("RoutineRunner", () => {
     expect(h.triggered).toHaveLength(1);
     expect(h.advanced).toEqual([]);
     expect(h.runner.queueStats().depth).toBe(1);
-    // Next tick retries the queued head even before listDue refreshes.
-    h.setDue([]);
+    // Its next run was not advanced, so it is still due and the next tick retries it.
     await h.runner.tick();
     expect(h.triggered).toHaveLength(2);
     expect(h.advanced).toHaveLength(1);
     expect(h.runner.queueStats().depth).toBe(0);
     expect(isCapacityError(new SessionError(409, "limite de sessões ativas"))).toBe(true);
     expect(isCapacityError(new Error("x"))).toBe(false);
+  });
+
+  test("a routine disabled, deleted or edited while waiting for a slot runs as it is now, or not at all", async () => {
+    let full = true;
+    const h = harness({
+      due: [routine({ id: "gone", prompt: "old" }), routine({ id: "edited", prompt: "old" })],
+      trigger: async () => { if (full) throw new SessionError(409, "Todas as vagas estão ocupadas.", true); },
+    });
+    await h.runner.tick();
+    expect(h.runner.queueStats().depth).toBe(2);
+    // "gone" was disabled or deleted, "edited" got a new prompt; then a slot frees up.
+    h.setDue([routine({ id: "edited", prompt: "new" })]);
+    full = false;
+    await h.runner.tick();
+    expect(h.triggeredRoutines.at(-1)).toMatchObject({ id: "edited", prompt: "new" });
+    expect(h.triggeredRoutines.filter(item => item.id === "gone")).toHaveLength(1);
+    expect(h.runner.queueStats().depth).toBe(0);
+  });
+
+  test("a priority raised while waiting moves the routine up the line", async () => {
+    let full = true;
+    const h = harness({
+      due: [routine({ id: "first", priority: "low" }), routine({ id: "second", priority: "low" })],
+      trigger: async () => { if (full) throw new SessionError(409, "Todas as vagas estão ocupadas.", true); },
+    });
+    await h.runner.tick();
+    h.setDue([routine({ id: "first", priority: "low" }), routine({ id: "second", priority: "urgent" })]);
+    full = false;
+    await h.runner.tick();
+    expect(h.triggered.slice(1)).toEqual(["second", "first"]);
   });
 
   test("non-capacity errors advance the schedule to avoid hammering a broken routine and keep going", async () => {

@@ -78,7 +78,10 @@ export class RoutineRunner {
       // A routine waiting for a free slot stays due (its next run is not advanced), so one that is no longer
       // due was disabled, deleted or expired meanwhile; the rest take their latest prompt and settings.
       const fresh = new Map(due.map(routine => [routine.id, routine]));
-      this.queue.retain(id => fresh.get(id));
+      this.queue.retain(id => {
+        const routine = fresh.get(id);
+        return routine && { item: routine, priority: routine.priority };
+      });
       for (const routine of due) {
         if (!this.queue.has(routine.id) && !this.active.has(routine.id)) {
           this.queue.enqueue(routine.id, routine, routine.priority);

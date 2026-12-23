@@ -176,6 +176,19 @@ describe("RoutineRunner", () => {
     expect(h.runner.queueStats().depth).toBe(0);
   });
 
+  test("a priority raised while waiting moves the routine up the line", async () => {
+    let full = true;
+    const h = harness({
+      due: [routine({ id: "first", priority: "low" }), routine({ id: "second", priority: "low" })],
+      trigger: async () => { if (full) throw new SessionError(409, "Todas as vagas estão ocupadas.", true); },
+    });
+    await h.runner.tick();
+    h.setDue([routine({ id: "first", priority: "low" }), routine({ id: "second", priority: "urgent" })]);
+    full = false;
+    await h.runner.tick();
+    expect(h.triggered.slice(1)).toEqual(["second", "first"]);
+  });
+
   test("non-capacity errors advance the schedule to avoid hammering a broken routine and keep going", async () => {
     const h = harness({
       due: [routine({ id: "bad" }), routine({ id: "good" })],

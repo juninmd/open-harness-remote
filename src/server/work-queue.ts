@@ -47,13 +47,19 @@ export class WorkQueue<T> {
     return this.pending.length;
   }
 
-  /** Keeps only entries `fresh` still returns an item for, replacing each with that item; returns how many were dropped. */
-  retain(fresh: (id: string) => T | undefined): number {
+  /**
+   * Keeps only entries `fresh` still returns an item for, replacing each with that item and its current
+   * priority (the place in line among equals is kept); returns how many were dropped.
+   */
+  retain(fresh: (id: string) => { item: T; priority?: string } | undefined): number {
     const before = this.pending.length;
     this.pending = this.pending.flatMap(entry => {
-      const item = fresh(entry.id);
-      return item === undefined ? [] : [{ ...entry, item }];
+      const next = fresh(entry.id);
+      if (!next) return [];
+      const priority = next.priority === undefined ? entry.priority : PRIORITY[next.priority.toLowerCase() as QueuePriority] ?? 0;
+      return [{ ...entry, item: next.item, priority }];
     });
+    this.pending.sort((a, b) => b.priority - a.priority || a.addedAt - b.addedAt);
     return before - this.pending.length;
   }
 

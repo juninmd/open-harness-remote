@@ -218,9 +218,10 @@ function setup(initial: RepositoryIssue[] = []) {
         const found = sessions.find((entry) => entry.id === id);
         if (found) found.issue_lane = lane;
       },
-      async setBoardLane(id, _owner, lane) {
+      async setBoardLane(id, _owner, lane, onlyIfStopped) {
         const found = sessions.find((entry) => entry.id === id);
         if (!found) throw new Error("missing");
+        if (onlyIfStopped && found.state !== "stopped") return found;
         found.board_lane = lane;
         return found;
       },

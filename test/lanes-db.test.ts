@@ -34,7 +34,7 @@ test.skipIf(!testUrl)("an imported issue follows its run to review instead of sn
     sessions: {
       list: who => sessions.list(who),
       setIssueLane: (id, who, lane) => sessions.setIssueLane(id, who, lane),
-      setBoardLane: (id, who, lane) => sessions.setBoardLane(id, who, lane),
+      setBoardLane: (id, who, lane, onlyIfStopped) => sessions.setBoardLane(id, who, lane, onlyIfStopped),
       importIssue: (who, input) => sessions.importIssue(who, input),
     },
     issues: {
@@ -67,6 +67,11 @@ test.skipIf(!testUrl)("an imported issue follows its run to review instead of sn
     const finished = await sessions.get(imported!.id, owner);
     expect(laneOfSession(finished, "open")).toBe("review");
     expect(issue.labels).toEqual(["status:review"]);
+
+    // A sync that listed the card while stopped must not pull a lane onto it after it started running again.
+    await sessions.change(imported!.id, "resume", owner);
+    expect(await sessions.setBoardLane(imported!.id, owner, "backlog", true)).toMatchObject({ state: "starting", board_lane: null });
+    await db`UPDATE harness_sessions SET state = 'stopped', pod_uid = NULL WHERE id = ${imported!.id}`;
 
     // A manual move after the run still sticks.
     await sessions.setBoardLane(imported!.id, owner, "blocked");

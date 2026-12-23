@@ -291,11 +291,17 @@ export class Sessions {
   }
 
   /** Manual board move or lane pull: remembers the card's column without touching lifecycle state. */
-  async setBoardLane(id: string, owner: string, lane: string | null) {
+  /**
+   * Stores the card's column. `onlyIfStopped` is for the issue sync: its session list can be older than a resume,
+   * and a lane pulled from labels must not land on a card that started running meanwhile; the session is then
+   * returned unchanged (still running), so the caller can tell nothing moved.
+   */
+  async setBoardLane(id: string, owner: string, lane: string | null, onlyIfStopped = false) {
     const [session] = await this.db<Session[]>`UPDATE harness_sessions SET board_lane = ${lane}, last_activity_at = now()
       WHERE environment_id = ${this.environment} AND id = ${id} AND owner_id = ${owner}
-        AND state NOT IN ('archiving', 'archived')
+        AND state NOT IN ('archiving', 'archived') AND (NOT ${onlyIfStopped}::boolean OR state = 'stopped')
       RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane`;
+    if (!session && onlyIfStopped) return this.get(id, owner);
     if (!session) throw new SessionError(404, "Sessão não encontrada.");
     return session;
   }

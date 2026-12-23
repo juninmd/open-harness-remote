@@ -35,12 +35,23 @@ function shorten(value: unknown, keep: number, cut: Set<string>, path = ""): unk
   return value;
 }
 
+function longestString(value: unknown): number {
+  if (typeof value === "string") return value.length;
+  let longest = 0;
+  if (Array.isArray(value)) for (const item of value) longest = Math.max(longest, longestString(item));
+  else if (value && typeof value === "object") for (const item of Object.values(value)) longest = Math.max(longest, longestString(item));
+  return longest;
+}
+
 /** Returns the transcript as it fits in `limit`, or null when not even the newest message fits. */
 export function fitTranscript(transcript: unknown[], limit = TRANSCRIPT_LIMIT_BYTES): FittedTranscript | null {
   if (bytes(transcript) <= limit) return { transcript, cutStrings: 0, droppedMessages: 0 };
   let cut = new Set<string>();
   let shortened = transcript;
+  const longest = longestString(transcript);
   for (const keep of CUT_STEPS) {
+    // A step that finds nothing longer than `keep` changes nothing; skip the copy and the size check.
+    if (longest <= keep) continue;
     // Always cut from the original, so each marker counts everything that was left out.
     cut = new Set<string>();
     shortened = transcript.map((message, index) => shorten(message, keep, cut, `${index}`));

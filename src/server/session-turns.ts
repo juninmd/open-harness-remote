@@ -195,6 +195,8 @@ export class SessionTurns {
       if (failure instanceof CheckpointConflict) {
         return { ok: false, status: 409, error: "checkpoint_conflict", message: "Foram feitos commits depois deste ponto; voltar perderia esses commits." };
       }
+      // A restore cut short (exec timeout) can leave the files half rewound: put the saved ones back.
+      if (safety) await this.executor.restoreCheckpoint(session.id, session.pod_uid, safety.checkpoint, safety.baseHead).catch(() => {});
       return {
         ok: false, status: 502, error: "restore_failed",
         message: failure instanceof Error ? failure.message : "Não foi possível restaurar os arquivos do turno.",

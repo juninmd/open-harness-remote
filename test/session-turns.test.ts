@@ -167,6 +167,14 @@ describe("SessionTurns", () => {
     }, async () => { throw new Error("revert failed"); });
     await expect(stuck.rewind(session, "owner", "t2")).rejects.toThrow(`commit ${"f".repeat(40)}`);
 
+    const restoredAfterCut: string[] = [];
+    const cut = new SessionTurns(memoryStore(turns).store, {
+      async captureCheckpoint() { return { checkpoint: "f".repeat(40), baseHead: "b".repeat(40) }; },
+      async restoreCheckpoint(_id, _uid, checkpoint) { restoredAfterCut.push(checkpoint.slice(0, 2)); if (checkpoint.startsWith("c2")) throw new Error("exec timeout"); },
+    }, async () => {});
+    expect(await cut.rewind(session, "owner", "t2")).toMatchObject({ ok: false, status: 502, error: "restore_failed" });
+    expect(restoredAfterCut).toEqual(["c2", "ff"]);
+
     const noSnapshot = new SessionTurns(memoryStore(turns).store, {
       async captureCheckpoint() { throw new Error("exec failed"); },
       async restoreCheckpoint() { throw new Error("must not run"); },

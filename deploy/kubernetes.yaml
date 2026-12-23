@@ -237,6 +237,9 @@ spec:
               value: harness-sessions
             - name: HARNESS_CAPACITY
               value: "1"
+            # Proxies that append X-Forwarded-For: 1 for this Traefik Ingress; 2 behind an HTTP load balancer Traefik trusts.
+            - name: HARNESS_TRUSTED_PROXY_HOPS
+              value: "1"
             - name: HARNESS_PUBLIC_URL
               value: https://harness.example.com
             - name: HARNESS_INTERNAL_URL

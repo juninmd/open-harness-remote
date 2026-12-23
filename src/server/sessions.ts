@@ -155,6 +155,9 @@ export class Sessions {
         throw new SessionError(409, "Sessões em arquivamento ou arquivadas não podem ser alteradas.");
       }
       if (action === "resume") {
+        // A stored board lane (an imported issue's, a manual move, a pull from labels) describes the card before
+        // this run. Clearing it lets the card follow the run's outcome afterwards: review with a PR, blocked on
+        // error, backlog otherwise. Otherwise it snapped back to the old lane once the session stopped.
         if (session.state === "stopping") throw new SessionError(409, "A sessão ainda está parando.");
         if (session.state !== "stopped") return session;
         const [usage] = await tx<{ occupied: number }[]>`SELECT count(*)::int AS occupied
@@ -166,7 +169,7 @@ export class Sessions {
       }
       const state = action === "stop" ? "stopping" : "starting";
       const [updated] = action === "resume"
-        ? await tx<Session[]>`UPDATE harness_sessions SET state = ${state}, last_error = NULL, failure_code = NULL, last_activity_at = now(), last_resumed_at = now()
+        ? await tx<Session[]>`UPDATE harness_sessions SET state = ${state}, last_error = NULL, failure_code = NULL, last_activity_at = now(), last_resumed_at = now(), board_lane = NULL
             WHERE id = ${id} RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane`
         : await tx<Session[]>`UPDATE harness_sessions SET state = ${state}, last_error = NULL, failure_code = NULL, last_activity_at = now()
         WHERE id = ${id} RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane`;

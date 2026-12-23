@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import type { SessionFailureCode } from "../shared/failure-codes";
 import { classifyFailure, podFailureHint } from "./failure-code";
+import { fitTranscript } from "./transcript-fit";
 import { redactJson, redactSecrets } from "./utils/secret-redactor";
 import { issueNumberFromUrl } from "../shared/lanes";
 import type { ValidationRunResult } from "./validation";
@@ -220,12 +221,11 @@ export class Sessions {
   }
 
   async saveTranscript(id: string, owner: string, transcript: unknown[]) {
-    const clean = redactJson(transcript);
-    const encoded = JSON.stringify(clean);
-    if (Buffer.byteLength(encoded) > 8 * 1024 * 1024) {
-      await this.db`DELETE FROM harness_session_transcripts WHERE session_id = ${id} AND owner_id = ${owner}`;
-      throw new SessionError(413, "A transcrição excede o limite de armazenamento de 8 MiB.");
-    }
+    // Past the limit, cut long outputs and then the oldest messages. Never drop the copy already saved: it is
+    // all an archived session has left.
+    const fitted = fitTranscript(redactJson(transcript));
+    if (!fitted) throw new SessionError(413, "A transcrição excede o limite de armazenamento de 8 MiB.");
+    const clean = fitted.transcript;
     await this.db`INSERT INTO harness_session_transcripts (session_id, owner_id, transcript)
       SELECT id, owner_id, ${this.db.json(clean)} FROM harness_sessions
       WHERE environment_id = ${this.environment} AND id = ${id} AND owner_id = ${owner}
@@ -371,8 +371,8 @@ export class Sessions {
     if (!this.captureTranscript) return;
     try {
       const captured = await this.captureTranscript(session);
-      const transcript = Array.isArray(captured) ? redactJson(captured) : undefined;
-      if (!transcript || Buffer.byteLength(JSON.stringify(transcript)) > 8 * 1024 * 1024) return;
+      const transcript = Array.isArray(captured) ? fitTranscript(redactJson(captured))?.transcript : undefined;
+      if (!transcript) return;
       // Written through the reconcile transaction itself: a separate
       // connection would deadlock on the session row lock (FOR UPDATE).
       await tx`INSERT INTO harness_session_transcripts (session_id, owner_id, transcript)

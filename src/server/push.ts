@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 import type { Session } from "./sessions";
+import { redactSecrets } from "./utils/secret-redactor";
 import {
   createWebPushSender,
   generateVapidKeys,
@@ -17,7 +18,7 @@ export type PushPayload = {
   /** Collapses repeated notifications for the same session in the tray. */
   tag: string;
   url: string;
-  kind: "approval" | "completed" | "pull-request" | "test";
+  kind: "approval" | "question" | "completed" | "pull-request" | "test";
 };
 
 export type PushSubscriptionInput = { endpoint: string; p256dh: string; auth: string; userAgent?: string };
@@ -140,26 +141,44 @@ export class PushService {
   }
 }
 
-export type SessionSnapshot = { working: boolean; permissionIds: string[] };
+export type PendingQuestion = { id: string; text: string };
+/** `questions` is optional so callers that only track permissions keep compiling. */
+export type SessionSnapshot = { working: boolean; permissionIds: string[]; questions?: PendingQuestion[] };
+
+/** Push bodies stay short (lock-screen size) and never carry a secret the agent echoed. */
+const BODY_MAX = 200;
+function notificationBody(display: string, detail: string): string {
+  const clean = redactSecrets(detail.replace(/\s+/g, " ").trim());
+  if (!clean) return display;
+  // Code points, not UTF-16 units: a split emoji leaves a lone surrogate that Telegram rejects.
+  const chars = Array.from(`${display} · ${clean}`);
+  return chars.length > BODY_MAX ? `${chars.slice(0, BODY_MAX - 1).join("")}…` : chars.join("");
+}
 
 /**
- * Turns snapshots of a running session into notifications: a new pending permission, or the agent
- * going from working to idle with nothing pending. The first observation never notifies.
+ * Turns snapshots of a running session into notifications: a new pending permission, a new
+ * question from the agent, or the agent going from working to idle with nothing pending.
+ * The first observation never notifies.
  */
 export class AttentionTracker {
-  private readonly seen = new Map<string, { working: boolean; permissions: Set<string> }>();
+  private readonly seen = new Map<string, { working: boolean; permissions: Set<string>; questions: Set<string> }>();
 
   observe(sessionId: string, title: string, snapshot: SessionSnapshot): PushPayload[] {
     const previous = this.seen.get(sessionId);
     const permissions = new Set(snapshot.permissionIds);
-    this.seen.set(sessionId, { working: snapshot.working, permissions });
+    const pendingQuestions = snapshot.questions ?? [];
+    const questions = new Set(pendingQuestions.map(question => question.id));
+    this.seen.set(sessionId, { working: snapshot.working, permissions, questions });
     if (!previous) return [];
     const url = `/session?id=${encodeURIComponent(sessionId)}`;
     const display = title.trim() || "Sessão sem título";
     const out: PushPayload[] = [];
-    if ([...permissions].some(id => !previous.permissions.has(id))) {
-      out.push({ kind: "approval", title: "Aprovação necessária", body: display, tag: `approval-${sessionId}`, url });
-    } else if (previous.working && !snapshot.working && permissions.size === 0) {
+    const approval = [...permissions].some(id => !previous.permissions.has(id));
+    // OpenCode keeps the session "running" while a form waits, so the other rules would never fire.
+    const asked = pendingQuestions.find(question => !previous.questions.has(question.id));
+    if (approval) out.push({ kind: "approval", title: "Aprovação necessária", body: display, tag: `approval-${sessionId}`, url });
+    if (asked) out.push({ kind: "question", title: "O agente fez uma pergunta", body: notificationBody(display, asked.text), tag: `question-${sessionId}`, url });
+    if (!approval && !asked && previous.working && !snapshot.working && permissions.size === 0 && questions.size === 0) {
       out.push({ kind: "completed", title: "Turno concluído", body: display, tag: `run-${sessionId}`, url });
     }
     return out;

@@ -23,9 +23,12 @@ describe("push endpoints", () => {
   });
 
   test("generates a usable VAPID pair", () => {
-    const keys = generateVapidKeys();
-    expect(Buffer.from(keys.publicKey, "base64url").length).toBe(65);
-    expect(Buffer.from(keys.privateKey, "base64url").length).toBe(32);
+    // Node drops leading zero bytes from about 1 private key in 256; 2000 tries make a short one near certain.
+    for (let i = 0; i < 2000; i++) {
+      const keys = generateVapidKeys();
+      expect(Buffer.from(keys.publicKey, "base64url").length).toBe(65);
+      expect(Buffer.from(keys.privateKey, "base64url").length).toBe(32);
+    }
   });
 });
 

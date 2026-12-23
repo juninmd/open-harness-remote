@@ -48,7 +48,7 @@ import { buildTaskExecutionPlan } from "./task-plan";
 import { expandShortDescription } from "./planner";
 import { createAutomationLlmGetter, createConflictDetector, createPrAutomationGateway } from "./pr-automation-service";
 import { withSecurityHeaders } from "./security/headers";
-import { AUTH_RATE_LIMIT, FixedWindowLimiter, clientKey, rateLimitResponse } from "./security/rate-limit";
+import { AUTH_RATE_LIMIT, FixedWindowLimiter, clientKey, rateLimitResponse, trustedProxyHops } from "./security/rate-limit";
 import { redactSecrets } from "./utils/secret-redactor";
 import { inspectOpenCode } from "./opencode-doctor";
 
@@ -577,8 +577,9 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const origin = publicUrl.origin;
 // Login and OAuth callbacks are public: cap scripted abuse per client before parsing state/codes.
 const authLimiter = new FixedWindowLimiter(AUTH_RATE_LIMIT.limit, AUTH_RATE_LIMIT.windowMs);
-function limitPublicAuth(request: Request): Response | undefined {
-  return authLimiter.take(clientKey(request.headers)) ? undefined : rateLimitResponse();
+const proxyHops = trustedProxyHops();
+function limitPublicAuth(request: Request, peer?: string): Response | undefined {
+  return authLimiter.take(clientKey(request.headers, { trustedHops: proxyHops, peer })) ? undefined : rateLimitResponse();
 }
 const previewHostPattern = previewDomain
   ? new RegExp(`^p([0-9a-f]{32})x([0-9]{4,5})\\.${previewDomain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i")
@@ -685,7 +686,7 @@ Bun.serve<SessionSocket>({
         if ((auth.required || clientOrigin) && clientOrigin !== origin && !bearerToken) return new Response("Invalid origin", { status: 403 });
         if (request.method === "POST" && url.pathname === "/auth/logout") return auth.logout(request);
         if (url.pathname === "/auth/token") {
-          const limited = limitPublicAuth(request);
+          const limited = limitPublicAuth(request, server.requestIP(request)?.address);
           if (limited) return limited;
           return auth.loginWithToken(request);
         }
@@ -695,7 +696,7 @@ Bun.serve<SessionSocket>({
         const customCallback = (Object.entries(callbackPaths) as ["github" | "google", string | undefined][])
           .find(([, path]) => path === url.pathname)?.[0];
         if (customCallback || login) {
-          const limited = limitPublicAuth(request);
+          const limited = limitPublicAuth(request, server.requestIP(request)?.address);
           if (limited) return limited;
         }
         if (customCallback) return auth.finish(request, customCallback);
@@ -708,7 +709,7 @@ Bun.serve<SessionSocket>({
         return Response.json({ signedIn: Boolean(owner), providers: auth.enabled, oidcLabel: auth.oidcLabel, tokenEnabled: auth.tokenEnabled, terminalEnabled, vscodeEnabled, admin: admin.isAdmin(owner), account: owner ?? null }, { headers: { "Cache-Control": "no-store" } });
       }
       if (githubApp && request.method === "GET" && (url.pathname === "/auth/github-app" || url.pathname === "/auth/github-app/callback")) {
-        const limited = limitPublicAuth(request);
+        const limited = limitPublicAuth(request, server.requestIP(request)?.address);
         if (limited) return limited;
         if (!owner) return new Response(null, { status: 303, headers: { Location: "/" } });
         return url.pathname === "/auth/github-app"

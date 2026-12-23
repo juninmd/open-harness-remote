@@ -37,7 +37,8 @@ export async function fetchGitHubPrConflict(
     });
     if (!response.ok) return { conflicting: false };
     const data = (await response.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!data) return { conflicting: false };
+    // Merged or closed: there is no branch left to rebase for this PR.
+    if (!data || data.merged === true || (typeof data.state === "string" && data.state !== "open")) return { conflicting: false };
     const head = data.head && typeof data.head === "object" ? data.head as Record<string, unknown> : {};
     const base = data.base && typeof data.base === "object" ? data.base as Record<string, unknown> : {};
     const headSha = typeof head.sha === "string" ? head.sha : undefined;

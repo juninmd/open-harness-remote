@@ -136,6 +136,35 @@ describe("production PR automation gateway", () => {
     expect(urls.some(url => url.includes("/discussions"))).toBe(true);
   });
 
+  test("leaves merged and closed PRs alone: no snapshot and no conflict to fix", async () => {
+    const failing = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("actions/runs?head_sha=")) return Response.json({ workflow_runs: [{ id: 77, status: "completed", conclusion: "failure" }] });
+      if (url === "https://api.github.com/graphql") return Response.json({ data: { repository: { pullRequest: { reviewDecision: "CHANGES_REQUESTED" } } } });
+      if (url.endsWith("/pulls/7")) return Response.json({ state: "closed", merged: true, mergeable: false, head: { sha: headSha } });
+      if (url.endsWith("/merge_requests/5")) return Response.json({ state: "merged", has_conflicts: true, sha: headSha });
+      return Response.json([]);
+    }) as unknown as typeof fetch;
+    for (const state of ["merged", "closed"] as const) {
+      const github = createPrAutomationGateway(providersWith(
+        { githubToken: "tok", litellmModels: [] },
+        { state, checks: "failure", passed: 0, total: 1, title: "Fix", url: session.prUrl, headSha },
+      ), failing);
+      expect(await github.snapshot(session)).toBeNull();
+      const gitlabSession: AutomationSession = { ...session, prUrl: "https://gitlab.example.test/group/project/-/merge_requests/5", prNumber: 5, repositoryUrl: "https://gitlab.example.test/group/project.git" };
+      const gitlab = createPrAutomationGateway(providersWith(
+        { githubToken: null, gitlabToken: "glpat", gitlabBaseUrl: "https://gitlab.example.test", litellmModels: [] },
+        { state, checks: "failure", passed: 0, total: 1, title: "Fix", url: gitlabSession.prUrl, headSha },
+      ), failing);
+      expect(await gitlab.snapshot(gitlabSession)).toBeNull();
+    }
+    const conflictSession = { id: session.id, owner: session.owner, title: "T", branchName: session.branchName, baseBranch: "main" };
+    const github = createConflictDetector(providersWith({ githubToken: "tok", litellmModels: [] }), failing);
+    expect(await github({ ...conflictSession, prUrl: session.prUrl, repositoryUrl: session.repositoryUrl })).toEqual({ conflicting: false });
+    const gitlab = createConflictDetector(providersWith({ githubToken: null, gitlabToken: "glpat", gitlabBaseUrl: "https://gitlab.example.test", litellmModels: [] }), failing);
+    expect(await gitlab({ ...conflictSession, prUrl: "https://gitlab.example.test/group/project/-/merge_requests/5", repositoryUrl: "https://gitlab.example.test/group/project.git" })).toEqual({ conflicting: false });
+  });
+
   test("detects GitHub and GitLab conflicts and returns false without credentials or on errors", async () => {
     const github = createConflictDetector(providersWith({ githubToken: "tok", litellmModels: [] }), (async (input: string | URL | Request) => {
       if (String(input).endsWith("/pulls/7")) return Response.json({ mergeable: false, head: { sha: headSha } });

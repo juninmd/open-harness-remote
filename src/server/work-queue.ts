@@ -47,6 +47,16 @@ export class WorkQueue<T> {
     return this.pending.length;
   }
 
+  /** Keeps only entries `fresh` still returns an item for, replacing each with that item; returns how many were dropped. */
+  retain(fresh: (id: string) => T | undefined): number {
+    const before = this.pending.length;
+    this.pending = this.pending.flatMap(entry => {
+      const item = fresh(entry.id);
+      return item === undefined ? [] : [{ ...entry, item }];
+    });
+    return before - this.pending.length;
+  }
+
   clear(): number {
     const dropped = this.pending.length;
     this.pending = [];

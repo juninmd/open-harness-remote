@@ -2,7 +2,7 @@ import { SQL } from "bun";
 import { describe, expect, test } from "bun:test";
 import { CheckpointConflict } from "../src/server/checkpoints";
 import { parseTurnInput, PgTurnStore, resolveTurnRange, SessionTurns, type Turn, type TurnStore } from "../src/server/session-turns";
-import type { Session } from "../src/server/sessions";
+import { SessionError, type Session } from "../src/server/sessions";
 
 const testUrl = process.env.HARNESS_TEST_DATABASE_URL;
 
@@ -146,6 +146,32 @@ describe("SessionTurns", () => {
     ]).store, { async restoreCheckpoint() {} }, async () => {});
     expect(await noCheckpoint.rewind(session, "owner", "b")).toMatchObject({ ok: false, status: 409, error: "no_checkpoint" });
     expect(await noCheckpoint.rewind({ ...session, state: "stopped" }, "owner", "c")).toMatchObject({ status: 409, error: "invalid_state" });
+  });
+
+  test("puts the files back when the conversation refuses to rewind", async () => {
+    const turns = [turn("t1", "c1".repeat(20), "m1", "2026-01-01T10:00:00Z"), turn("t2", "c2".repeat(20), "m2", "2026-01-01T11:00:00Z")];
+    const { store } = memoryStore(turns);
+    const restored: string[] = [];
+    const service = new SessionTurns(store, {
+      async captureCheckpoint() { return { checkpoint: "f".repeat(40), baseHead: "b".repeat(40) }; },
+      async restoreCheckpoint(_id, _uid, checkpoint) { restored.push(checkpoint.slice(0, 2)); },
+    }, async () => { throw new SessionError(409, "O turno não está mais disponível na conversa do OpenCode."); });
+    await expect(service.rewind(session, "owner", "t2")).rejects.toThrow("não está mais disponível");
+    // Rewound to the turn, then straight back to the files as they were.
+    expect(restored).toEqual(["c2", "ff"]);
+    expect(turns.every(item => !item.rewound_at)).toBe(true);
+
+    const stuck = new SessionTurns(memoryStore(turns).store, {
+      async captureCheckpoint() { return { checkpoint: "f".repeat(40), baseHead: "b".repeat(40) }; },
+      async restoreCheckpoint(_id, _uid, checkpoint) { if (checkpoint.startsWith("f")) throw new Error("pod gone"); },
+    }, async () => { throw new Error("revert failed"); });
+    await expect(stuck.rewind(session, "owner", "t2")).rejects.toThrow(`commit ${"f".repeat(40)}`);
+
+    const noSnapshot = new SessionTurns(memoryStore(turns).store, {
+      async captureCheckpoint() { throw new Error("exec failed"); },
+      async restoreCheckpoint() { throw new Error("must not run"); },
+    }, async () => {});
+    expect(await noSnapshot.rewind(session, "owner", "t2")).toMatchObject({ ok: false, status: 502, error: "restore_failed" });
   });
 
   test("parses turnId or runId and rejects malformed input", () => {

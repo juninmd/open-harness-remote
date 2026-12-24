@@ -1,5 +1,9 @@
 import type { SQL } from "bun";
 import { redactSecrets } from "./utils/secret-redactor";
+import { buildMemoryInstructionsWithSummaryCore, type MemoryInstructionSummary, type MemoryInstructionsResult, type MemorySessionContext } from "./memory-relevance";
+
+export { DEFAULT_MEMORY_BUDGET_CHARS } from "./context-budget";
+export type { MemoryInstructionSummary, MemoryInstructionsResult, MemorySessionContext } from "./memory-relevance";
 
 export type MemoryScope = "global" | "repository";
 
@@ -9,6 +13,7 @@ export type AgentMemory = {
   repository_url: string | null;
   title: string;
   content: string;
+  tags?: string[];
   active: boolean;
   created_at: string;
   updated_at: string;
@@ -281,9 +286,9 @@ export class Memories {
     return this.store.remove(owner, id);
   }
 
-  async instructionsFor(owner: string, repositoryUrl?: string): Promise<string> {
+  async instructionsFor(owner: string, repositoryUrl?: string, context?: Omit<MemorySessionContext, "repository">): Promise<string> {
     const rows = await this.store.list(owner);
-    return buildMemoryInstructions(rows, repositoryUrl);
+    return buildMemoryInstructions(rows, { repository: repositoryUrl, prompt: context?.prompt, maxChars: context?.maxChars });
   }
 }
 
@@ -296,19 +301,20 @@ export function selectMemoriesForSession(memories: readonly AgentMemory[], repos
   });
 }
 
+/** Bounded Markdown block plus counts/used chars for observability and tests. */
+export function buildMemoryInstructionsWithSummary(
+  memories: readonly AgentMemory[],
+  repositoryOrContext?: string | MemorySessionContext,
+  limit?: number,
+): MemoryInstructionsResult {
+  return buildMemoryInstructionsWithSummaryCore(memories, normalizeRepositoryUrl, repositoryOrContext, limit);
+}
+
 /** Bounded Markdown block for the session's instructions file; empty when nothing applies. */
-export function buildMemoryInstructions(memories: readonly AgentMemory[], repositoryUrl?: string, limit = 12_000): string {
-  const selected = selectMemoriesForSession(memories, repositoryUrl);
-  if (!selected.length) return "";
-  const header = "## Memória do agente\nUse estas memórias persistidas pelo usuário quando forem relevantes ao trabalho atual.";
-  const chunks: string[] = [header];
-  let total = header.length;
-  for (const memory of selected) {
-    const scopeLabel = memory.scope === "repository" && memory.repository_url ? ` (repositório ${memory.repository_url})` : "";
-    const chunk = `### ${memory.title}${scopeLabel}\n${memory.content}`;
-    if (total + chunk.length + 2 > limit) break;
-    chunks.push(chunk);
-    total += chunk.length + 2;
-  }
-  return chunks.length > 1 ? redactSecrets(chunks.join("\n\n")) : "";
+export function buildMemoryInstructions(
+  memories: readonly AgentMemory[],
+  repositoryOrContext?: string | MemorySessionContext,
+  limit?: number,
+): string {
+  return buildMemoryInstructionsWithSummary(memories, repositoryOrContext, limit).instructions;
 }

@@ -175,7 +175,7 @@ const githubApp = githubAppId ? new GithubApp({ clientId: githubAppId, clientSec
 const memories = new Memories(new SqlMemoryStore(db));
 const providerSettings = new ProviderSettings(db, process.env.HARNESS_AUTH_SECRET ?? "", fetch, githubApp, agentPullRequests);
 if (process.env.HARNESS_MEMORY_INJECTION !== "0") {
-  providerSettings.memories = { instructionsFor: (owner, repositoryUrl) => memories.instructionsFor(owner, repositoryUrl) };
+  providerSettings.memories = { instructionsFor: (owner, repositoryUrl, context) => memories.instructionsFor(owner, repositoryUrl, context) };
 }
 await mcpCatalog.initialize();
 providerSettings.mcp = { policy: mcpPolicy, items: () => mcpCatalog.list() };

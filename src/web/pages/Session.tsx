@@ -367,7 +367,7 @@ export function Session() {
         </nav>
         {compactLayout && conversationActions}
         <div className="session-toolbar-meta">
-          {(running || usage) && <SessionContextMeter usage={usage} />}
+          {(running || usage) && <SessionContextMeter usage={usage} model={model} />}
           <button id="find-messages" type="button" className="icon-button" hidden={view !== "chat" || phase !== "ready"} aria-pressed={finding} aria-label="Buscar na conversa" title="Buscar na conversa (Ctrl+F)" onClick={() => setFinding(open => !open)}><Icon name="search" /></button>
         </div>
       </div>

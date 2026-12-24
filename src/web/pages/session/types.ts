@@ -37,12 +37,22 @@ export type Permission = {
   save?: string[];
   metadata?: Record<string, unknown>;
 };
+export type ContextBreakdown = {
+  input: number;
+  output: number;
+  reasoning: number;
+  cacheRead: number;
+  cacheWrite: number;
+  total?: number;
+  turns?: number;
+};
 export type ContextUsage = {
   used: number;
   limit: number | null;
   remaining: number | null;
   model: string | null;
   compaction?: { auto: boolean; remaining: number | null } | null;
+  breakdown?: ContextBreakdown | null;
 };
 export type Completion = { kind: "command" | "agent" | "skill" | "file"; name: string; id?: string; description: string };
 export type SessionSuggestions = {

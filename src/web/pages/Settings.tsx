@@ -173,7 +173,8 @@ export function Settings() {
   const loaded = view !== undefined;
   useEffect(() => {
     if (!loaded || !location.hash) return;
-    document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+    const hash = decodeURIComponent(location.hash.slice(1));
+    document.getElementById(hash === "go-usage" ? "go-usage-settings" : hash)?.scrollIntoView();
   }, [loaded]);
 
   // Highlight the section nearest the top of the viewport.

@@ -157,7 +157,7 @@ if (auth.tokenEnabled) console.warn("HARNESS_API_TOKEN: API-token authentication
 
 await db.begin(async tx => {
   await tx`SELECT pg_advisory_xact_lock(814321926)`;
-  for (const migration of ["001_initial.sql", "002_auth.sql", "003_archive.sql", "004_provider_settings.sql", "005_session_repositories.sql", "006_session_pull_requests.sql", "007_session_activity_retention.sql", "008_session_transcripts.sql", "009_session_resume_retention.sql", "010_push.sql", "011_pull_request_requests.sql", "012_audit_log.sql", "013_mcp_catalog.sql", "014_session_failure_code.sql", "015_session_validation.sql", "016_session_turns.sql", "018_automation_routines.sql", "019_repository_defaults.sql", "020_board_lanes.sql", "021_prompt_templates.sql", "022_agent_memories.sql", "023_ci_metrics_goals.sql", "024_session_artifacts.sql"]) {
+  for (const migration of ["001_initial.sql", "002_auth.sql", "003_archive.sql", "004_provider_settings.sql", "005_session_repositories.sql", "006_session_pull_requests.sql", "007_session_activity_retention.sql", "008_session_transcripts.sql", "009_session_resume_retention.sql", "010_push.sql", "011_pull_request_requests.sql", "012_audit_log.sql", "013_mcp_catalog.sql", "014_session_failure_code.sql", "015_session_validation.sql", "016_session_turns.sql", "018_automation_routines.sql", "019_repository_defaults.sql", "020_board_lanes.sql", "021_prompt_templates.sql", "022_agent_memories.sql", "023_ci_metrics_goals.sql", "024_session_artifacts.sql", "025_audit_detail_jsonb_fix.sql"]) {
     await tx.unsafe(await Bun.file(new URL(`../../migrations/${migration}`, import.meta.url)).text()).simple();
   }
 });

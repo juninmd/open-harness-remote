@@ -48,9 +48,11 @@ describe("security headers", () => {
     const plain = withSecurityHeaders(Response.json({ ok: true }), "preview.example.test");
     expect(plain.headers.get("Content-Security-Policy")).toContain("https://*.preview.example.test");
     expect(plain.headers.get("Permissions-Policy")).toBe(PERMISSIONS_POLICY);
+    expect(plain.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(await plain.json()).toEqual({ ok: true });
     const explicit = withSecurityHeaders(new Response("x", { headers: { "Content-Security-Policy": "default-src 'none'" } }));
     expect(explicit.headers.get("Content-Security-Policy")).toBe("default-src 'none'");
+    expect(explicit.headers.get("X-Content-Type-Options")).toBe("nosniff");
   });
 });
 

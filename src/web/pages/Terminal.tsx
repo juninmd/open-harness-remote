@@ -95,10 +95,12 @@ export function TerminalPage() {
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
+    const mono = getComputedStyle(document.documentElement).getPropertyValue("--sn-font-mono").trim()
+      || '"JetBrains Mono", ui-monospace, monospace';
     const terminal = new Terminal({
       cursorBlink: true,
       fontSize: 13,
-      fontFamily: '"SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace',
+      fontFamily: mono,
       lineHeight: 1.25,
       scrollback: 4000,
       theme: terminalTheme,
@@ -108,6 +110,18 @@ export function TerminalPage() {
     terminal.open(host);
     termRef.current = terminal;
     fitRef.current = fit;
+
+    // xterm measures cell boxes when it opens; re-measure once the web font is ready.
+    let disposed = false;
+    void document.fonts.load('13px "JetBrains Mono"', "0123456789")
+      .catch(() => undefined)
+      .then(() => document.fonts.ready)
+      .then(() => {
+        if (disposed) return;
+        terminal.options.fontFamily = mono;
+        fit.fit();
+      })
+      .catch(() => undefined);
 
     const data = terminal.onData(input => {
       const socket = socketRef.current;
@@ -134,6 +148,7 @@ export function TerminalPage() {
     window.addEventListener("pagehide", hide);
 
     return () => {
+      disposed = true;
       window.removeEventListener("pagehide", hide);
       window.removeEventListener("resize", doFit);
       observer.disconnect();

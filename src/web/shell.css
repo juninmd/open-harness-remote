@@ -194,7 +194,7 @@
 .session-card-actions .button { flex: 0 1 auto; min-width: max-content; white-space: nowrap; }
 .session-card-actions .button-label { overflow: visible; text-overflow: clip; }
 .session-card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.session-card-top time { color: var(--text-faint); font-size: var(--text-meta); white-space: nowrap; }
+.session-card-top time { color: var(--text-faint); font-size: var(--text-meta); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .session-card-status { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .session-card h3 { margin: 0; color: var(--text); font-size: 1rem; font-weight: 600; line-height: 1.35; letter-spacing: -0.015em; overflow-wrap: anywhere; }
 .session-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; min-width: 0; }
@@ -285,7 +285,7 @@ body.conversation-page { height: 100dvh; overflow: hidden; background: var(--bg)
 .worklog-mark.live { color: var(--busy); }
 .worklog-mark.failed { color: var(--danger); }
 .worklog-title { color: var(--text); font-weight: 550; white-space: nowrap; }
-.worklog-count { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.worklog-count { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .worklog-duration { margin-left: auto; color: var(--text-faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .worklog-chevron { flex: none; color: var(--text-faint); transition: transform 0.15s; }
 .worklog[open] > .worklog-summary .worklog-chevron { transform: rotate(180deg); }
@@ -461,7 +461,7 @@ body.conversation-page { height: 100dvh; overflow: hidden; background: var(--bg)
 .board-card-links:empty { display: none; }
 .board-card-links a { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-size: var(--text-meta); text-decoration: none; }
 .board-card-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--border); color: var(--text-faint); font-size: var(--text-meta); }
-.board-card-foot time { flex: none; white-space: nowrap; }
+.board-card-foot time { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .board-activity { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .board-activity.tone-live, .board-activity.tone-ok { color: var(--live); }
 .board-activity.tone-alert { color: var(--danger); }
@@ -801,7 +801,7 @@ body.conversation-page { background: var(--bg); }
 .worklog-mark.failed { color: var(--danger); }
 .worklog-mark .icon, .worklog-chevron { width: 0.85rem; height: 0.85rem; }
 .worklog-title { color: var(--text); font-weight: 600; white-space: nowrap; }
-.worklog-count { min-width: 0; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.worklog-count { min-width: 0; overflow: hidden; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .worklog-duration { margin-left: auto; color: var(--text-faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .worklog-chevron { flex: none; color: var(--text-faint); transition: transform 0.15s; }
 .worklog-chevron.is-open { transform: rotate(180deg); }

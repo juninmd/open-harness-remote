@@ -1,3 +1,5 @@
+import type { CiRunSample } from "./ci-metrics";
+
 export type CiStatus = "pending" | "success" | "failure" | "not_found";
 
 export interface CiRun {
@@ -5,9 +7,56 @@ export interface CiRun {
   id: string;
   name: string;
   url: string;
+  /** Present when the run is completed and GitHub returned usable timestamps. */
+  durationMs?: number;
 }
 
+export type CiRunObserver = (sample: CiRunSample) => void | Promise<void>;
+
 type Fetch = typeof fetch;
+
+function parseTimestamp(value: unknown): number | null {
+  if (typeof value !== "string" || !value) return null;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+/** Computes a completed workflow run duration preferring run_started_at and updated_at, then created_at. */
+export function workflowRunDurationMs(run: Record<string, unknown>): number | null {
+  if (run.status !== "completed") return null;
+  const start = parseTimestamp(run.run_started_at) ?? parseTimestamp(run.created_at);
+  const end = parseTimestamp(run.updated_at) ?? parseTimestamp(run.completed_at);
+  if (start === null || end === null || end < start) return null;
+  const durationMs = Math.round(end - start);
+  return durationMs <= 24 * 60 * 60 * 1000 ? durationMs : null;
+}
+
+async function notifyObserved(
+  observe: CiRunObserver | undefined,
+  slug: string,
+  run: Record<string, unknown>,
+  status: CiStatus,
+  id: string,
+  name: string,
+  durationMs: number | null,
+): Promise<void> {
+  if (!observe || (status !== "success" && status !== "failure") || durationMs === null) return;
+  const recordedAt = run.updated_at ?? run.completed_at ?? run.run_started_at ?? run.created_at;
+  try {
+    await observe({
+      repository: slug,
+      workflowName: name || "workflow",
+      runId: id,
+      status,
+      durationMs,
+      recordedAt: typeof recordedAt === "string" && Number.isFinite(Date.parse(recordedAt))
+        ? new Date(recordedAt).toISOString()
+        : new Date().toISOString(),
+    });
+  } catch {
+    // Duration capture is best-effort and must never break CI polling.
+  }
+}
 
 /** Parses "owner/repo" from a GitHub URL or slug. */
 export function parseGitHubSlug(repo: string): string | null {
@@ -30,6 +79,7 @@ export async function pollGitHubCi(
   branch: string,
   token: string,
   f: Fetch = fetch,
+  observe?: CiRunObserver,
 ): Promise<CiRun | null> {
   try {
     const response = await f(
@@ -43,11 +93,16 @@ export async function pollGitHubCi(
     const status: CiStatus = run.status === "completed"
       ? (run.conclusion === "success" ? "success" : "failure")
       : "pending";
+    const id = String(run.id ?? "");
+    const name = typeof run.name === "string" ? run.name : "";
+    const durationMs = workflowRunDurationMs(run);
+    await notifyObserved(observe, slug, run, status, id, name, durationMs);
     return {
       status,
-      id: String(run.id ?? ""),
-      name: typeof run.name === "string" ? run.name : "",
+      id,
+      name,
       url: typeof run.html_url === "string" ? run.html_url : "",
+      ...(durationMs === null ? {} : { durationMs }),
     };
   } catch {
     return null;
@@ -89,6 +144,7 @@ export async function pollGitHubCiForSha(
   sha: string,
   token: string,
   f: Fetch = fetch,
+  observe?: CiRunObserver,
 ): Promise<CiRun | null> {
   try {
     const response = await f(
@@ -102,11 +158,16 @@ export async function pollGitHubCiForSha(
     const status: CiStatus = run.status === "completed"
       ? (run.conclusion === "success" ? "success" : "failure")
       : "pending";
+    const id = String(run.id ?? "");
+    const name = typeof run.name === "string" ? run.name : "";
+    const durationMs = workflowRunDurationMs(run);
+    await notifyObserved(observe, slug, run, status, id, name, durationMs);
     return {
       status,
-      id: String(run.id ?? ""),
-      name: typeof run.name === "string" ? run.name : "",
+      id,
+      name,
       url: typeof run.html_url === "string" ? run.html_url : "",
+      ...(durationMs === null ? {} : { durationMs }),
     };
   } catch {
     return null;

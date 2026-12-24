@@ -17,6 +17,7 @@ import { RepositoryDefaultsSection } from "./settings/RepositoryDefaults";
 import type { CustomProviderView } from "../../server/custom-providers";
 import { LspSection } from "./settings/Lsp";
 import { LanesSection } from "./settings/Lanes";
+import { GoalsSection } from "./settings/Goals";
 import { MemoriesSection } from "./settings/Memories";
 import { ModelChecklist } from "./settings/ModelChecklist";
 import { OpenCodeDoctor } from "./settings/OpenCodeDoctor";
@@ -41,6 +42,7 @@ const NAV: ({ group: string } | { href: string; label: string })[] = [
   { href: "mcp-settings", label: "MCPs" },
   { group: "Fluxo" },
   { href: "lanes-settings", label: "Quadro e issues" },
+  { href: "goals-settings", label: "Metas de CI" },
   { group: "Providers" },
   { href: "github-settings", label: "GitHub" },
   { href: "gitlab-settings", label: "GitLab" },
@@ -182,11 +184,14 @@ export function Settings() {
     };
     update();
     const frame = requestAnimationFrame(update);
+    const scrollSurface = document.querySelector<HTMLElement>(".app-main");
     window.addEventListener("scroll", update, { passive: true });
+    scrollSurface?.addEventListener("scroll", update, { passive: true });
     window.addEventListener("resize", update);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", update);
+      scrollSurface?.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
     };
   }, [loaded]);
@@ -350,6 +355,8 @@ export function Settings() {
                 <McpSection servers={mcpServers} setServers={setMcpServers} builtin={builtin} onToggle={toggleBuiltin} />
 
                 <LanesSection />
+
+                <GoalsSection />
 
                 <section id="github-settings" className="settings-card">
                   <h2>GitHub</h2>

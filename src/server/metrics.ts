@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import { createHash, timingSafeEqual } from "node:crypto";
+import { computeCiMetrics, type CiRunSample } from "./ci-metrics";
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 
@@ -17,6 +18,53 @@ export async function renderMetrics(db: SQL, environment: string) {
   const known = ["starting", "running", "stopping", "stopped", "archiving", "archived"];
   const counts = new Map(states.map(item => [item.state, item.count]));
   const occupied = states.filter(item => item.state !== "stopped" && item.state !== "archived").reduce((sum, item) => sum + item.count, 0);
+
+  const [ciTable] = await db<{ reg: string | null }[]>`SELECT to_regclass('harness_ci_runs')::text AS reg`;
+  let ciLines: string[] = [];
+  if (ciTable?.reg) {
+    const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const rows = await db<{
+      repository: string; workflow_name: string; run_id: string; status: "success" | "failure";
+      duration_ms: number; recorded_at: string | Date;
+    }[]>`SELECT repository, workflow_name, run_id, status, duration_ms, recorded_at FROM harness_ci_runs
+      WHERE recorded_at >= ${since}::timestamptz ORDER BY recorded_at LIMIT 5000`;
+    const samples: CiRunSample[] = rows.map(item => ({
+      repository: item.repository,
+      workflowName: item.workflow_name,
+      runId: item.run_id,
+      status: item.status,
+      durationMs: Number(item.duration_ms),
+      recordedAt: item.recorded_at instanceof Date ? item.recorded_at.toISOString() : item.recorded_at,
+    }));
+    const summary = computeCiMetrics(samples, { windowDays: 7 });
+    ciLines = [
+      "# HELP harness_ci_runs_total Completed CI workflow runs in the last 7 days.",
+      "# TYPE harness_ci_runs_total gauge",
+      `harness_ci_runs_total ${summary.count}`,
+      "# HELP harness_ci_duration_ms CI workflow run duration percentiles over the last 7 days.",
+      "# TYPE harness_ci_duration_ms gauge",
+      `harness_ci_duration_ms{quantile="0.5"} ${summary.p50Ms}`,
+      `harness_ci_duration_ms{quantile="0.9"} ${summary.p90Ms}`,
+      "# HELP harness_ci_pass_rate CI workflow pass rate over the last 7 days.",
+      "# TYPE harness_ci_pass_rate gauge",
+      `harness_ci_pass_rate ${summary.passRate}`,
+    ];
+  }
+
+  const [goalsTable] = await db<{ reg: string | null }[]>`SELECT to_regclass('harness_optimization_goals')::text AS reg`;
+  let goalLines: string[] = [];
+  if (goalsTable?.reg) {
+    const goalRows = await db<{ status: string; count: number }[]>`SELECT COALESCE(last_status, 'pending') AS status, count(*)::int AS count
+      FROM harness_optimization_goals WHERE enabled = true GROUP BY COALESCE(last_status, 'pending')`;
+    const goalCounts = new Map(goalRows.map(item => [item.status, item.count]));
+    goalLines = [
+      "# HELP harness_optimization_goals Enabled optimization goals by last status.",
+      "# TYPE harness_optimization_goals gauge",
+      ...["met", "missed", "insufficient_data", "pending"].map(status =>
+        `harness_optimization_goals{status="${status}"} ${goalCounts.get(status) ?? 0}`),
+    ];
+  }
+
   return [
     "# HELP harness_sessions Sessions by state.",
     "# TYPE harness_sessions gauge",
@@ -30,6 +78,8 @@ export async function renderMetrics(db: SQL, environment: string) {
     "# HELP harness_process_uptime_seconds Seconds since this manager started.",
     "# TYPE harness_process_uptime_seconds gauge",
     `harness_process_uptime_seconds ${Math.round(process.uptime())}`,
+    ...ciLines,
+    ...goalLines,
     "",
   ].join("\n");
 }

@@ -51,6 +51,7 @@ const pages = {
       "telegram-chat-id", "telegram-enabled", "test-telegram", "clear-telegram-token",
       "doctor-settings", "doctor-status", "doctor-checks", "refresh-doctor",
       "lanes-settings", "lanes-enabled", "lanes-sync", "lanes-save", "lanes-status",
+      "goals-settings", "goal-repository", "goal-target", "goal-metric", "goal-window", "goal-create", "goal-status", "goal-list",
       "memories-settings", "memory-search", "memory-scope-filter", "memory-new", "memory-title",
       "memory-content", "memory-save", "memory-cancel", "memory-list",
     ],

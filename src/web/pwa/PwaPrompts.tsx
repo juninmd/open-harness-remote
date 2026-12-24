@@ -32,7 +32,7 @@ export function PwaPrompts() {
 
   if (update) {
     return (
-      <div id="pwa-update-bar" className="fixed bottom-[calc(4.9rem+env(safe-area-inset-bottom))] left-1/2 z-50 flex w-[min(92vw,32rem)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-[0.75rem] border border-line bg-surface px-3 py-2 text-[0.82rem] text-fg shadow-(--card-hover-shadow) sm:bottom-4" role="status">
+      <div id="pwa-update-bar" className="fixed bottom-[calc(4.9rem+env(safe-area-inset-bottom))] left-1/2 z-50 flex w-[min(92vw,32rem)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-[0.75rem] border border-line bg-surface px-3 py-2 text-caption text-fg shadow-(--card-hover-shadow) sm:bottom-4" role="status">
         <span className="min-w-0 flex-1">Nova versão disponível.</span>
         <button id="pwa-update" type="button" className="button primary small max-sm:min-h-11" onClick={applyServiceWorkerUpdate}>Atualizar</button>
         <button id="pwa-update-later" type="button" className="button ghost small max-sm:min-h-11" aria-label="Adiar atualização" onClick={() => setUpdate(false)}>Depois</button>
@@ -43,7 +43,7 @@ export function PwaPrompts() {
   if (!install || dismissed) return null;
 
   return (
-    <div id="pwa-install-bar" className="fixed bottom-[calc(4.9rem+env(safe-area-inset-bottom))] left-1/2 z-50 flex w-[min(92vw,32rem)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-[0.75rem] border border-line bg-surface px-3 py-2 text-[0.82rem] text-fg shadow-(--card-hover-shadow) sm:bottom-4" role="status">
+    <div id="pwa-install-bar" className="fixed bottom-[calc(4.9rem+env(safe-area-inset-bottom))] left-1/2 z-50 flex w-[min(92vw,32rem)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-[0.75rem] border border-line bg-surface px-3 py-2 text-caption text-fg shadow-(--card-hover-shadow) sm:bottom-4" role="status">
       <span className="min-w-0 flex-1">Instale o Harness Remote para abrir em tela cheia.</span>
       <button
         id="pwa-install"

@@ -32,7 +32,7 @@ export function ConnectionNotice({ connected }: { connected?: boolean }) {
   const text = connectionMessage({ online, connected: reachable, late });
   if (!text) return null;
   return (
-    <div id="connection-notice" className="fixed top-[calc(0.65rem+env(safe-area-inset-top))] left-1/2 z-50 w-[min(92vw,34rem)] -translate-x-1/2 rounded-[0.75rem] border border-warn bg-surface px-4 py-2 text-center text-[0.8125rem] text-fg shadow-(--card-hover-shadow)" role="status">
+    <div id="connection-notice" className="fixed top-[calc(0.65rem+env(safe-area-inset-top))] left-1/2 z-50 w-[min(92vw,34rem)] -translate-x-1/2 rounded-[0.75rem] border border-warn bg-surface px-4 py-2 text-center text-caption text-fg shadow-(--card-hover-shadow)" role="status">
       {text}
     </div>
   );

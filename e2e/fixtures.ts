@@ -25,12 +25,29 @@ export type MockMutation = { method: string; path: string; body: unknown };
 export type MockPart = { type: string; text?: string; [key: string]: unknown };
 export type MockMessage = { info: { id: string; role: string; time: { created: number } }; parts: MockPart[] };
 
+export type MockGoal = {
+  id: string;
+  ownerId: string;
+  repository: string;
+  metric: "ci_p90_ms" | "ci_p50_ms";
+  targetMs: number;
+  windowDays: number;
+  scheduleCron: string;
+  enabled: boolean;
+  lastEvaluatedAt: string | null;
+  lastMeasuredMs: number | null;
+  lastStatus: "met" | "missed" | "insufficient_data" | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type MockApiState = {
   sessions: MockSession[];
   history: MockMessage[];
   permissions: Array<{ id: string; permission?: string; patterns?: string[] }>;
   questions: PendingQuestion[];
   memories: AgentMemory[];
+  goals: MockGoal[];
   routines: Routine[];
   routineTemplates: RoutineTemplate[];
   mutations: MockMutation[];
@@ -161,6 +178,38 @@ export function createMockState(): MockApiState {
         updated_at: new Date(now - 43_200_000).toISOString(),
       },
     ],
+    goals: [
+      {
+        id: "66666666-6666-4666-8666-666666666666",
+        ownerId: "github:e2e",
+        repository: "acme/site",
+        metric: "ci_p90_ms",
+        targetMs: 420_000,
+        windowDays: 7,
+        scheduleCron: "0 9 * * 1",
+        enabled: true,
+        lastEvaluatedAt: new Date(now - 3_600_000).toISOString(),
+        lastMeasuredMs: 342_000,
+        lastStatus: "met",
+        createdAt: new Date(now - 7 * 86_400_000).toISOString(),
+        updatedAt: new Date(now - 3_600_000).toISOString(),
+      },
+      {
+        id: "77777777-7777-4777-8777-777777777777",
+        ownerId: "github:e2e",
+        repository: "acme/api",
+        metric: "ci_p90_ms",
+        targetMs: 300_000,
+        windowDays: 7,
+        scheduleCron: "0 9 * * 1",
+        enabled: true,
+        lastEvaluatedAt: new Date(now - 2 * 3_600_000).toISOString(),
+        lastMeasuredMs: 372_000,
+        lastStatus: "missed",
+        createdAt: new Date(now - 14 * 86_400_000).toISOString(),
+        updatedAt: new Date(now - 2 * 3_600_000).toISOString(),
+      },
+    ],
     routines: [
       {
         id: "66666666-6666-4666-8666-666666666666",
@@ -284,6 +333,77 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
     ] });
     if (path === "/api/push/key") return json({ enabled: false, publicKey: null, subscriptions: 0 });
     if (path === "/api/repository/branches") return json({ branches: ["main"] });
+    if (path === "/api/metrics/ci" && method === "GET") {
+      const windowDays = Number(url.searchParams.get("windowDays") ?? 7) === 30 ? 30 : 7;
+      return json({
+        windowDays,
+        count: windowDays === 30 ? 96 : 28,
+        p50Ms: 185_000,
+        p90Ms: 342_000,
+        passRate: 0.93,
+        trend: "improving",
+        trendDeltaPct: -12.4,
+        previousP90Ms: 390_000,
+        workflows: [
+          { workflowName: "CI", count: windowDays === 30 ? 54 : 16, p50Ms: 168_000, p90Ms: 342_000, passRate: 0.94 },
+          { workflowName: "Deploy preview", count: windowDays === 30 ? 24 : 7, p50Ms: 142_000, p90Ms: 228_000, passRate: 0.9 },
+          { workflowName: "Lint", count: windowDays === 30 ? 18 : 5, p50Ms: 64_000, p90Ms: 92_000, passRate: 0.96 },
+        ],
+        slowestWorkflows: [
+          { workflowName: "CI", count: windowDays === 30 ? 54 : 16, p50Ms: 168_000, p90Ms: 342_000, passRate: 0.94 },
+          { workflowName: "Deploy preview", count: windowDays === 30 ? 24 : 7, p50Ms: 142_000, p90Ms: 228_000, passRate: 0.9 },
+          { workflowName: "Lint", count: windowDays === 30 ? 18 : 5, p50Ms: 64_000, p90Ms: 92_000, passRate: 0.96 },
+        ],
+        recentRuns: [
+          { runId: "512", workflowName: "CI", status: "success", durationMs: 342_000, recordedAt: new Date(Date.now() - 3_600_000).toISOString() },
+          { runId: "511", workflowName: "Deploy preview", status: "success", durationMs: 228_000, recordedAt: new Date(Date.now() - 4_200_000).toISOString() },
+        ],
+      });
+    }
+    if (path === "/api/goals") {
+      if (method === "GET") return json(state.goals);
+      if (method === "POST" && body && typeof body === "object") {
+        const fields = body as Record<string, unknown>;
+        const now = new Date().toISOString();
+        const goal: MockGoal = {
+          id: `88888888-8888-4888-8888-${String(state.goals.length + 1).padStart(12, "0")}`,
+          ownerId: "github:e2e",
+          repository: typeof fields.repository === "string" ? fields.repository.trim() : "",
+          metric: fields.metric === "ci_p50_ms" ? "ci_p50_ms" : "ci_p90_ms",
+          targetMs: typeof fields.targetMs === "number" ? fields.targetMs : 300_000,
+          windowDays: typeof fields.windowDays === "number" ? fields.windowDays : 7,
+          scheduleCron: typeof fields.scheduleCron === "string" ? fields.scheduleCron : "0 9 * * 1",
+          enabled: fields.enabled !== false,
+          lastEvaluatedAt: null,
+          lastMeasuredMs: null,
+          lastStatus: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        state.goals.unshift(goal);
+        return json(goal, 201);
+      }
+    }
+    const goalRoute = /^\/api\/goals\/([^/]+)$/.exec(path);
+    if (goalRoute) {
+      const goal = state.goals.find(item => item.id === goalRoute[1]);
+      if (!goal) return json({ error: "Meta não encontrada." }, 404);
+      if (method === "PATCH" || method === "PUT") {
+        const fields = body && typeof body === "object" ? body as Record<string, unknown> : {};
+        if (typeof fields.enabled === "boolean") goal.enabled = fields.enabled;
+        if (typeof fields.repository === "string") goal.repository = fields.repository.trim();
+        if (typeof fields.targetMs === "number") goal.targetMs = fields.targetMs;
+        if (typeof fields.windowDays === "number") goal.windowDays = fields.windowDays;
+        if (typeof fields.scheduleCron === "string") goal.scheduleCron = fields.scheduleCron;
+        if (fields.metric === "ci_p50_ms" || fields.metric === "ci_p90_ms") goal.metric = fields.metric;
+        goal.updatedAt = new Date().toISOString();
+        return json(goal);
+      }
+      if (method === "DELETE") {
+        state.goals = state.goals.filter(item => item.id !== goal.id);
+        return json({ ok: true });
+      }
+    }
 
     if (path === "/api/routines/templates" && method === "GET") return json({ templates: state.routineTemplates });
     if (path === "/api/routines" && method === "GET") return json(state.routines);

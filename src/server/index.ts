@@ -44,6 +44,9 @@ import { ConflictResolver } from "./conflict-resolver";
 import { Routines, parseRoutineCreate, parseRoutinePatch, type Routine } from "./routines";
 import { ROUTINE_TEMPLATES } from "./routine-templates";
 import { RoutineRunner } from "./routine-runner";
+import { parseGitHubSlug } from "./ci-monitor";
+import { CiMetrics } from "./ci-metrics";
+import { GoalRunner, Goals, parseGoalCreate, parseGoalPatch, type CiGoal } from "./goals";
 import { DEFAULT_REACTIONS, REACTION_EVENTS_DOC, parseReactionsConfig, type ReactionsConfig } from "./pr-reactions";
 import { buildExecutionWaves, parsePlanValidationRequest, validatePlan } from "./plan-validation";
 import { buildTaskExecutionPlan } from "./task-plan";
@@ -113,6 +116,7 @@ function nonNegativeInteger(name: string, fallback: number) {
 
 const db = new SQL(databaseUrl);
 const audit = new Audit(db, nonNegativeInteger("HARNESS_AUDIT_RETENTION_DAYS", 90));
+const ciMetrics = new CiMetrics(db);
 const logins = loginStore(db);
 const loopback = hostname === "127.0.0.1" && publicUrl.hostname === "127.0.0.1";
 const terminalEnabled = process.env.HARNESS_ENABLE_TERMINAL === "1";
@@ -150,7 +154,7 @@ if (auth.tokenEnabled) console.warn("HARNESS_API_TOKEN: API-token authentication
 
 await db.begin(async tx => {
   await tx`SELECT pg_advisory_xact_lock(814321926)`;
-  for (const migration of ["001_initial.sql", "002_auth.sql", "003_archive.sql", "004_provider_settings.sql", "005_session_repositories.sql", "006_session_pull_requests.sql", "007_session_activity_retention.sql", "008_session_transcripts.sql", "009_session_resume_retention.sql", "010_push.sql", "011_pull_request_requests.sql", "012_audit_log.sql", "013_mcp_catalog.sql", "014_session_failure_code.sql", "015_session_validation.sql", "016_session_turns.sql", "018_automation_routines.sql", "019_repository_defaults.sql", "020_board_lanes.sql", "021_prompt_templates.sql", "022_agent_memories.sql"]) {
+  for (const migration of ["001_initial.sql", "002_auth.sql", "003_archive.sql", "004_provider_settings.sql", "005_session_repositories.sql", "006_session_pull_requests.sql", "007_session_activity_retention.sql", "008_session_transcripts.sql", "009_session_resume_retention.sql", "010_push.sql", "011_pull_request_requests.sql", "012_audit_log.sql", "013_mcp_catalog.sql", "014_session_failure_code.sql", "015_session_validation.sql", "016_session_turns.sql", "018_automation_routines.sql", "019_repository_defaults.sql", "020_board_lanes.sql", "021_prompt_templates.sql", "022_agent_memories.sql", "023_ci_metrics_goals.sql"]) {
     await tx.unsafe(await Bun.file(new URL(`../../migrations/${migration}`, import.meta.url)).text()).simple();
   }
 });
@@ -408,6 +412,7 @@ if (reactionsEnv) {
 
 const automationStore = new AutomationStore(db, namespace);
 const routines = new Routines(db, namespace);
+const goals = new Goals(db);
 // Merged or closed PRs stop being polled by the PR automation and the conflict check.
 const closedPullRequests = new ClosedPullRequests();
 const sessionAutomation = new SessionAutomation({
@@ -482,7 +487,16 @@ const prCandidateRows = async () => {
 const automationLlm = createAutomationLlmGetter(providerSettings);
 const prAutomation = new PrAutomation({
   listSessions: async () => (await prCandidateRows()).map(item => item.candidate),
-  gateway: createPrAutomationGateway(providerSettings, fetch, (session, state) => closedPullRequests.record(session.id, session.prNumber, state)),
+  gateway: createPrAutomationGateway(
+    providerSettings,
+    fetch,
+    (session, state) => closedPullRequests.record(session.id, session.prNumber, state),
+    sample => {
+      void ciMetrics.record(sample).catch(failure => {
+        console.warn(`CI duration sample failed: ${failure instanceof Error ? failure.message : "unknown error"}`);
+      });
+    },
+  ),
   isBusy: async session => session.state !== "stopped" || await automationStore.hasPending(session.id),
   relaunch: async (session, prompt) => {
     const current = await sessions.get(session.id, session.owner);
@@ -560,6 +574,38 @@ const routineRunner = new RoutineRunner({
   if (!Number.isSafeInteger(size) || size < 1 || size > 1000) throw new Error("HARNESS_ROUTINE_QUEUE_SIZE must be between 1 and 1000.");
   return size;
 })());
+
+async function goalRepository(owner: string, repository: string) {
+  const slug = parseGitHubSlug(repository);
+  if (!slug) return { url: /^https:\/\//.test(repository) ? repository : `https://github.com/${repository}.git`, defaultBranch: "main" };
+  const resolved = await providerSettings.githubRepository(owner, slug).catch(() => undefined);
+  return resolved ?? { url: `https://github.com/${slug}.git`, defaultBranch: "main" };
+}
+
+const triggerGoal = async (goal: CiGoal, prompt: string) => {
+  const repository = await goalRepository(goal.ownerId, goal.repository);
+  const title = `Meta de CI: ${goal.repository}`.slice(0, 100);
+  const session = await sessions.create(crypto.randomUUID(), title, goal.ownerId, repository);
+  try {
+    await sessionAutomation.launch(session, goal.ownerId, prompt, { mode: "create", title, body: prompt });
+  } catch (failure) {
+    await sessions.change(session.id, "stop", goal.ownerId).catch(() => {});
+    throw failure;
+  }
+  void audit.record(goal.ownerId, "goal.run", session.id, { goal: goal.id });
+  void reconcile();
+  return session;
+};
+
+const goalRunner = new GoalRunner({
+  listDue: now => goals.listDue(now),
+  measure: (goal, now) => ciMetrics.summary({ repository: goal.repository, windowDays: goal.windowDays, now }),
+  saveEvaluation: (goal, evaluation, now) => goals.recordEvaluation(goal.id, evaluation, now),
+  launch: (goal, prompt) => triggerGoal(goal, prompt),
+  onError: (goal, failure) => {
+    console.warn(`Goal ${goal.id} evaluation failed: ${failure instanceof Error ? failure.message : "unknown error"}`);
+  },
+}, positiveInterval("HARNESS_GOAL_INTERVAL_MS", 60_000));
 
 async function resolveRoutineRepository(owner: string, requested: unknown, baseBranchInput: unknown) {
   const requestedRepository = typeof requested === "string" ? requested.trim() : "";
@@ -854,6 +900,21 @@ Bun.serve<SessionSocket>({
       }
       if (request.method === "GET" && url.pathname === "/api/routines") {
         return Response.json(await routines.list(owner), { headers: { "Cache-Control": "no-store" } });
+      }
+      if (request.method === "GET" && url.pathname === "/api/goals") {
+        return Response.json(await goals.list(owner), { headers: { "Cache-Control": "no-store" } });
+      }
+      if (request.method === "GET" && url.pathname === "/api/metrics/ci") {
+        const rawWindow = url.searchParams.get("windowDays") ?? url.searchParams.get("window") ?? "7";
+        const windowDays = Number(rawWindow.trim().replace(/d$/i, ""));
+        if (!Number.isInteger(windowDays) || windowDays < 1 || windowDays > 90) {
+          throw new SessionError(400, "Informe uma janela de 1 a 90 dias.");
+        }
+        const repository = url.searchParams.get("repository")?.trim() || undefined;
+        return Response.json(
+          await ciMetrics.summary({ ...(repository ? { repository } : {}), windowDays, now: new Date() }),
+          { headers: { "Cache-Control": "no-store" } },
+        );
       }
       if (request.method === "GET" && url.pathname === "/api/routines/templates") {
         return Response.json({ templates: ROUTINE_TEMPLATES }, { headers: { "Cache-Control": "no-store" } });
@@ -1397,6 +1458,11 @@ Bun.serve<SessionSocket>({
         void audit.record(owner, "routine.create", routine.id, { openPr: routine.openPr });
         return Response.json(routine, { status: 201 });
       }
+      if (request.method === "POST" && url.pathname === "/api/goals") {
+        const goal = await goals.create(owner, parseGoalCreate(await request.json().catch(() => null)));
+        void audit.record(owner, "goal.create", goal.id, { repository: goal.repository, targetMs: goal.targetMs });
+        return Response.json(goal, { status: 201 });
+      }
       if (request.method === "POST" && url.pathname === "/api/automation/validate-plan") {
         const body: unknown = await request.json().catch(() => null);
         const parsed = parsePlanValidationRequest(body);
@@ -1465,6 +1531,27 @@ Bun.serve<SessionSocket>({
         if (!removed) throw new SessionError(404, "Rotina não encontrada.");
         void audit.record(owner, "routine.delete", routineIdRoute[1]);
         return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+      }
+      const goalIdRoute = /^\/api\/goals\/([^/]+)$/.exec(url.pathname);
+      if (goalIdRoute && uuid.test(goalIdRoute[1])) {
+        if (request.method === "GET") {
+          const goal = await goals.get(goalIdRoute[1], owner);
+          if (!goal) throw new SessionError(404, "Meta não encontrada.");
+          return Response.json(goal, { headers: { "Cache-Control": "no-store" } });
+        }
+        if (request.method === "PATCH" || request.method === "PUT") {
+          const patch = parseGoalPatch(await request.json().catch(() => null));
+          const updated = await goals.update(goalIdRoute[1], owner, patch);
+          if (!updated) throw new SessionError(404, "Meta não encontrada.");
+          void audit.record(owner, "goal.update", updated.id, { enabled: updated.enabled, targetMs: updated.targetMs });
+          return Response.json(updated, { headers: { "Cache-Control": "no-store" } });
+        }
+        if (request.method === "DELETE") {
+          const removed = await goals.remove(goalIdRoute[1], owner);
+          if (!removed) throw new SessionError(404, "Meta não encontrada.");
+          void audit.record(owner, "goal.delete", goalIdRoute[1]);
+          return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+        }
       }
       const routineRunNow = /^\/api\/routines\/([^/]+)\/run-now$/.exec(url.pathname);
       if (request.method === "POST" && routineRunNow && uuid.test(routineRunNow[1])) {
@@ -1550,6 +1637,7 @@ setInterval(() => void providerSettings.checkStoredGithubTokens()
 void retainPullRequestSessions();
 sessionAutomation.start();
 if (process.env.HARNESS_ROUTINES !== "0") routineRunner.start();
+if (process.env.HARNESS_GOALS !== "0") goalRunner.start();
 if (process.env.HARNESS_PR_AUTOMATION !== "0") {
   prAutomation.start();
   conflictResolver.start();

@@ -1216,6 +1216,39 @@ select {
 .model-label .quiet { padding: 0.35rem 0.55rem; font-size: var(--text-meta); }
 .provider-status { margin: 0.3rem 0; color: var(--text-faint); font-size: var(--text-meta); }
 
+.ci-goals-window { display: inline-flex; gap: 0.25rem; flex: none; }
+.ci-goals-window .button.is-active { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.ci-goals-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.55rem; margin: 0.7rem 0 0.85rem; }
+.ci-metric-card { display: grid; gap: 0.2rem; min-width: 0; padding: 0.7rem 0.75rem; border: 1px solid var(--border); border-radius: 0.65rem; background: var(--bg-elevated); }
+.ci-metric-card > span { color: var(--text-faint); font-size: var(--text-meta); font-weight: 600; }
+.ci-metric-card > strong { color: var(--strong); font-size: 1.2rem; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.ci-metric-card > small { overflow: hidden; color: var(--text-faint); font-size: var(--text-meta); text-overflow: ellipsis; white-space: nowrap; }
+.ci-goals-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 0.9fr) minmax(0, 0.85fr) minmax(0, 0.85fr) auto; gap: 0.55rem; align-items: start; margin: 0.5rem 0 0.35rem; }
+.ci-goals-form .field { min-width: 0; }
+.ci-goals-form .field label { margin: 0 0 0.3rem; }
+.ci-goals-form .field input { width: 100%; min-height: 2.3rem; margin: 0; }
+.ci-goals-form .button { height: 2.3rem; margin-top: 1.32rem; white-space: nowrap; }
+.ci-goals-list { display: grid; gap: 0.55rem; padding: 0; margin: 0.65rem 0 0; list-style: none; }
+.ci-goal-item { display: grid; gap: 0.45rem; padding: 0.7rem 0.8rem; border: 1px solid var(--border); border-radius: 0.65rem; background: var(--bg-elevated); }
+.ci-goal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
+.ci-goal-copy { display: grid; gap: 0.15rem; min-width: 0; }
+.ci-goal-copy strong { overflow: hidden; color: var(--text); font-size: 0.86rem; text-overflow: ellipsis; white-space: nowrap; }
+.ci-goal-copy small { color: var(--text-faint); font-size: var(--text-meta); }
+.ci-goal-badge { flex: none; padding: 0.18rem 0.5rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); color: var(--text-muted); font-size: var(--text-meta); font-weight: 650; white-space: nowrap; }
+.ci-goal-badge.met { color: var(--live); border-color: color-mix(in srgb, var(--live) 30%, transparent); background: color-mix(in srgb, var(--live) 9%, transparent); }
+.ci-goal-badge.missed { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); background: color-mix(in srgb, var(--danger) 9%, transparent); }
+.ci-goal-badge.pending { color: var(--paused); border-color: color-mix(in srgb, var(--paused) 30%, transparent); background: color-mix(in srgb, var(--paused) 9%, transparent); }
+.ci-goal-measure { display: flex; flex-wrap: wrap; gap: 0.25rem 0.9rem; color: var(--text-muted); font-size: var(--text-meta); font-variant-numeric: tabular-nums; }
+.ci-goal-measure strong { color: var(--text); }
+.ci-goal-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+.ci-goal-actions .check-row { margin: 0; }
+.ci-goal-actions .button { padding: 0.3rem 0.55rem; font-size: var(--text-meta); }
+.ci-goals-empty { margin: 0.6rem 0 0; color: var(--text-faint); font-size: var(--text-meta); }
+@media (max-width: 720px) {
+  .ci-goals-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ci-goals-form { grid-template-columns: minmax(0, 1fr); }
+}
+
 .quota-meters { display: grid; gap: 0.7rem; }
 .quota-meter { display: grid; gap: 0.25rem; }
 .quota-meter-heading { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: var(--text-meta); }

@@ -1,4 +1,4 @@
-import { extractGitHubCiLogs, parseGitHubSlug, pollGitHubCiForSha } from "./ci-monitor";
+import { extractGitHubCiLogs, parseGitHubSlug, pollGitHubCiForSha, type CiRunObserver } from "./ci-monitor";
 import { fetchGitHubPrConflict, type ConflictCheck, type ConflictSession } from "./conflict-resolver";
 import { createOpenAiCompatibleLlm, type LlmFn } from "./llm";
 import type { PullRequestState } from "./closed-pull-requests";
@@ -58,6 +58,7 @@ async function githubSnapshot(
   session: AutomationSession,
   request: typeof fetch,
   observe?: StateObserver,
+  onCiRun?: CiRunObserver,
 ): Promise<PullRequestSnapshot | null> {
   const slug = parseGitHubSlug(session.repositoryUrl);
   if (!slug) return null;
@@ -71,12 +72,15 @@ async function githubSnapshot(
     if (status.state !== "open") return null;
     let ci: PullRequestSnapshot["ci"] = null;
     if (status.checks === "failure") {
-      const run = await pollGitHubCiForSha(slug, status.headSha, token, request);
+      const run = await pollGitHubCiForSha(slug, status.headSha, token, request, onCiRun);
       const logs = run?.status === "failure"
         ? await extractGitHubCiLogs(slug, run.id, token, request)
         : "CI failed; no failed job details available.";
       ci = { status: "failure", id: run?.id || status.headSha, logs };
-    } else if (status.checks === "success" || status.checks === "pending" || status.checks === "none" || status.checks === "unavailable") {
+    } else if (status.checks === "success") {
+      const run = await pollGitHubCiForSha(slug, status.headSha, token, request, onCiRun);
+      ci = { status: "success", id: run?.id || status.headSha, logs: "" };
+    } else if (status.checks === "pending" || status.checks === "none" || status.checks === "unavailable") {
       ci = { status: status.checks, id: status.headSha, logs: "" };
     }
     let review: PullRequestSnapshot["review"] = null;
@@ -153,11 +157,12 @@ export function createPrAutomationGateway(
   providers: ProviderSource,
   request: typeof fetch = fetch,
   observe?: StateObserver,
+  onCiRun?: CiRunObserver,
 ): PrAutomationGateway {
   return {
     async snapshot(session) {
       if (/^https:\/\/github\.com\//i.test(session.repositoryUrl)) {
-        return githubSnapshot(providers, session, request, observe);
+        return githubSnapshot(providers, session, request, observe, onCiRun);
       }
       return gitlabSnapshot(providers, session, request, observe);
     },

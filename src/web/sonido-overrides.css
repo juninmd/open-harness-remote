@@ -33,6 +33,8 @@
 .settings-card .choice-select { margin-top: 0.9rem; }
 .settings-card .choice-select .sn-field__msg { margin-top: 0; }
 .settings-card .choice-select .sn-field__label, .inspector .choice-select .sn-field__label { margin: 0; }
+.ci-goals-form .choice-select { margin-top: 0; }
+.ci-goals-form .choice-select .sn-field__label { margin: 0 0 0.3rem; }
 .choice-select .sn-field--error .sn-field__control { border-color: var(--danger); }
 .choice-select .sn-combobox__text small { margin: 0; font-size: 0.8125rem; line-height: 1.4; }
 .preview-toolbar .choice-select { display: flex; align-items: center; gap: 0.4rem; }

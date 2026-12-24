@@ -24,8 +24,22 @@ describe("permission modes", () => {
     expect(permissionRules("full")).toEqual([{ action: "*", resource: "*", effect: "allow" }]);
   });
 
+  test("auto asks OpenCode and lets the manager classifier reply", () => {
+    expect(permissionRules("auto")).toEqual([
+      { action: "shell", resource: "*", effect: "ask" },
+      { action: "edit", resource: "*", effect: "ask" },
+    ]);
+  });
+
   test("the settings payload only accepts known modes", () => {
     expect(validateProviderUpdate({ permissionMode: "readonly" }).permissionMode).toBe("readonly");
+    expect(validateProviderUpdate({ permissionMode: "auto" }).permissionMode).toBe("auto");
     expect(() => validateProviderUpdate({ permissionMode: "yolo" })).toThrow();
+  });
+
+  test("the opt-in classifier model is optional and validated when set", () => {
+    expect(validateProviderUpdate({ autoPermissionModel: "  " }).autoPermissionModel).toBe("");
+    expect(validateProviderUpdate({ autoPermissionModel: "litellm/classifier" }).autoPermissionModel).toBe("litellm/classifier");
+    expect(() => validateProviderUpdate({ autoPermissionModel: "classifier" })).toThrow("classificador");
   });
 });

@@ -285,6 +285,7 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
     defaultModel: "",
     appTheme: "dark",
     permissionMode: "default",
+    autoPermissionModel: "",
     mcpTokens: {},
     telegram: { configured: false, chatId: "", enabled: true },
   };

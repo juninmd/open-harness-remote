@@ -89,6 +89,7 @@ test.skipIf(!testUrl)("encrypts provider credentials, masks them in the API view
       defaultModel: "litellm/openai/gpt-4o-mini",
       appTheme: "forest",
       permissionMode: "default",
+      autoPermissionModel: "",
       mcpTokens: {},
       customProviders: [],
       telegram: { configured: true, chatId: "-100123", enabled: true },

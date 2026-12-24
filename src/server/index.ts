@@ -7,6 +7,7 @@ import { PromptTemplateError, PromptTemplates, validatePromptInput } from "./pro
 import { createTelegramSender } from "./telegram";
 import { Admin } from "./admin";
 import { Audit } from "./audit";
+import { AutoPermissionGate } from "./permission-policy";
 import { McpCatalog, type McpPolicy } from "./mcp-catalog";
 import { disallowedMcps, tokenReferenceIds } from "./mcp-policy";
 import { Auth, loginStore, type OidcAccess } from "./auth";
@@ -194,7 +195,8 @@ const sessions = new Sessions(db, namespace, executor, providerSettings.runnerEn
 const laneStore = new SqlLaneStore(db);
 const laneSync = new LaneSyncService({ store: laneStore, sessions, issues: providerSettings });
 laneSync.start();
-const openCode = new OpenCode(executor.openCode.bind(executor), executor.openCodeEvents.bind(executor));
+const permissionGate = new AutoPermissionGate({ providers: providerSettings, audit });
+const openCode = new OpenCode(executor.openCode.bind(executor), executor.openCodeEvents.bind(executor), permissionGate);
 const sessionTurns = new SessionTurns(new PgTurnStore(db), executor, (session, messageId) => openCode.revert(session, messageId));
 sessions.maxPerAccount = nonNegativeInteger("HARNESS_MAX_SESSIONS_PER_ACCOUNT", 0);
 await sessions.initialize(capacity);
@@ -212,7 +214,8 @@ const push = new PushService(db, process.env.HARNESS_AUTH_SECRET ?? "", publicUr
 });
 await push.initialize();
 const watcher = new SessionWatcher(push, () => sessions.listRunning(), async (id, owner) => openCode.peek(await sessions.get(id, owner), { questions: true }));
-watcher.start();
+// Auto permission mode needs background observation even when push notifications are disabled.
+watcher.start(true);
 const pullRequestRequests = new PullRequestRequests(db, namespace);
 const validations = new ValidationStore(db);
 const openPullRequest = pullRequestOpener({ sessions, providers: providerSettings, executor, validations });

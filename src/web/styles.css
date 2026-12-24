@@ -500,13 +500,15 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 .auth-card h2 { margin: 0.7rem 0 0.4rem; font-size: 1.45rem; letter-spacing: -0.02em; }
 .auth-card .auth-mark {
   display: block;
-  width: 3rem;
-  height: 3rem;
+  width: 3.75rem;
+  height: 3.75rem;
   margin-bottom: 1.2rem;
-  border-radius: 0.9rem;
-  background: linear-gradient(145deg, var(--accent-bright), var(--accent));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 16px 30px -16px var(--accent);
+  overflow: hidden;
+  border-radius: 1.05rem;
+  background: transparent;
+  box-shadow: 0 16px 30px -16px rgba(122, 46, 20, 0.75);
 }
+.auth-card .auth-mark .brand-glyph { display: block; width: 100%; height: 100%; }
 .auth-card #login { display: grid; gap: 0.6rem; margin: 1.35rem 0 1.1rem; }
 .auth-provider { width: 100%; height: 2.7rem; }
 .token-login { display: grid; gap: 0.55rem; margin: 0 0 1.1rem; color: var(--text-muted); font-size: var(--text-meta); font-weight: 600; }

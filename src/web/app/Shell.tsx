@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "./auth";
+import { BrandMark } from "./BrandMark";
 import { Icon, type IconName } from "./Icon";
 import { usePalette } from "./palette";
 import { PushToggle } from "./PushToggle";
@@ -34,7 +35,7 @@ export function AppSidebar({ active, open, onClose }: { active: NavKey; open: bo
     <aside className={`app-sidebar${open ? " is-open" : ""}`} aria-label="Navegação principal">
       <div className="brand-row">
         <Link className="brand-link" href="/" aria-label="Harness Remote — início" onClick={onClose}>
-          <span className="brand-mark" aria-hidden="true"><Icon name="logo" /></span>
+          <span className="brand-mark" aria-hidden="true"><BrandMark /></span>
           <span className="brand-copy"><strong>Harness</strong><small>remote</small></span>
         </Link>
         <button type="button" className="icon-button sidebar-close" aria-label="Fechar navegação" onClick={onClose}>

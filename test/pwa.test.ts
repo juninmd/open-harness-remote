@@ -44,8 +44,8 @@ describe("PWA prompts and offline state", () => {
 
   test("manifest and shell ship the PNG icon set, apple touch icon and mobile meta tags", async () => {
     const manifest = JSON.parse(read("public/manifest.webmanifest")) as { icons: { src: string; sizes: string; purpose?: string }[]; theme_color: string; background_color: string };
-    expect(manifest.theme_color).toBe("#0f1013");
-    expect(manifest.background_color).toBe("#0f1013");
+    expect(manifest.theme_color).toBe("#181816");
+    expect(manifest.background_color).toBe("#181816");
     for (const icon of ["/icons/icon-192.png", "/icons/icon-512.png", "/icons/maskable-512.png", "/icons/apple-touch-icon.png"]) {
       expect(await Bun.file(new URL(`public${icon}`, webRoot)).exists(), icon).toBe(true);
     }
@@ -55,7 +55,7 @@ describe("PWA prompts and offline state", () => {
     expect(html).toContain('href="/icons/apple-touch-icon.png"');
     expect(html).toContain('href="/favicon.ico"');
     expect(html).toContain('name="apple-mobile-web-app-capable"');
-    expect(html).toContain('name="theme-color" content="#0f1013"');
+    expect(html).toContain('name="theme-color" content="#181816"');
   });
 
   test("app shell mounts the PWA prompts and connection notice, and main registers the worker", () => {

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Harness Remote">
+  <g fill="none" stroke="currentColor" stroke-width="62" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M165 113 301 215 165 317"/>
+    <path d="M196 400h150"/>
+  </g>
+  <path d="M320 108a184 184 0 0 1 117 181" fill="none" stroke="currentColor" stroke-width="38" stroke-linecap="round"/>
+  <circle cx="437" cy="289" r="30" fill="currentColor"/>
+</svg>

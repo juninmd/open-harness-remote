@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Harness Remote">
+  <defs>
+    <linearGradient id="hr-maskable-tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c05a35"/>
+      <stop offset="1" stop-color="#963b20"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#hr-maskable-tile)"/>
+  <g transform="translate(256 256) scale(.84) translate(-256 -256)">
+    <g fill="none" stroke="#fbf2e2" stroke-width="62" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M165 113 301 215 165 317"/>
+      <path d="M196 400h150"/>
+    </g>
+    <path d="M320 108a184 184 0 0 1 117 181" fill="none" stroke="#f4bc76" stroke-width="38" stroke-linecap="round"/>
+    <circle cx="437" cy="289" r="30" fill="#f4bc76"/>
+  </g>
+</svg>

@@ -1,6 +1,8 @@
 /**
- * Regenerates the PWA raster icon set from src/web/public/icon.svg.
- * Run with `bun scripts/generate-pwa-icons.ts` (uses the Playwright Chromium already in devDependencies).
+ * Regenerates the PWA raster icon set from src/web/public/icon.svg (and the full-bleed
+ * maskable variant for maskable/apple icons).
+ * Run with `bun scripts/generate-pwa-icons.ts` (uses Playwright Chromium; set
+ * HARNESS_E2E_CHROME to reuse a system Chrome).
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,9 +10,12 @@ import { chromium } from "playwright";
 
 const PUBLIC_DIR = join(import.meta.dir, "..", "src", "web", "public");
 const ICONS_DIR = join(PUBLIC_DIR, "icons");
-const BACKGROUND = "#0a0b0e";
-const svg = readFileSync(join(PUBLIC_DIR, "icon.svg"), "utf8");
-const dataUrl = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+// Deep terracotta matches the brand tile behind transparent corners.
+const BACKGROUND = "#ad4a2a";
+const toDataUrl = (name: string) =>
+  `data:image/svg+xml;base64,${Buffer.from(readFileSync(join(PUBLIC_DIR, name), "utf8")).toString("base64")}`;
+const iconUrl = toDataUrl("icon.svg");
+const maskableUrl = toDataUrl("icon-maskable.svg");
 
 function ico(png: Buffer, size: number): Buffer {
   const header = Buffer.alloc(6);
@@ -30,25 +35,29 @@ function ico(png: Buffer, size: number): Buffer {
 }
 
 mkdirSync(ICONS_DIR, { recursive: true });
-const browser = await chromium.launch({ headless: true });
+const executablePath = process.env.HARNESS_E2E_CHROME;
+const browser = await chromium.launch({
+  headless: true,
+  executablePath,
+  args: executablePath ? ["--no-sandbox", "--disable-dev-shm-usage"] : undefined,
+});
 try {
   const page = await browser.newPage({ deviceScaleFactor: 1 });
-  async function render(size: number, inset: number, background: boolean): Promise<Buffer> {
-    const logo = Math.round(size * inset);
+  async function render(source: string, size: number, background: boolean): Promise<Buffer> {
     await page.setViewportSize({ width: size, height: size });
     await page.setContent(
       `<html><body style="margin:0;width:${size}px;height:${size}px;display:grid;place-items:center;background:${background ? BACKGROUND : "transparent"}">` +
-      `<img src="${dataUrl}" width="${logo}" height="${logo}" style="display:block"></body></html>`,
+      `<img src="${source}" width="${size}" height="${size}" style="display:block"></body></html>`,
     );
     const bytes = await page.screenshot({ type: "png", omitBackground: !background, clip: { x: 0, y: 0, width: size, height: size } });
     return Buffer.from(bytes);
   }
 
-  const icon192 = await render(192, 1, false);
-  const icon512 = await render(512, 1, false);
-  const maskable512 = await render(512, 0.8, true);
-  const apple180 = await render(180, 1, true);
-  const favicon32 = await render(32, 1, false);
+  const icon192 = await render(iconUrl, 192, false);
+  const icon512 = await render(iconUrl, 512, false);
+  const maskable512 = await render(maskableUrl, 512, true);
+  const apple180 = await render(maskableUrl, 180, true);
+  const favicon32 = await render(iconUrl, 32, false);
 
   writeFileSync(join(ICONS_DIR, "icon-192.png"), icon192);
   writeFileSync(join(ICONS_DIR, "icon-512.png"), icon512);

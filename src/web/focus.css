@@ -18,16 +18,16 @@
   overflow: visible;
 }
 
-.auth-brand { display: flex; align-items: center; gap: 0.55rem; margin-bottom: 1.75rem; }
+.auth-brand { display: flex; align-items: center; gap: 0.9rem; margin-bottom: 1.75rem; }
 .auth-brand .auth-mark {
-  display: grid; place-items: center; width: 1.75rem; height: 1.75rem; margin: 0;
-  border-radius: 6px; background: var(--accent); color: var(--on-accent);
-  box-shadow: none;
+  display: block; flex: none; width: 3.75rem; height: 3.75rem; margin: 0;
+  overflow: hidden; border-radius: 1.05rem; background: transparent;
+  box-shadow: 0 16px 30px -16px rgba(122, 46, 20, 0.75);
 }
-.auth-brand .auth-mark .icon { width: 1.15rem; height: 1.15rem; }
-.auth-brand-copy { display: flex; align-items: baseline; gap: 0.35rem; }
-.auth-brand-copy strong { font-size: 0.95rem; font-weight: 600; letter-spacing: -0.015em; }
-.auth-brand-copy small { font-size: var(--text-meta); color: var(--text-muted); }
+.auth-brand .auth-mark .brand-glyph { display: block; width: 100%; height: 100%; }
+.auth-brand-copy { display: flex; align-items: baseline; gap: 0.4rem; line-height: 1; }
+.auth-brand-copy strong { font-family: var(--display); font-size: 1.6rem; font-weight: 600; letter-spacing: -0.022em; }
+.auth-brand-copy small { font-family: var(--display); font-style: italic; font-size: 1.08rem; font-weight: 450; color: var(--accent-text); }
 
 .auth-card h2 { margin: 0 0 0.55rem; font-size: 1.75rem; font-weight: 600; line-height: 1.15; letter-spacing: -0.03em; text-wrap: balance; }
 .auth-lead { margin: 0 0 1.5rem; color: var(--text-muted); font-size: 0.86rem; line-height: 1.55; text-wrap: pretty; }

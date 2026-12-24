@@ -751,6 +751,9 @@ body.conversation-page { background: var(--bg); }
 .session-tabs button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .session-toolbar-meta { gap: 12px; }
 .session-toolbar-meta #context-meter { width: 250px; margin: 0; }
+.view-mode-control { flex: none; }
+.view-mode-control button { min-height: 1.9rem; }
+.view-mode-control button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
 .session-context { display: grid; gap: 4px; min-width: 0; }
 .session-context__meter { gap: 4px; }
 .session-context .sn-context__legend { display: none; }
@@ -808,6 +811,13 @@ body.conversation-page { background: var(--bg); }
 .worklog-body { padding: 8px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 55%, var(--surface)); }
 .worklog-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .worklog-list > li { min-width: 0; }
+.worklog.is-compact { margin: 4px 0; border-color: color-mix(in srgb, var(--border) 72%, transparent); border-radius: 9px; background: transparent; }
+.worklog.is-compact .worklog-summary { min-height: 32px; padding: 5px 9px; gap: 7px; }
+.worklog.is-compact .worklog-mark { width: 1.15rem; height: 1.15rem; border-radius: 5px; background: transparent; }
+.worklog.is-compact .worklog-title { color: var(--text-secondary); font-weight: 500; }
+.worklog.is-compact .worklog-chevron { margin-left: auto; }
+.worklog.is-compact .worklog-body { border-top-color: color-mix(in srgb, var(--border) 72%, transparent); }
+.worklog-compact-hint { color: var(--text-muted); white-space: nowrap; }
 
 .todo-panel { margin: 0; padding: 0; overflow: visible; border: 0; border-radius: 0; background: transparent; }
 .todo-panel .sn-plan { width: 100%; }
@@ -943,6 +953,7 @@ body.conversation-page { background: var(--bg); }
   .conversation-title-row .status-chip { flex: none; }
   .conversation-actions { justify-content: flex-start; flex-wrap: nowrap; overflow: visible; }
   .conversation-actions > * { flex: none; }
+  .conversation-topbar .view-mode-control { grid-column: 1 / -1; justify-self: start; }
   .session-toolbar { padding: 0 8px; gap: 6px; min-height: 48px; flex-wrap: nowrap; }
   .session-toolbar .session-tabs { flex: 1 1 auto; min-width: 0; }
   .session-toolbar .conversation-actions { flex: none; padding-left: 6px; border-left: 1px solid var(--border); }

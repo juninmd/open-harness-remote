@@ -38,6 +38,7 @@ import { VsCodeButton } from "./session/VsCodeButton";
 import { shortModel } from "./session/ModelChip";
 import { QueuedNotice } from "./session/QueuedNotice";
 import { Timeline } from "./session/Timeline";
+import { CONVERSATION_VIEW_MODES, readConversationViewMode, writeConversationViewMode, type ConversationViewMode } from "./session/conversationViewMode";
 import { TodoPanel } from "./session/TodoPanel";
 import { extractTodos } from "./session/todos";
 import { PrDialog } from "./sessions/PrDialog";
@@ -104,6 +105,7 @@ export function Session() {
   const { auth } = useAuth();
   const { phase, session, setSession, suggestions, error, setError, reload } = useSessionRecord(id);
   const [view, setView] = useState<ViewName>("chat");
+  const [conversationViewMode, setConversationViewMode] = useState<ConversationViewMode>(() => readConversationViewMode());
   const [inspectorOpen, setInspectorOpen] = useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 1280px)").matches);
   const [navOpen, setNavOpen] = useState(false);
   const [design, setDesign] = useState(false);
@@ -269,6 +271,10 @@ export function Session() {
 
   const toggleInspector = useCallback(() => setInspectorOpen(open => !open), []);
   const toggleDesign = useCallback(() => setDesign(enabled => !enabled), []);
+  const selectConversationViewMode = useCallback((next: ConversationViewMode) => {
+    setConversationViewMode(next);
+    writeConversationViewMode(next);
+  }, []);
 
   const terminalAvailable = auth.terminalEnabled && running;
   const toggleVisible = phase !== "invalid" && !archived && !inactive;
@@ -286,6 +292,7 @@ export function Session() {
     ...(pullRequest.canOpen ? [{ title: "Abrir PR manualmente", hint: "O agente também pode abrir sozinho pela tool create_pull_request", run: () => void pullRequest.open() }] : []),
     ...(toggleVisible ? [{ title: "Design mode da prévia", hint: "Inspecionar posição do clique no preview", run: toggleDesign }] : []),
     ...(toggleVisible ? VIEWS.filter(item => viewVisible(item.view)).map(item => ({ title: `Ver: ${item.title}`, hint: item.hint, run: () => selectView(item.view) })) : []),
+    ...CONVERSATION_VIEW_MODES.map(item => ({ title: `Modo da conversa: ${item.label}`, hint: item.hint, run: () => selectConversationViewMode(item.value) })),
   ];
   usePaletteActions(paletteActions);
 
@@ -314,6 +321,23 @@ export function Session() {
       setInterrupting(false);
     }
   }
+
+  const viewModeControl = (
+    <div id="conversation-view-mode" className="segmented view-mode-control" role="group" aria-label="Modo de visualização da conversa">
+      {CONVERSATION_VIEW_MODES.map(item => (
+        <button
+          key={item.value}
+          type="button"
+          data-view-mode={item.value}
+          aria-pressed={conversationViewMode === item.value}
+          title={item.hint}
+          onClick={() => selectConversationViewMode(item.value)}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
 
   const conversationActions = (
     <div className="conversation-actions">
@@ -355,6 +379,7 @@ export function Session() {
           {session ? <SessionMeta session={session} /> : <div id="session-meta" className="conversation-meta" />}
         </div>
         {!compactLayout && conversationActions}
+        {compactLayout && viewModeControl}
       </header>
       <div className="session-toolbar">
         <nav id="view-toggle" className="session-tabs" aria-label="Visualização da sessão" hidden={!navVisible}>
@@ -366,6 +391,7 @@ export function Session() {
           ))}
         </nav>
         {compactLayout && conversationActions}
+        {!compactLayout && viewModeControl}
         <div className="session-toolbar-meta">
           {(running || usage) && <SessionContextMeter usage={usage} />}
           <button id="find-messages" type="button" className="icon-button" hidden={view !== "chat" || phase !== "ready"} aria-pressed={finding} aria-label="Buscar na conversa" title="Buscar na conversa (Ctrl+F)" onClick={() => setFinding(open => !open)}><Icon name="search" /></button>
@@ -417,6 +443,7 @@ export function Session() {
                   artifacts={artifactState.artifacts}
                   onOpenArtifact={openArtifact}
                   activeArtifactSlug={view === "artifacts" ? artifactState.selectedSlug : undefined}
+                  viewMode={conversationViewMode}
                 /> : null}
               </div>
             </div>

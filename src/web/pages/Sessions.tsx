@@ -14,10 +14,19 @@ import { CreateForm } from "./sessions/CreateForm";
 import { PrDialog, type PrRequest } from "./sessions/PrDialog";
 import { SessionCard, type SessionHandlers, type SessionItem } from "./sessions/SessionCard";
 import {
+  ALL_REPOS,
+  filterSessionsByRepository,
+  groupSessionsByRepository,
+  loadGroupByRepo,
   loadPinned,
+  loadRepoFilter,
   matchesSessionQuery,
   orderSessions,
+  repositoryLabel,
+  repositoryOptions,
+  saveGroupByRepo,
   savePinned,
+  saveRepoFilter,
   setPinnedMany,
   togglePinnedSet,
 } from "./sessions/sessionList";
@@ -55,6 +64,8 @@ export function Sessions() {
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
+  const [repoFilter, setRepoFilter] = useState(() => loadRepoFilter());
+  const [groupByRepo, setGroupByRepo] = useState(() => loadGroupByRepo());
   const [pinned, setPinned] = useState<ReadonlySet<string>>(() => loadPinned());
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -144,6 +155,18 @@ export function Sessions() {
     })),
   }), [runAction, askPullRequest]);
 
+  const chooseRepo = useCallback((key: string) => {
+    setRepoFilter(key);
+    saveRepoFilter(key);
+  }, []);
+  const toggleGrouping = useCallback(() => {
+    setGroupByRepo(current => {
+      const next = !current;
+      saveGroupByRepo(next);
+      return next;
+    });
+  }, []);
+
   const updatePinned = useCallback((updater: (current: ReadonlySet<string>) => Set<string>) => {
     setPinned(current => {
       const next = updater(current);
@@ -181,8 +204,13 @@ export function Sessions() {
   if (autoArchiveEligible) reminders.push(`${plural(autoArchiveEligible, "sessão parada com PR poderá ser arquivada", "sessões paradas com PR poderão ser arquivadas")} automaticamente após 24 h sem atividade, com transcrição preservada.`);
   if (retainedAfterResume) reminders.push(`${plural(retainedAfterResume, "sessão com PR foi retomada depois do PR e ficará preservada", "sessões com PR foram retomadas depois do PR e ficarão preservadas")} até arquivamento manual.`);
 
+  const repositories = repositoryOptions(sessions);
+  const selectedRepo = repositories.some(option => option.key === repoFilter) ? repoFilter : ALL_REPOS;
   const filtered = filter === "all" ? sessions : filter === "active" ? active : sessions.filter(session => session.state === "stopped");
-  const visible = orderSessions(filtered.filter(session => matchesSessionQuery(session, search)), pinned);
+  const searched = filtered.filter(session => matchesSessionQuery(session, search));
+  const inRepo = filterSessionsByRepository(searched, selectedRepo);
+  const visible = orderSessions(inRepo, pinned);
+  const grouped = groupByRepo && repositories.length >= 2 ? groupSessionsByRepository(visible, pinned) : [];
   const selectedIds = [...selected].filter(id => sessions.some(session => session.id === id));
   const capacityText = !snapshot
     ? "Consultando vagas…"
@@ -194,7 +222,26 @@ export function Sessions() {
       : "Nenhuma sessão criada ainda";
   const empty = search.trim()
     ? { title: "Nenhuma sessão encontrada", text: `Nenhuma sessão combina com “${search.trim()}”. Tente outro título, repositório, branch ou estado.` }
-    : EMPTY_COPY[filter];
+    : selectedRepo !== ALL_REPOS
+      ? { title: "Nenhuma sessão neste repositório", text: `Nenhuma sessão em ${repositoryLabel(selectedRepo)} para o filtro selecionado.` }
+      : EMPTY_COPY[filter];
+
+  const renderSession = (session: SessionItem) => (
+    <SessionCard
+      key={session.id}
+      session={session}
+      full={full}
+      busy={busy.has(session.id) || creating}
+      unseen={unseen.has(session.id)}
+      terminalEnabled={auth.terminalEnabled}
+      pinned={pinned.has(session.id)}
+      selectMode={selectMode}
+      selected={selected.has(session.id)}
+      onTogglePin={togglePin}
+      onToggleSelect={toggleSelected}
+      handlers={handlers}
+    />
+  );
 
   async function bulkStop() {
     const targets = sessions.filter(session => selected.has(session.id) && (session.state === "starting" || session.state === "running"));
@@ -311,6 +358,43 @@ export function Sessions() {
               <span className="button-label">{selectMode ? "Concluir seleção" : "Selecionar"}</span>
             </button>
           </div>
+          {repositories.length >= 2 && (
+            <div className="sessions-repo-bar">
+              <div id="repo-filter" className="repo-chips" role="group" aria-label="Filtrar por repositório">
+                <button
+                  type="button"
+                  className={`repo-chip${selectedRepo === ALL_REPOS ? " is-on" : ""}`}
+                  aria-pressed={selectedRepo === ALL_REPOS}
+                  onClick={() => chooseRepo(ALL_REPOS)}
+                >
+                  <span className="repo-chip-label">Todos os repos</span>
+                  <span className="repo-chip-count">{formatNumber(sessions.length)}</span>
+                </button>
+                {repositories.map(repo => (
+                  <button
+                    key={repo.key || "none"}
+                    type="button"
+                    className={`repo-chip${selectedRepo === repo.key ? " is-on" : ""}`}
+                    aria-pressed={selectedRepo === repo.key}
+                    onClick={() => chooseRepo(repo.key)}
+                  >
+                    <span className="repo-chip-label">{repo.label}</span>
+                    <span className="repo-chip-count">{formatNumber(repo.count)}</span>
+                  </button>
+                ))}
+              </div>
+              <button
+                id="group-by-repo"
+                type="button"
+                className={`button ghost small${groupByRepo ? " is-active" : ""}`}
+                aria-pressed={groupByRepo}
+                onClick={toggleGrouping}
+              >
+                <Icon name="columns" />
+                <span className="button-label">Agrupar por repo</span>
+              </button>
+            </div>
+          )}
           {selectMode && (
             <div id="bulk-actions" className="bulk-bar" role="toolbar" aria-label="Ações em lote">
               <span className="bulk-count">{plural(selectedIds.length, "selecionada", "selecionadas")}</span>
@@ -335,24 +419,25 @@ export function Sessions() {
               )}
             </div>
           )}
-          <ul id="sessions" className="sessions-grid" aria-label="Sessões">
-            {visible.map(session => (
-              <SessionCard
-                key={session.id}
-                session={session}
-                full={full}
-                busy={busy.has(session.id) || creating}
-                unseen={unseen.has(session.id)}
-                terminalEnabled={auth.terminalEnabled}
-                pinned={pinned.has(session.id)}
-                selectMode={selectMode}
-                selected={selected.has(session.id)}
-                onTogglePin={togglePin}
-                onToggleSelect={toggleSelected}
-                handlers={handlers}
-              />
-            ))}
-          </ul>
+          {grouped.length > 0 ? (
+            <ul id="sessions" className="sessions-grouped" aria-label="Sessões">
+              {grouped.map(group => (
+                <li key={group.key || "none"} className="session-group">
+                  <header className="session-group-head">
+                    <h3>{group.label}</h3>
+                    <span>{plural(group.sessions.length, "sessão", "sessões")}</span>
+                  </header>
+                  <ul className="sessions-grid">
+                    {group.sessions.map(renderSession)}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <ul id="sessions" className="sessions-grid" aria-label="Sessões">
+              {visible.map(renderSession)}
+            </ul>
+          )}
           <div id="sessions-empty" className="empty-state" hidden={!snapshot || visible.length > 0}>
             <span className="empty-icon" aria-hidden="true"><Icon name="sparkles" /></span>
             <h3>{empty.title}</h3>

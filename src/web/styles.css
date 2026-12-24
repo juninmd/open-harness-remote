@@ -2013,3 +2013,18 @@ select {
   .artifact-fullscreen { padding: 0.55rem; }
 }
 }
+
+/* Export conversation dialog: readable Markdown preview before copy/download. */
+.export-body { display: grid; gap: 0.7rem; }
+.export-option { display: inline-flex; align-items: center; gap: 0.45rem; width: fit-content; color: var(--text-muted); font-size: var(--fs-small); cursor: pointer; }
+.export-option input { accent-color: var(--accent); }
+.export-preview {
+  width: 100%; min-height: 15rem; max-height: min(46dvh, 24rem); resize: vertical; padding: 0.75rem 0.85rem;
+  border: 1px solid var(--border-strong); border-radius: 0.65rem; background: var(--code-bg); color: var(--text);
+  font-family: var(--mono); font-size: var(--fs-caption); line-height: var(--lh-body);
+}
+.export-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
+.export-foot p { margin: 0; font-size: var(--fs-caption); }
+.export-foot code { font-family: var(--mono); color: var(--text); }
+.export-status { min-height: 1.1em; color: var(--live, var(--accent)); }
+.export-status.is-error { color: var(--danger); }

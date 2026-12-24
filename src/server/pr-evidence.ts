@@ -20,6 +20,26 @@ function commandLine(result: ValidationCommandResult): string {
   return `- ${icon} **${oneLine(result.name, 60)}** ${command} (${outcome})`;
 }
 
+function isVerifySource(source: string | undefined): boolean {
+  return typeof source === "string" && /(?:^|\/)verify\.md$/i.test(source);
+}
+
+function verifyBlock(result: ValidationRunResult): string[] {
+  const lines: string[] = [];
+  if (isVerifySource(result.source)) {
+    lines.push(`**Validação via verify.md:** \`${oneLine(result.source!, 80)}\``);
+  }
+  if (result.previewUrl) lines.push(`**Preview:** \`${oneLine(result.previewUrl, 200)}\``);
+  if (result.healthcheckPath) lines.push(`**Healthcheck:** \`${oneLine(result.healthcheckPath, 120)}\``);
+  if (result.checklist?.length) {
+    const maxItems = 8;
+    lines.push(`**Checklist do verify.md (${result.checklist.length}):**`);
+    for (const item of result.checklist.slice(0, maxItems)) lines.push(`- ${oneLine(item, 180)}`);
+    if (result.checklist.length > maxItems) lines.push(`- _…e mais ${result.checklist.length - maxItems} itens._`);
+  }
+  return lines;
+}
+
 function phaseBlock(title: string, result: ValidationRunResult, maxLines = 12): string[] {
   if (result.skipped) {
     return [`**${title}:** não executada — ${oneLine(result.summary, 240)}`];
@@ -27,6 +47,7 @@ function phaseBlock(title: string, result: ValidationRunResult, maxLines = 12): 
   const status = result.passed ? "aprovada" : "falhou";
   const lines = [
     `**${title}:** ${status} (${durationLabel(result.durationMs)}) — ${oneLine(result.summary, 300)}`,
+    ...verifyBlock(result),
   ];
   for (const item of result.results.slice(0, maxLines)) lines.push(commandLine(item));
   if (result.results.length > maxLines) lines.push(`- _…e mais ${result.results.length - maxLines} comando(s)._`);

@@ -538,6 +538,11 @@ body.conversation-page { height: 100dvh; overflow: hidden; background: var(--bg)
 .inbox-severity.severity-critical { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
 .inbox-severity.severity-warning { color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
 .inbox-severity.severity-success { color: var(--live); background: color-mix(in srgb, var(--live) 10%, transparent); }
+.inbox-item.is-dismissed { border-style: dashed; opacity: 0.68; }
+.inbox-dismissed-badge { padding: 0 5px; border: 1px dashed var(--border-strong); border-radius: 4px; color: var(--text-faint); font-weight: var(--fw-medium); }
+.inbox-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.board-chip-count { margin-left: 2px; font-family: var(--mono); font-size: var(--fs-mono); font-variant-numeric: tabular-nums; opacity: 0.72; }
+.inbox-toolbar { margin: 0; }
 
 .refresh-status { margin: 0; color: var(--text-faint); font-size: var(--fs-caption); }
 .pull-request-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; overflow: visible; border-radius: 0; background: transparent; }
@@ -1083,7 +1088,8 @@ button.session-context[aria-expanded="true"] { border-color: color-mix(in srgb, 
   .board-columns { grid-auto-columns: minmax(16rem, 86vw); }
   .board-sync-pill { display: none; }
   .inbox-item { grid-template-columns: auto minmax(0, 1fr); }
-  .inbox-item > .button { grid-column: 1 / -1; }
+  .inbox-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  .inbox-actions .button { flex: 1 1 auto; justify-content: center; min-height: 2.75rem; }
   .pr-card { grid-template-columns: minmax(0, 1fr); }
   .pr-card .pr-actions { justify-content: flex-start; }
 }

@@ -25,6 +25,7 @@ import { parseTurnInput, PgTurnStore, SessionTurns } from "./session-turns";
 import { isTerminalMode, isTerminalSize, terminalSockets, type SessionSocket } from "./terminal";
 import { PushService, SessionWatcher, parseSubscriptionInput } from "./push";
 import { PullRequestProcessor, PullRequestRequests, callbackToken, handleInternalPullRequest } from "./pr-requests";
+import { ArtifactStore, artifactContentSecurityPolicy, artifactContentType, handleInternalArtifact, isValidArtifactSlug, parseArtifactVersion } from "./artifacts";
 import { parsePullRequestInput, pullRequestOpener } from "./pull-request-flow";
 import { ValidationStore } from "./validation-store";
 import { listGoModels } from "./go-models";
@@ -156,7 +157,7 @@ if (auth.tokenEnabled) console.warn("HARNESS_API_TOKEN: API-token authentication
 
 await db.begin(async tx => {
   await tx`SELECT pg_advisory_xact_lock(814321926)`;
-  for (const migration of ["001_initial.sql", "002_auth.sql", "003_archive.sql", "004_provider_settings.sql", "005_session_repositories.sql", "006_session_pull_requests.sql", "007_session_activity_retention.sql", "008_session_transcripts.sql", "009_session_resume_retention.sql", "010_push.sql", "011_pull_request_requests.sql", "012_audit_log.sql", "013_mcp_catalog.sql", "014_session_failure_code.sql", "015_session_validation.sql", "016_session_turns.sql", "018_automation_routines.sql", "019_repository_defaults.sql", "020_board_lanes.sql", "021_prompt_templates.sql", "022_agent_memories.sql", "023_ci_metrics_goals.sql"]) {
+  for (const migration of ["001_initial.sql", "002_auth.sql", "003_archive.sql", "004_provider_settings.sql", "005_session_repositories.sql", "006_session_pull_requests.sql", "007_session_activity_retention.sql", "008_session_transcripts.sql", "009_session_resume_retention.sql", "010_push.sql", "011_pull_request_requests.sql", "012_audit_log.sql", "013_mcp_catalog.sql", "014_session_failure_code.sql", "015_session_validation.sql", "016_session_turns.sql", "018_automation_routines.sql", "019_repository_defaults.sql", "020_board_lanes.sql", "021_prompt_templates.sql", "022_agent_memories.sql", "023_ci_metrics_goals.sql", "024_session_artifacts.sql"]) {
     await tx.unsafe(await Bun.file(new URL(`../../migrations/${migration}`, import.meta.url)).text()).simple();
   }
 });
@@ -218,6 +219,7 @@ const watcher = new SessionWatcher(push, () => sessions.listRunning(), async (id
 // Auto permission mode needs background observation even when push notifications are disabled.
 watcher.start(true);
 const pullRequestRequests = new PullRequestRequests(db, namespace);
+const artifacts = new ArtifactStore(db);
 const validations = new ValidationStore(db);
 const openPullRequest = pullRequestOpener({ sessions, providers: providerSettings, executor, validations });
 new PullRequestProcessor({
@@ -727,7 +729,17 @@ Bun.serve<SessionSocket>({
   async fetch(request, server) {
     const url = new URL(request.url);
     // Called by pods over the cluster network, so it answers before the public-host check and has its own bearer credential.
-    if (url.pathname.startsWith("/internal/")) return handleInternalPullRequest(request, authSecret, pullRequestRequests);
+    if (url.pathname.startsWith("/internal/")) {
+      if (/^\/internal\/sessions\/[^/]+\/artifacts$/.test(url.pathname)) {
+        return handleInternalArtifact(request, authSecret, async id => {
+          const [row] = await db<{ id: string; owner_id: string; state: string }[]>`
+            SELECT id, owner_id, state FROM harness_sessions
+            WHERE environment_id = ${namespace} AND id = ${id}`;
+          return row ?? null;
+        }, artifacts);
+      }
+      return handleInternalPullRequest(request, authSecret, pullRequestRequests);
+    }
     const previewHost = previewHostPattern?.exec(url.hostname);
     if (previewHost) {
       if (url.port && url.port !== "443" && url.port !== publicUrl.port) return new Response("Invalid preview port", { status: 403 });
@@ -889,6 +901,71 @@ Bun.serve<SessionSocket>({
       if (request.method === "GET" && url.pathname === "/api/pull-requests") {
         const result = await sessions.list(owner);
         return Response.json(result.sessions.filter(session => session.github_pr_url), { headers: { "Cache-Control": "no-store" } });
+      }
+      const artifactListRoute = /^\/api\/sessions\/([^/]+)\/artifacts$/.exec(url.pathname);
+      if (artifactListRoute && uuid.test(artifactListRoute[1]!)) {
+        if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET", "Cache-Control": "no-store" } });
+        const session = await sessions.get(artifactListRoute[1]!, owner);
+        return Response.json({ artifacts: await artifacts.list(session.id, owner) }, { headers: { "Cache-Control": "no-store" } });
+      }
+      const artifactRenderRoute = /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)\/versions\/([^/]+)\/render$/.exec(url.pathname);
+      if (artifactRenderRoute && uuid.test(artifactRenderRoute[1]!)) {
+        if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET", "Cache-Control": "no-store" } });
+        const [, id, slug, rawVersion] = artifactRenderRoute;
+        if (!isValidArtifactSlug(slug)) throw new SessionError(404, "Artefato não encontrado.");
+        const version = parseArtifactVersion(rawVersion);
+        const session = await sessions.get(id!, owner);
+        const detail = await artifacts.detail(session.id, owner, slug, version);
+        if (!detail) throw new SessionError(404, "Artefato não encontrado.");
+        return new Response(detail.content, { headers: {
+          "Content-Type": artifactContentType(detail.artifact.kind),
+          "Content-Security-Policy": artifactContentSecurityPolicy(detail.artifact.kind),
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+          "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+        } });
+      }
+      const artifactVersionRoute = /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)\/versions\/([^/]+)$/.exec(url.pathname);
+      if (artifactVersionRoute && uuid.test(artifactVersionRoute[1]!)) {
+        if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET", "Cache-Control": "no-store" } });
+        const [, id, slug, rawVersion] = artifactVersionRoute;
+        if (!isValidArtifactSlug(slug)) throw new SessionError(404, "Artefato não encontrado.");
+        const version = parseArtifactVersion(rawVersion);
+        const session = await sessions.get(id!, owner);
+        const detail = await artifacts.detail(session.id, owner, slug, version);
+        if (!detail) throw new SessionError(404, "Artefato não encontrado.");
+        return Response.json({
+          artifact: detail.artifact,
+          versions: detail.versions,
+          version: detail.version,
+          content: detail.content,
+          content_bytes: detail.content_bytes,
+          sha256: detail.sha256,
+          summary: detail.summary,
+          created_at: detail.created_at,
+        }, { headers: { "Cache-Control": "no-store" } });
+      }
+      const artifactDetailRoute = /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)$/.exec(url.pathname);
+      if (artifactDetailRoute && uuid.test(artifactDetailRoute[1]!)) {
+        if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET", "Cache-Control": "no-store" } });
+        const [, id, slug] = artifactDetailRoute;
+        if (!isValidArtifactSlug(slug)) throw new SessionError(404, "Artefato não encontrado.");
+        const rawVersion = url.searchParams.get("version");
+        const version = rawVersion === null ? undefined : parseArtifactVersion(rawVersion);
+        const session = await sessions.get(id!, owner);
+        const detail = await artifacts.detail(session.id, owner, slug, version);
+        if (!detail) throw new SessionError(404, "Artefato não encontrado.");
+        return Response.json({
+          artifact: detail.artifact,
+          versions: detail.versions,
+          version: detail.version,
+          content: detail.content,
+          content_bytes: detail.content_bytes,
+          sha256: detail.sha256,
+          summary: detail.summary,
+          created_at: detail.created_at,
+        }, { headers: { "Cache-Control": "no-store" } });
       }
       const sessionTurnsRoute = /^\/api\/sessions\/([^/]+)\/turns$/.exec(url.pathname);
       if (request.method === "GET" && sessionTurnsRoute && uuid.test(sessionTurnsRoute[1])) {

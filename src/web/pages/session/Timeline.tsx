@@ -11,6 +11,8 @@ import { messageText, turnKeyFor } from "./chatView";
 import { readAloud } from "./speech";
 import type { Message, Part } from "./types";
 import type { TurnRecord } from "./useSessionTurns";
+import { ArtifactCard } from "./artifact/ArtifactCard";
+import { artifactCardFromSummary, isArtifactKind, type ArtifactCardModel, type ArtifactSummary } from "./artifact/artifactKinds";
 
 function CopyButton({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
@@ -81,6 +83,42 @@ function ReasoningPart({ text }: { text: string }) {
   );
 }
 
+function toolNameOf(part: Part): string {
+  return String(part.name ?? part.tool ?? "").trim().toLowerCase().replace(/[.-]/g, "_");
+}
+
+function isArtifactTool(part: Part): boolean {
+  const name = toolNameOf(part);
+  return name === "publish_artifact" || name === "publishartifact";
+}
+
+function artifactSlugFromPart(part: Part): string | undefined {
+  const state = part.state as Record<string, unknown> | undefined;
+  const input = state?.input && typeof state.input === "object" && !Array.isArray(state.input) ? state.input as Record<string, unknown> : undefined;
+  if (typeof input?.slug === "string" && input.slug.trim()) return input.slug.trim();
+  const output = typeof state?.output === "string"
+    ? state.output
+    : Array.isArray(state?.content) ? state.content.map(item => typeof item?.text === "string" ? item.text : "").join("") : "";
+  return /(?:Published artifact|artifact)\s+"([a-z0-9][a-z0-9-]{0,63})"/i.exec(output)?.[1];
+}
+
+function artifactCardFromPart(part: Part, artifacts: readonly ArtifactSummary[]): ArtifactCardModel | null {
+  const slug = artifactSlugFromPart(part);
+  if (!slug) return null;
+  const known = artifacts.find(item => item.slug === slug);
+  if (known) return artifactCardFromSummary(known);
+  const state = part.state as Record<string, unknown> | undefined;
+  const input = state?.input && typeof state.input === "object" && !Array.isArray(state.input) ? state.input as Record<string, unknown> : {};
+  const output = typeof state?.output === "string"
+    ? state.output
+    : Array.isArray(state?.content) ? state.content.map(item => typeof item?.text === "string" ? item.text : "").join("") : "";
+  const kind = isArtifactKind(input.kind) ? input.kind : "code";
+  const title = typeof input.title === "string" && input.title.trim() ? input.title.trim() : slug;
+  const versionMatch = /version\s+(\d+)/i.exec(output);
+  const version = versionMatch ? Number(versionMatch[1]) : 1;
+  return { slug, title, kind, version, description: typeof input.description === "string" ? input.description : undefined };
+}
+
 function isRenderable(part: Part): boolean {
   return part.type === "tool" || ((part.type === "file" || part.type === "image") && partImages(part).length > 0) || ((part.type === "text" || part.type === "reasoning") && typeof part.text === "string" && part.text.trim() !== "");
 }
@@ -128,7 +166,7 @@ function RewindButton({ onRewind }: { onRewind: () => Promise<void> }) {
  * (and therefore their open/closed state) across polling re-renders.
  */
 const MessageView = memo(function MessageView({
-  message, index, minute, turn, working, onRewind, turnKey,
+  message, index, minute, turn, working, onRewind, turnKey, artifacts, onOpenArtifact, activeArtifactSlug,
 }: {
   message: Message;
   index: number;
@@ -137,6 +175,9 @@ const MessageView = memo(function MessageView({
   working: boolean;
   onRewind?: (turnId: string) => Promise<void>;
   turnKey?: string;
+  artifacts: readonly ArtifactSummary[];
+  onOpenArtifact?: (slug: string) => void;
+  activeArtifactSlug?: string;
 }) {
   const role = message.info?.role === "user" ? "user" : "assistant";
   const messageKey = message.info?.id ?? `message-${index}`;
@@ -168,6 +209,21 @@ const MessageView = memo(function MessageView({
             continue;
           }
           if (part.type === "tool") {
+            if (isArtifactTool(part)) {
+              const card = artifactCardFromPart(part, artifacts);
+              if (card) {
+                elements.push(
+                  <ArtifactCard
+                    key={key}
+                    artifact={card}
+                    compact
+                    active={activeArtifactSlug === card.slug}
+                    onOpen={onOpenArtifact}
+                  />,
+                );
+                continue;
+              }
+            }
             if (isTodoTool(part)) continue;
             const entries = [workEntryFromPart(part)];
             while (parts[partIndex + 1]?.type === "tool" && !isTodoTool(parts[partIndex + 1]!)) {
@@ -196,11 +252,17 @@ export function Timeline({
   turns = [],
   working = false,
   onRewind,
+  artifacts = [],
+  onOpenArtifact,
+  activeArtifactSlug,
 }: {
   rows: Message[];
   turns?: readonly TurnRecord[];
   working?: boolean;
   onRewind?: (turnId: string) => Promise<void>;
+  artifacts?: readonly ArtifactSummary[];
+  onOpenArtifact?: (slug: string) => void;
+  activeArtifactSlug?: string;
 }) {
   // Memoized rows still refresh their "há N minutos" label once a minute.
   const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60_000));
@@ -212,6 +274,16 @@ export function Timeline({
       .filter(turn => turn.message_id && turn.id !== firstTurn)
       .map(turn => [turn.message_id!, turn] as const),
   );
+  const representedSlugs = new Set<string>();
+  for (const message of rows) {
+    for (const part of message.parts ?? []) {
+      if (part.type === "tool" && isArtifactTool(part)) {
+        const slug = artifactSlugFromPart(part);
+        if (slug) representedSlugs.add(slug);
+      }
+    }
+  }
+  const stripArtifacts = artifacts.filter(artifact => !representedSlugs.has(artifact.slug));
   return (
     <>
       {rows.map((message, index) => {
@@ -226,9 +298,31 @@ export function Timeline({
             working={working}
             onRewind={onRewind}
             turnKey={message.info?.role === "user" ? turnKeyFor(message, index) : undefined}
+            artifacts={artifacts}
+            onOpenArtifact={onOpenArtifact}
+            activeArtifactSlug={activeArtifactSlug}
           />
         );
       })}
+      {stripArtifacts.length > 0 && (
+        <section className="artifact-strip" aria-label="Artefatos publicados na sessão">
+          <div className="artifact-strip-head">
+            <span className="artifact-strip-label"><Icon name="sparkles" />Artefatos</span>
+            <span className="artifact-strip-count">{stripArtifacts.length}</span>
+          </div>
+          <div className="artifact-strip-list">
+            {stripArtifacts.map(artifact => (
+              <ArtifactCard
+                key={artifact.slug}
+                artifact={artifactCardFromSummary(artifact)}
+                compact
+                active={activeArtifactSlug === artifact.slug}
+                onOpen={onOpenArtifact}
+              />
+            ))}
+          </div>
+        </section>
+      )}
       {!rows.length && (
         <div className="chat-empty">
           <span className="empty-icon"><Icon name="sparkles" /></span>

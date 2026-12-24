@@ -41,6 +41,20 @@ export type MockGoal = {
   updatedAt: string;
 };
 
+export type MockArtifact = {
+  id: string;
+  session_id: string;
+  slug: string;
+  title: string;
+  kind: "html" | "svg" | "markdown" | "mermaid" | "react" | "code" | "json" | "chart";
+  language: string;
+  description: string;
+  current_version: number;
+  created_at: string;
+  updated_at: string;
+  versions: Array<{ version: number; content: string; summary: string; content_bytes: number; sha256: string; created_at: string }>;
+};
+
 export type MockApiState = {
   sessions: MockSession[];
   history: MockMessage[];
@@ -50,6 +64,8 @@ export type MockApiState = {
   goals: MockGoal[];
   routines: Routine[];
   routineTemplates: RoutineTemplate[];
+  artifacts: MockArtifact[];
+  appTheme?: "dark" | "light" | "midnight" | "forest";
   mutations: MockMutation[];
   working: boolean;
 };
@@ -59,6 +75,76 @@ export const STOPPED_SESSION_ID = "22222222-2222-4222-8222-222222222222";
 
 export function createMockState(): MockApiState {
   const now = Date.now();
+  const artifactTime = new Date(now - 45_000).toISOString();
+  const dashboardV1 = `<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><style>body{margin:0;padding:24px;background:#f5f4ed;color:#1f1e1b;font-family:system-ui,sans-serif}h1{margin:0 0 8px;font-size:26px}p{margin:0;color:#63615a;line-height:1.5}</style></head>
+<body><p style="text-transform:uppercase;letter-spacing:.08em;font-size:12px;color:#b8502d">Sessão · auth</p><h1>Painel de login v1</h1><p>Versão inicial com taxa de sucesso de 81% e latência média de 240 ms.</p></body></html>`;
+  const dashboardV2 = `<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><style>
+body{margin:0;padding:22px;background:#f5f4ed;color:#1f1e1b;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.eyebrow{margin:0 0 6px;color:#b8502d;font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase}
+h1{margin:0 0 6px;font-size:26px;letter-spacing:-.02em}p.lead{margin:0 0 18px;color:#63615a;font-size:14px;line-height:1.55}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.metric{padding:12px;border:1px solid #e6e3d8;border-radius:12px;background:#fbfaf6}
+.metric strong{display:block;font-size:22px;letter-spacing:-.02em}.metric span{color:#63615a;font-size:12px}
+.chart{display:block;width:100%;height:auto;margin:0 0 14px;border:1px solid #e6e3d8;border-radius:12px;background:#fbfaf6}
+button{min-height:38px;padding:8px 14px;border:1px solid #b8502d;border-radius:9px;background:#b8502d;color:#fff;font-weight:650;cursor:pointer}
+#details{margin-top:12px;padding:12px;border:1px solid #e6e3d8;border-radius:12px;background:#fbfaf6;font-size:13px;line-height:1.55}
+</style></head>
+<body>
+<p class="eyebrow">Sessão · auth</p>
+<h1>Painel de login v2</h1>
+<p class="lead">Métricas da correção de sessão: queda de 401 após recarga da página.</p>
+<section class="metrics" aria-label="Métricas">
+  <div class="metric"><strong>93%</strong><span>sucesso no login</span></div>
+  <div class="metric"><strong>128 ms</strong><span>latência p95</span></div>
+  <div class="metric"><strong>4</strong><span>alertas resolvidos</span></div>
+</section>
+<svg class="chart" viewBox="0 0 320 110" role="img" aria-label="Barras de latência">
+  <rect x="22" y="62" width="34" height="32" rx="5" fill="#d97757"/><rect x="82" y="46" width="34" height="48" rx="5" fill="#c25d3a"/>
+  <rect x="142" y="28" width="34" height="66" rx="5" fill="#b8502d"/><rect x="202" y="54" width="34" height="40" rx="5" fill="#c9795a"/>
+  <rect x="262" y="70" width="34" height="24" rx="5" fill="#e0b86b"/>
+</svg>
+<button id="toggle" type="button">Ver detalhes</button>
+<div id="details" hidden>Cache de sessão invalidado no logout e cookie renovado com SameSite=Lax.</div>
+<script>document.getElementById("toggle").onclick=function(){var d=document.getElementById("details");d.hidden=!d.hidden;this.textContent=d.hidden?"Ver detalhes":"Ocultar detalhes";};</script>
+</body></html>`;
+  const mermaid = `flowchart TD
+  Browser[Browser] --> Edge[Edge TLS]
+  Edge --> API[API de sessão]
+  API --> DB[(PostgreSQL)]
+  API --> Cache[(Redis)]`;
+  const chart = JSON.stringify({ type: "bar", labels: ["Seg", "Ter", "Qua", "Qui", "Sex"], values: [42, 38, 51, 44, 36] }, null, 2);
+  const markdown = `# Especificação de login
+
+Corrige o fluxo de sessão após recarregar a página.
+
+## Critérios de aceite
+
+- O cookie de sessão é renovado no login.
+- Requisições concorrentes não geram 401 em cascata.
+- O logout invalida o cache de sessão.
+
+\`\`\`ts
+export function sessionCookie(token: string) {
+  return \`harness_session=\${token}; HttpOnly; SameSite=Lax\`;
+}
+\`\`\`
+
+Veja também a [documentação de sessões](https://example.com/docs/session).
+
+| Campo | Estado |
+| --- | --- |
+| Testes | Passaram |
+| Revisão | Aprovada |`;
+  const version = (v: number, content: string, summary: string) => ({
+    version: v,
+    content,
+    summary,
+    content_bytes: new TextEncoder().encode(content).length,
+    sha256: `e2e-${v}-${content.length}`,
+    created_at: artifactTime,
+  });
   return {
     sessions: [
       {
@@ -112,6 +198,23 @@ export function createMockState(): MockApiState {
           { type: "tool", name: "read", state: { status: "completed", input: { filePath: "src/session.ts" }, time: { start: 2500, end: 2700 } } },
           { type: "tool", name: "edit", state: { status: "completed", input: { filePath: "src/web/pages/Session.tsx" }, time: { start: 2800, end: 3900 } } },
           { type: "tool", name: "bash", state: { status: "completed", title: "bun run check", input: { command: "bun run check" }, output: "ok", time: { start: 4000, end: 5200 } } },
+        ],
+      },
+      {
+        info: { id: "msg-assistant-artifacts", role: "assistant", time: { created: now - 17_500 } },
+        parts: [
+          { type: "text", text: "Publiquei os artefatos da investigação: o painel interativo, o diagrama de arquitetura, o gráfico de latência e a especificação." },
+          {
+            type: "tool",
+            name: "publish_artifact",
+            state: {
+              status: "completed",
+              title: "publish_artifact",
+              input: { slug: "dashboard-login", title: "Painel de login", kind: "html" },
+              output: 'Published artifact "dashboard-login" (html, version 2).',
+              time: { start: 5300, end: 5650 },
+            },
+          },
         ],
       },
       {
@@ -267,6 +370,61 @@ export function createMockState(): MockApiState {
       },
     ],
     routineTemplates: ROUTINE_TEMPLATES.map(template => ({ ...template })),
+    appTheme: "dark",
+    artifacts: [
+      {
+        id: "aaaaaaa1-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+        session_id: SESSION_ID,
+        slug: "dashboard-login",
+        title: "Painel de login",
+        kind: "html",
+        language: "html",
+        description: "Dashboard interativo com métricas da correção de sessão",
+        current_version: 2,
+        created_at: artifactTime,
+        updated_at: artifactTime,
+        versions: [version(1, dashboardV1, "Primeira versão do painel"), version(2, dashboardV2, "Adiciona gráfico de latência e detalhes expansíveis")],
+      },
+      {
+        id: "aaaaaaa2-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+        session_id: SESSION_ID,
+        slug: "arquitetura-auth",
+        title: "Arquitetura de autenticação",
+        kind: "mermaid",
+        language: "mermaid",
+        description: "Fluxo do browser ao banco e cache",
+        current_version: 1,
+        created_at: artifactTime,
+        updated_at: artifactTime,
+        versions: [version(1, mermaid, "Fluxograma de autenticação")],
+      },
+      {
+        id: "aaaaaaa3-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+        session_id: SESSION_ID,
+        slug: "latencia-ci",
+        title: "Latência de CI (7 dias)",
+        kind: "chart",
+        language: "json",
+        description: "Segundos médios por dia da semana",
+        current_version: 1,
+        created_at: artifactTime,
+        updated_at: artifactTime,
+        versions: [version(1, chart, "Barras de latência diária")],
+      },
+      {
+        id: "aaaaaaa4-aaaa-4aaa-8aaa-aaaaaaaaaaa4",
+        session_id: SESSION_ID,
+        slug: "spec-login",
+        title: "Especificação de login",
+        kind: "markdown",
+        language: "markdown",
+        description: "Critérios de aceite e exemplo de cookie",
+        current_version: 1,
+        created_at: artifactTime,
+        updated_at: artifactTime,
+        versions: [version(1, markdown, "Spec revisada")],
+      },
+    ],
     mutations: [],
     working: true,
   };
@@ -283,13 +441,32 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
     gitlab: { baseUrl: "https://gitlab.com", configured: false },
     litellm: { baseUrl: "", configured: false, models: [] },
     defaultModel: "",
-    appTheme: "dark",
+    appTheme: state.appTheme ?? "dark",
     permissionMode: "default",
     autoPermissionModel: "",
     mcpTokens: {},
     telegram: { configured: false, chatId: "", enabled: true },
   };
   const session = () => state.sessions.find(item => item.id === SESSION_ID)!;
+  const artifactSummary = (item: MockArtifact) => {
+    const latest = item.versions.find(version => version.version === item.current_version) ?? item.versions.at(-1)!;
+    return {
+      id: item.id,
+      session_id: item.session_id,
+      slug: item.slug,
+      title: item.title,
+      kind: item.kind,
+      language: item.language,
+      description: item.description,
+      current_version: item.current_version,
+      version_count: item.versions.length,
+      content_bytes: latest.content_bytes,
+      sha256: latest.sha256,
+      summary: latest.summary,
+      created_at: item.created_at,
+      updated_at: item.updated_at,
+    };
+  };
 
   await page.route("**/api/**", async route => {
     const request = route.request();
@@ -529,6 +706,33 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
       const before = state.memories.length;
       state.memories = state.memories.filter(item => item.id !== memoryRoute[1]);
       return before === state.memories.length ? json({ error: "Memória não encontrada." }, 404) : json({ ok: true });
+    }
+    const artifactListRoute = /^\/api\/sessions\/([^/]+)\/artifacts$/.exec(path);
+    if (artifactListRoute && method === "GET") {
+      const id = artifactListRoute[1]!;
+      if (id !== SESSION_ID && id !== STOPPED_SESSION_ID) return json({ error: "Sessão não encontrada." }, 404);
+      return json({ artifacts: state.artifacts.filter(item => item.session_id === id).map(artifactSummary) });
+    }
+    const artifactDetailRoute = /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)$/.exec(path);
+    if (artifactDetailRoute && method === "GET") {
+      const [, id, slug] = artifactDetailRoute;
+      if (id !== SESSION_ID && id !== STOPPED_SESSION_ID) return json({ error: "Sessão não encontrada." }, 404);
+      const artifact = state.artifacts.find(item => item.session_id === id && item.slug === slug);
+      if (!artifact) return json({ error: "Artefato não encontrado." }, 404);
+      const rawVersion = url.searchParams.get("version");
+      const versionNumber = rawVersion ? Number(rawVersion) : artifact.current_version;
+      const selected = artifact.versions.find(item => item.version === versionNumber);
+      if (!selected) return json({ error: "Artefato não encontrado." }, 404);
+      return json({
+        artifact: artifactSummary(artifact),
+        versions: artifact.versions.map(({ content: _content, ...meta }) => meta),
+        version: selected.version,
+        content: selected.content,
+        content_bytes: selected.content_bytes,
+        sha256: selected.sha256,
+        summary: selected.summary,
+        created_at: selected.created_at,
+      });
     }
     const sessionRoute = /^\/api\/sessions\/([^/]+)\/([^/]+)(?:\/([^/]+))?$/.exec(path);
     if (sessionRoute) {

@@ -3,6 +3,7 @@ import { CONTENT_SECURITY_POLICY, PERMISSIONS_POLICY, contentSecurityPolicy, wit
 import { AUTH_RATE_LIMIT, FixedWindowLimiter, clientKey, rateLimitResponse, trustedProxyHops } from "../src/server/security/rate-limit";
 import { gitHubTokenStatus, gitLabTokenStatus, resetTokenHealthCache } from "../src/server/security/token-health";
 import { REDACTED, redactJson, redactSecrets, registerSecretSource, resetSecretCache } from "../src/server/utils/secret-redactor";
+import { ARTIFACT_SANDBOX, artifactContentSecurityPolicy } from "../src/server/artifacts";
 
 afterEach(() => {
   resetSecretCache();
@@ -22,6 +23,19 @@ describe("security headers", () => {
     expect(PERMISSIONS_POLICY).toContain("geolocation=()");
     // Voice dictation runs from our own origin, so microphone stays (self).
     expect(PERMISSIONS_POLICY).toContain("microphone=(self)");
+  });
+
+  it("keeps artifact rendering isolated from the manager origin and network", () => {
+    const policy = artifactContentSecurityPolicy();
+    expect(policy).toContain("default-src 'none'");
+    expect(policy).toContain("connect-src 'none'");
+    expect(policy).toContain("frame-src 'none'");
+    expect(policy).toContain("object-src 'none'");
+    expect(policy).toContain("frame-ancestors 'self'");
+    expect(policy).not.toContain("unsafe-eval");
+    expect(ARTIFACT_SANDBOX).toBe("allow-scripts");
+    expect(ARTIFACT_SANDBOX).not.toContain("allow-same-origin");
+    expect(ARTIFACT_SANDBOX).not.toContain("allow-top-navigation");
   });
 
   it("allows only the configured preview wildcard in frame-src", () => {

@@ -28,6 +28,8 @@ import {
 } from "./session/chatView";
 import { SessionContextMeter } from "./session/ContextMeter";
 import { DiffPane } from "./session/DiffPane";
+import { ArtifactPane } from "./session/ArtifactPane";
+import { useSessionArtifacts } from "./session/useSessionArtifacts";
 import { InactiveNotice } from "./session/InactiveNotice";
 import { Inspector } from "./session/Inspector";
 import { PreviewPane } from "./session/PreviewPane";
@@ -73,6 +75,7 @@ const VIEWS: { view: ViewName; label: string; aria: string; icon: IconName; titl
   { view: "split", label: "Split", aria: "Split com chat, TUI e browser", icon: "panel", title: "Split", hint: "Chat, TUI e browser" },
   { view: "preview", label: "Browser", aria: "Browser", icon: "globe", title: "Browser", hint: "Prévia do frontend" },
   { view: "diff", label: "Alterações", aria: "Diff do workspace", icon: "list", title: "Diff", hint: "Mudanças do workspace" },
+  { view: "artifacts", label: "Artefatos", aria: "Artefatos da sessão (Artifacts)", icon: "sparkles", title: "Artefatos", hint: "Artefatos publicados pelo agente" },
 ];
 
 function SessionMeta({ session }: { session: SessionRecord }) {
@@ -151,6 +154,13 @@ export function Session() {
   const { usage, refresh: refreshContext } = useContextUsage(id, running);
   useEffect(() => { if (usage?.model) setModel(usage.model); }, [usage?.model]);
   const { turns, refresh: refreshTurns } = useSessionTurns(id, running);
+  const artifactsAvailable = phase === "ready" && Boolean(session);
+  const artifactState = useSessionArtifacts(id, artifactsAvailable, `${rows.length}:${turns.length}`);
+  const openArtifact = useCallback((slug: string) => {
+    artifactState.selectArtifact(slug);
+    setView("artifacts");
+    setInspectorOpen(false);
+  }, [artifactState.selectArtifact]);
   const scopes = useMemo(
     () => turnScopes(turns, iso => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })),
     [turns],
@@ -261,8 +271,15 @@ export function Session() {
   const toggleDesign = useCallback(() => setDesign(enabled => !enabled), []);
 
   const terminalAvailable = auth.terminalEnabled && running;
-  const viewVisible = (name: ViewName) => name === "terminal" || name === "both" || name === "split" ? terminalAvailable : name === "diff" ? running : true;
   const toggleVisible = phase !== "invalid" && !archived && !inactive;
+  const viewVisible = (name: ViewName) => {
+    if (name === "artifacts") return artifactsAvailable;
+    if (!toggleVisible) return false;
+    if (name === "terminal" || name === "both" || name === "split") return terminalAvailable;
+    if (name === "diff") return running;
+    return true;
+  };
+  const navVisible = toggleVisible || artifactsAvailable;
 
   const paletteActions: PaletteAction[] = [
     { title: "Inspector da sessão", hint: "Branch, PR, modelo e atividade", run: toggleInspector },
@@ -305,6 +322,10 @@ export function Session() {
       <button id="open-pr" type="button" className="button ghost small" hidden={!pullRequest.canOpen || agentPr.enabled} disabled={pullRequest.busy} aria-busy={pullRequest.busy || undefined} onClick={() => void pullRequest.open()}>
         <Icon name={pullRequest.busy ? "loader" : "git-pull-request"} className={pullRequest.busy ? "icon spin" : "icon"} /><span>{pullRequest.busy ? "Abrindo PR…" : "Abrir PR"}</span>
       </button>
+      <button id="artifacts-toggle" type="button" className={`button ghost small artifacts-toggle${view === "artifacts" ? " is-active" : ""}`} aria-pressed={view === "artifacts"} aria-controls="artifact-pane" aria-label="Artefatos (Artifacts)" hidden={!artifactsAvailable} onClick={() => selectView(view === "artifacts" ? "chat" : "artifacts")}>
+        <Icon name="sparkles" /><span>Artefatos</span>
+        {artifactState.artifacts.length > 0 && <b className="artifact-count">{artifactState.artifacts.length}</b>}
+      </button>
       <button id="interrupt" type="button" className="button ghost small" hidden={!working || archived || inactive} disabled={interrupting} onClick={() => void interrupt()}><Icon name="stop" /><span>Interromper</span></button>
       <button id="inspector-toggle" type="button" className="button ghost small inspector-toggle" aria-pressed={inspectorOpen} aria-controls="inspector" onClick={toggleInspector}>
         <Icon name="panel" /><span>Inspector</span>
@@ -336,10 +357,11 @@ export function Session() {
         {!compactLayout && conversationActions}
       </header>
       <div className="session-toolbar">
-        <nav id="view-toggle" className="session-tabs" aria-label="Visualização da sessão" hidden={!toggleVisible}>
+        <nav id="view-toggle" className="session-tabs" aria-label="Visualização da sessão" hidden={!navVisible}>
           {VIEWS.map(item => (
-            <button key={item.view} type="button" data-view={item.view} id={item.view === "chat" ? undefined : `${item.view === "terminal" ? "terminal" : item.view}-mode`} aria-label={item.aria} aria-pressed={view === item.view} hidden={!viewVisible(item.view)} onClick={() => selectView(item.view)}>
+            <button key={item.view} type="button" data-view={item.view} id={item.view === "chat" ? undefined : item.view === "terminal" ? "terminal-mode" : item.view === "artifacts" ? "artifacts-mode" : `${item.view}-mode`} aria-label={item.aria} aria-pressed={view === item.view} hidden={!viewVisible(item.view)} onClick={() => selectView(item.view)}>
               <Icon name={item.icon} /><span>{item.label}</span>
+              {item.view === "artifacts" && artifactState.artifacts.length > 0 && <span className="artifact-count">{artifactState.artifacts.length}</span>}
             </button>
           ))}
         </nav>
@@ -392,6 +414,9 @@ export function Session() {
                   turns={turns}
                   working={working}
                   onRewind={running && !archived ? rewindTurn : undefined}
+                  artifacts={artifactState.artifacts}
+                  onOpenArtifact={openArtifact}
+                  activeArtifactSlug={view === "artifacts" ? artifactState.selectedSlug : undefined}
                 /> : null}
               </div>
             </div>
@@ -443,6 +468,20 @@ export function Session() {
           onLoaded={setDiffCount}
           onError={showError}
           onCommentSent={async () => { selectView("chat"); await Promise.all([refresh(), refreshTurns()]); }}
+        />
+        <ArtifactPane
+          hidden={view !== "artifacts"}
+          artifacts={artifactState.artifacts}
+          loading={artifactState.loading}
+          error={artifactState.error}
+          selectedSlug={artifactState.selectedSlug}
+          detail={artifactState.detail}
+          detailLoading={artifactState.detailLoading}
+          detailError={artifactState.detailError}
+          onSelectArtifact={artifactState.selectArtifact}
+          onSelectVersion={artifactState.selectVersion}
+          onRefresh={() => void artifactState.refresh()}
+          onClose={() => selectView("chat")}
         />
       </div>
       <Inspector

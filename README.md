@@ -29,6 +29,7 @@ Controle sessões do [OpenCode](https://opencode.ai) que rodam em pods Kubernete
 | **Começar rápido** | Um toque num repositório GitHub/GitLab abre (ou retoma) o workspace e já entra na conversa enquanto o executor sobe. |
 | **Acompanhar e aprovar** | Chat sincronizado com o OpenCode, `/comandos`, `@menções`, medidor de contexto e cartões de autorização (também no companion e por push). |
 | **Entregar** | O agente pede o PR pela tool `create_pull_request`; o manager envia a branch e abre o PR/MR sem expor credenciais Git ao pod. |
+| **Publicar artefatos** | O agente usa `publish_artifact` para publicar dashboards, diagramas, gráficos e specs versionados, renderizados com sandbox e CSP estrita no painel **Artefatos**. |
 | **Inspecionar** | Diff do workspace, TUI real via WebSocket e prévia web em subdomínio isolado. |
 | **Ver o fluxo** | Quadro Kanban em `/board` com colunas por estado real, filtros, movimentação de cards e sync opcional com labels de issues GitHub/GitLab. |
 | **Receber avisos** | Inbox unificado em `/inbox` (falhas, sessões paradas, PRs e sync) e notificações Web Push com VAPID quando o agente pede aprovação ou termina um turno. |

@@ -970,7 +970,7 @@ body.conversation-page { background: var(--bg); }
   .create-panel { padding: 14px; gap: 12px; }
   .create-copy p { font-size: var(--text-meta); }
   .home-reminder { padding: 8px 10px; }
-  .inspector-toggle span, #open-pr span, #interrupt span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .inspector-toggle span, #open-pr span, #interrupt span, #artifacts-toggle > span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
   .create-panel { padding: 16px; }
   .create-copy h2 { font-size: 1.12rem; }
   .overview-panel { padding: 14px 16px; }
@@ -1028,4 +1028,27 @@ body.conversation-page { background: var(--bg); }
   .worklog-chevron { margin-left: auto; }
 }
 
+}
+
+/* Session artifacts: conversation stays visible beside the right-side panel on desktop; a slide-over sheet on mobile. */
+.session-panes[data-view="artifacts"] { display: flex; }
+.session-panes[data-view="artifacts"] #chat-pane,
+.session-panes[data-view="artifacts"] #artifact-pane { display: flex; }
+.session-panes[data-view="artifacts"] #chat-pane { flex: 1 1 auto; min-width: 0; }
+.session-panes[data-view="artifacts"] #terminal-pane,
+.session-panes[data-view="artifacts"] #preview-pane,
+.session-panes[data-view="artifacts"] #diff-pane { display: none; }
+.session-panes[data-view="artifacts"] #artifact-pane {
+  flex: 0 0 clamp(360px, 34vw, 460px);
+  width: clamp(360px, 34vw, 460px);
+  border: 0;
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+}
+@media (max-width: 900px) {
+  .session-panes[data-view="artifacts"] #artifact-pane {
+    flex: none;
+    width: min(100vw, 30rem);
+    border-left: 1px solid var(--border);
+  }
 }

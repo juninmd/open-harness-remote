@@ -16,10 +16,9 @@
 Controle sessões do [OpenCode](https://opencode.ai) que rodam em pods Kubernetes **direto do celular**. Cada sessão tem pod e volume próprios: o notebook pode desconectar e o agente continua trabalhando no cluster. A interface é uma PWA (também há clientes Tauri para desktop e Android) que mostra a conversa, aprova ações do agente, abre PRs e dá acesso à TUI e à prévia web da sessão.
 
 <p align="center">
-  <img src="docs/img/mobile-sessoes.png" alt="Tela inicial no celular: escolher repositório, capacidade e sessões" width="200">
-  <img src="docs/img/mobile-conversa.png" alt="Conversa com o agente e cartão de autorização no celular" width="200">
-  <img src="docs/img/mobile-companion.png" alt="Companion mobile com aprovações pendentes" width="200">
-  <img src="docs/img/mobile-tui.png" alt="TUI do OpenCode ajustada à tela do celular" width="200">
+  <img src="docs/img/mobile-sessoes.png" alt="Tela inicial no celular: escolher repositório, capacidade e aviso de arquivamento" width="240">
+  <img src="docs/img/mobile-conversa.png" alt="Conversa no celular com plano do agente, artefato e cartão de autorização" width="240">
+  <img src="docs/img/mobile-companion.png" alt="Companion mobile com autorizações e uma pergunta do agente para responder" width="240">
 </p>
 
 ## O que você faz com ele
@@ -36,15 +35,28 @@ Controle sessões do [OpenCode](https://opencode.ai) que rodam em pods Kubernete
 | **Configurar uma vez** | Providers, modelos, agentes, skills, plugins, MCPs e instruções globais por conta, cifrados no PostgreSQL. |
 
 <p align="center">
-  <img src="docs/img/desktop-sessoes.png" alt="Sessões no desktop" width="49%">
-  <img src="docs/img/desktop-conversa.png" alt="Conversa com aprovação no desktop" width="49%">
-  <img src="docs/img/desktop-diff.png" alt="Diff do workspace com árvore de arquivos e comentários para o agente" width="49%">
-  <img src="docs/img/desktop-previa.png" alt="Prévia web do servidor que roda na sessão, com WebSocket ativo" width="49%">
-  <img src="docs/img/desktop-tui.png" alt="TUI real do OpenCode no navegador" width="49%">
-  <img src="docs/img/desktop-providers.png" alt="Providers, modelos e modo de permissão" width="49%">
+  <img src="docs/img/desktop-sessoes.png" alt="Visão geral no desktop com capacidade, sessões e filtro por repositório" width="49%">
+  <img src="docs/img/desktop-conversa.png" alt="Conversa no desktop com autorização, pergunta do agente e Inspector" width="49%">
+  <img src="docs/img/desktop-diff.png" alt="Alterações do workspace com árvore de arquivos, validação e comentário para o agente" width="49%">
+  <img src="docs/img/desktop-artefatos.png" alt="Painel de artefatos com a prévia de uma página HTML publicada pelo agente" width="49%">
+  <img src="docs/img/desktop-quadro.png" alt="Quadro com cinco colunas e as sessões nas colunas Em execução e Em revisão" width="49%">
+  <img src="docs/img/desktop-providers.png" alt="Providers: tema, modo de permissão e instruções globais" width="49%">
 </p>
 
-<p align="center"><sub>Prints da aplicação real, na homologação local de 2026-12-21: pods em Kubernetes, OpenCode 2.4.5 e um provedor LLM local de teste.</sub></p>
+<p align="center"><sub>Prints da interface atual (24/12/2026), na pilha de testes do repositório: PostgreSQL e gerenciador reais, com cluster e OpenCode simulados.</sub></p>
+
+<details>
+<summary>TUI e prévia web, que precisam de um pod de verdade</summary>
+
+<p align="center">
+  <img src="docs/img/desktop-tui.png" alt="TUI real do OpenCode no navegador" width="49%">
+  <img src="docs/img/desktop-previa.png" alt="Prévia web do servidor que roda na sessão, com WebSocket ativo" width="49%">
+  <img src="docs/img/mobile-tui.png" alt="TUI do OpenCode ajustada à tela do celular" width="200">
+</p>
+
+<p align="center"><sub>Homologação local de 21/12/2026, com pods em Kubernetes e OpenCode 2.4.5. As cores são do tema anterior.</sub></p>
+
+</details>
 
 A lista completa de recursos está em [docs/features.md](./docs/features.md).
 
@@ -62,7 +74,7 @@ flowchart LR
 ```
 
 - **Servidor** (`src/server`): Bun, sem framework; rotas em `index.ts`, ciclo de vida em `sessions.ts` + `kubernetes.ts`, configurações cifradas em `providers.ts`.
-- **Cliente** (`src/web`): React 19 + TypeScript + Vite, [`@juninmd/sonido`](https://github.com/juninmd/sonido) + Tailwind v4, páginas carregadas sob demanda (a entrada tem ~92 kB gzip; xterm só entra na TUI).
+- **Cliente** (`src/web`): React 19 + TypeScript + Vite, [`@juninmd/sonido`](https://github.com/juninmd/sonido) + Tailwind v4, páginas carregadas sob demanda (a entrada tem ~100 kB gzip; xterm só entra na TUI).
 - **Mapa para contribuidores e agentes de IA**: [AGENTS.md](./AGENTS.md).
 
 ## Arquitetura e segurança
@@ -147,7 +159,7 @@ bun run build
 bun run test:real-stack   # integração real-stack + Playwright E2E; relatório em test-results/real-stack/report.html
 ```
 
-Os testes de PostgreSQL usam `HARNESS_TEST_DATABASE_URL` para um banco isolado e criam/removem seus próprios registros. Nunca aponte esse valor para um banco com dados de produção. A suíte também cobre o renderizador Markdown seguro e a integridade estática das cinco páginas web; o estado mais recente está em [homologation.md](./docs/homologation.md). O job `real-stack-e2e` do CI roda a suíte real-stack e o Playwright em todo PR.
+Os testes de PostgreSQL usam `HARNESS_TEST_DATABASE_URL` para um banco isolado e criam/removem seus próprios registros. Nunca aponte esse valor para um banco com dados de produção. A suíte também cobre o renderizador Markdown seguro e a integridade estática das oito páginas web; o estado mais recente está em [homologation.md](./docs/homologation.md). O job `real-stack-e2e` do CI roda a suíte real-stack e o Playwright em todo PR.
 
 ## Documentação
 

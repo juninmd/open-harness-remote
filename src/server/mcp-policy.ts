@@ -15,7 +15,7 @@ export const playwrightServer = {
 export const harnessServer = {
   type: "local",
   command: ["bun", "/opt/harness/harness-mcp.ts"],
-  // OpenCode 2.x hides MCP tools behind its "execute" Code Mode unless this is false; the model must see the tool directly.
+  // OpenCode 2.x hides MCP tools behind its "execute" Code Mode unless this is false; the model must see the tools directly.
   codemode: false,
   environment: Object.fromEntries(["HARNESS_SESSION_ID", "HARNESS_CALLBACK_URL", "HARNESS_CALLBACK_TOKEN", "HARNESS_WORK_BRANCH", "HARNESS_DEFAULT_BRANCH"].map(name => [name, `{env:${name}}`])),
 };

@@ -87,7 +87,7 @@ export type SessionValidation = {
   baseline: ValidationRecord | null;
   validation: ValidationRecord | null;
 };
-export type ViewName = "chat" | "terminal" | "both" | "split" | "preview" | "diff";
+export type ViewName = "chat" | "terminal" | "both" | "split" | "preview" | "diff" | "artifacts";
 export type Tone = "live" | "busy" | "paused" | "archived" | "error";
 
 /** Local copy of the legacy session-state labels used by the inspector and inactive notice. */

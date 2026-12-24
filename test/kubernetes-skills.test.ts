@@ -25,3 +25,13 @@ test("pods without skill repositories keep the single workspace init container",
   const { pod } = await podFor({ OPENCODE_API_KEY: "k" });
   expect(pod.spec.initContainers.map((container: any) => container.name)).toEqual(["workspace"]);
 });
+
+test("workspace init creates .harness/artifacts and keeps .harness out of git status", async () => {
+  const { pod } = await podFor({ OPENCODE_API_KEY: "k" });
+  const workspace = pod.spec.initContainers.find((container: any) => container.name === "workspace");
+  const script = workspace.args.join(" ");
+  expect(script).toContain("rev-parse --git-common-dir");
+  expect(script).toContain("info/exclude");
+  expect(script).toContain(".harness/");
+  expect(script).toContain("/session/workspace/.harness/artifacts");
+});

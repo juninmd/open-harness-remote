@@ -1,12 +1,21 @@
-// MCP stdio server that gives the OpenCode agent one tool: create_pull_request.
+// MCP stdio server that gives the OpenCode agent two tools: create_pull_request and publish_artifact.
 // The agent never holds Git credentials; this asks the Harness manager, which stops the
-// session, pushes the branch and opens the PR once the current turn has ended.
+// session, pushes the branch and opens the PR once the current turn has ended. Artifacts
+// are validated and stored by the manager, never read back from the pod on page load.
 // No dependencies: it runs with the runner image's bun and speaks newline-delimited JSON-RPC.
+
+import { lstat, readFile, realpath, stat } from "node:fs/promises";
+import { isAbsolute, posix, resolve, sep } from "node:path";
 
 type Json = Record<string, unknown>;
 type Env = Record<string, string | undefined>;
 type Git = (args: string[]) => Promise<{ code: number; out: string }>;
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
+
+const ARTIFACT_KINDS = ["html", "svg", "markdown", "mermaid", "react", "code", "json", "chart"] as const;
+const ARTIFACT_SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const MAX_ARTIFACT_BYTES = 512 * 1024;
+const ARTIFACT_ROOT = ".harness/artifacts";
 
 const TOOL = {
   name: "create_pull_request",
@@ -23,6 +32,30 @@ const TOOL = {
       body: { type: "string", maxLength: 8000, description: "Markdown description: what changed, why, and how it was verified." },
     },
     required: ["title"],
+    additionalProperties: false,
+  },
+};
+
+const ARTIFACT_TOOL = {
+  name: "publish_artifact",
+  description: [
+    "Publish a versioned, sandboxed artifact for this session (HTML, SVG, Markdown, Mermaid, React/JSX, code, JSON or chart data).",
+    "Pass the content inline or point to a file inside .harness/artifacts/ in the workspace (exactly one of content or filePath).",
+    "Publishing the same slug again creates a new immutable version; previous versions stay available in the Artifacts panel.",
+  ].join(" "),
+  inputSchema: {
+    type: "object",
+    properties: {
+      slug: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,63}$", description: "Stable identifier for this artifact in the session." },
+      title: { type: "string", maxLength: 120, description: "Human title; defaults to the slug." },
+      kind: { type: "string", enum: [...ARTIFACT_KINDS], description: "Artifact kind used by the sandboxed renderer." },
+      content: { type: "string", description: "Inline artifact content, up to 512 KiB." },
+      filePath: { type: "string", description: "Path relative to the workspace, confined to .harness/artifacts/ (use instead of content)." },
+      language: { type: "string", maxLength: 40, description: "Optional code language for code/react artifacts." },
+      description: { type: "string", maxLength: 1000, description: "Optional short description shown under the title." },
+      summary: { type: "string", maxLength: 500, description: "Optional one-line version summary." },
+    },
+    required: ["slug", "kind"],
     additionalProperties: false,
   },
 };
@@ -62,13 +95,120 @@ export async function createPullRequest(args: Json, env: Env, git: Git, send: ty
   return text(`The pull request was not queued (HTTP ${response.status})${detail ? `: ${detail}` : "."}`, true);
 }
 
+function optionalString(args: Json, key: string, max: number): { ok: true; value: string } | { ok: false } {
+  const raw = args[key];
+  if (raw === undefined || raw === null) return { ok: true, value: "" };
+  if (typeof raw !== "string" || raw.length > max) return { ok: false };
+  return { ok: true, value: raw.trim() };
+}
+
+async function readArtifactFile(filePath: string, workspace: string): Promise<{ ok: true; content: string } | { ok: false; error: string }> {
+  if (!filePath || filePath.includes("\u0000") || filePath.includes("\\") || isAbsolute(filePath)) {
+    return { ok: false, error: "filePath must be a relative path inside .harness/artifacts/." };
+  }
+  const normalized = posix.normalize(filePath);
+  if (!normalized.startsWith(`${ARTIFACT_ROOT}/`) || normalized.split("/").includes("..")) {
+    return { ok: false, error: "filePath must stay inside .harness/artifacts/." };
+  }
+  const root = resolve(workspace, ARTIFACT_ROOT);
+  const target = resolve(workspace, normalized);
+  if (!target.startsWith(root + sep)) return { ok: false, error: "filePath must stay inside .harness/artifacts/." };
+  try {
+    const info = await lstat(target);
+    if (info.isSymbolicLink() || !info.isFile()) return { ok: false, error: "Artifact path must be a regular file inside .harness/artifacts/." };
+    if (info.size > MAX_ARTIFACT_BYTES) return { ok: false, error: "Artifact file exceeds 512 KiB." };
+    const rootInfo = await lstat(root);
+    if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) {
+      return { ok: false, error: "Artifact directory must be a real directory inside the workspace." };
+    }
+    const realWorkspace = await realpath(workspace);
+    const realRoot = await realpath(root);
+    if (realRoot !== resolve(realWorkspace, ARTIFACT_ROOT)) {
+      return { ok: false, error: "Artifact path escapes .harness/artifacts/." };
+    }
+    const realTarget = await realpath(target);
+    if (!realTarget.startsWith(realRoot + sep)) return { ok: false, error: "Artifact path escapes .harness/artifacts/." };
+    const realInfo = await stat(realTarget);
+    if (!realInfo.isFile() || realInfo.size > MAX_ARTIFACT_BYTES) return { ok: false, error: "Artifact file exceeds 512 KiB." };
+    const content = await readFile(realTarget, "utf8");
+    if (content.includes("\u0000")) return { ok: false, error: "Artifact content contains invalid characters." };
+    if (Buffer.byteLength(content, "utf8") > MAX_ARTIFACT_BYTES) return { ok: false, error: "Artifact content exceeds 512 KiB." };
+    return { ok: true, content };
+  } catch {
+    return { ok: false, error: "Artifact file was not found inside .harness/artifacts/." };
+  }
+}
+
+export async function publishArtifact(
+  args: Json,
+  env: Env,
+  send: typeof fetch = fetch,
+  workspace = process.cwd(),
+): Promise<ToolResult> {
+  const slug = typeof args.slug === "string" ? args.slug.trim() : "";
+  const kind = typeof args.kind === "string" ? args.kind.trim() : "";
+  if (!ARTIFACT_SLUG.test(slug)) return text("Provide a slug matching ^[a-z0-9][a-z0-9-]{0,63}$.", true);
+  if (!(ARTIFACT_KINDS as readonly string[]).includes(kind)) return text(`Kind must be one of: ${ARTIFACT_KINDS.join(", ")}.`, true);
+  const titleInput = optionalString(args, "title", 120);
+  const language = optionalString(args, "language", 40);
+  const description = optionalString(args, "description", 1000);
+  const summary = optionalString(args, "summary", 500);
+  if (!titleInput.ok || !language.ok || !description.ok || !summary.ok) return text("Artifact title, language, description or summary is invalid.", true);
+  const title = titleInput.value || slug;
+
+  const hasContent = args.content !== undefined && args.content !== null;
+  const rawPath = args.filePath ?? args.path;
+  const hasPath = rawPath !== undefined && rawPath !== null && rawPath !== "";
+  if (hasContent === hasPath) return text("Provide exactly one of content or filePath.", true);
+  let content = "";
+  if (hasContent) {
+    if (typeof args.content !== "string") return text("content must be a string.", true);
+    content = args.content;
+  } else {
+    if (typeof rawPath !== "string") return text("filePath must be a string.", true);
+    const file = await readArtifactFile(rawPath.trim(), workspace);
+    if (!file.ok) return text(file.error, true);
+    content = file.content;
+  }
+  if (content.includes("\u0000")) return text("Artifact content contains invalid characters.", true);
+  if (Buffer.byteLength(content, "utf8") > MAX_ARTIFACT_BYTES) return text("Artifact content exceeds 512 KiB.", true);
+  if (kind === "json" || kind === "chart") {
+    try { JSON.parse(content); } catch { return text("Artifact content is not valid JSON.", true); }
+  }
+
+  const { HARNESS_SESSION_ID: id, HARNESS_CALLBACK_URL: url, HARNESS_CALLBACK_TOKEN: token } = env;
+  if (!id || !url || !token) return text("Publishing artifacts from the agent is not available in this environment.", true);
+  const payload: Json = { slug, kind, title, content };
+  if (language.value) payload.language = language.value;
+  if (description.value) payload.description = description.value;
+  if (summary.value) payload.summary = summary.value;
+
+  let response: Response;
+  try {
+    response = await send(`${url.replace(/\/+$/, "")}/internal/sessions/${encodeURIComponent(id)}/artifacts`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch { return text("Could not reach the Harness manager. Try again in a moment.", true); }
+  if (response.ok) {
+    const result = await response.json().catch(() => ({})) as Json;
+    const version = typeof result.version === "number" ? result.version : 1;
+    const publishedSlug = typeof result.slug === "string" ? result.slug : slug;
+    return text(`Published artifact "${publishedSlug}" (${kind}, version ${version}). It is available in the session Artifacts panel.`);
+  }
+  const detail = await response.json().then((value: Json) => typeof value.error === "string" ? value.error : "", () => "");
+  return text(`The artifact was not published (HTTP ${response.status})${detail ? `: ${detail}` : "."}`, true);
+}
+
 const gitInWorkspace: Git = async args => {
   const child = Bun.spawn(["git", ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
   const [out, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
   return { code, out };
 };
 
-export async function handle(message: Json, env: Env, git: Git, send: typeof fetch = fetch): Promise<Json | undefined> {
+export async function handle(message: Json, env: Env, git: Git, send: typeof fetch = fetch, workspace = process.cwd()): Promise<Json | undefined> {
   const { id, method, params } = message as { id?: string | number; method?: string; params?: Json };
   if (id === undefined) return undefined; // notifications need no reply
   const reply = (result: unknown) => ({ jsonrpc: "2.0", id, result });
@@ -77,11 +217,12 @@ export async function handle(message: Json, env: Env, git: Git, send: typeof fet
     return reply({ protocolVersion: typeof params?.protocolVersion === "string" ? params.protocolVersion : "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "harness", version: "1.0.0" } });
   }
   if (method === "ping") return reply({});
-  if (method === "tools/list") return reply({ tools: [TOOL] });
+  if (method === "tools/list") return reply({ tools: [TOOL, ARTIFACT_TOOL] });
   if (method === "tools/call") {
-    if (params?.name !== TOOL.name) return failure(-32602, `Unknown tool: ${String(params?.name)}`);
-    const args = params.arguments && typeof params.arguments === "object" ? params.arguments as Json : {};
-    return reply(await createPullRequest(args, env, git, send));
+    const name = params?.name;
+    if (name !== TOOL.name && name !== ARTIFACT_TOOL.name) return failure(-32602, `Unknown tool: ${String(name)}`);
+    const args = params?.arguments && typeof params.arguments === "object" ? params.arguments as Json : {};
+    return reply(name === TOOL.name ? await createPullRequest(args, env, git, send) : await publishArtifact(args, env, send, workspace));
   }
   return failure(-32601, `Method not found: ${String(method)}`);
 }

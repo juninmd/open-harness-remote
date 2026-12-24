@@ -41,6 +41,7 @@ Done = `check` clean, tests green, `build:web` green. Tests marked `skipIf(!HARN
 | Validation gate, PR evidence, hook guard | `src/server/validation.ts` + `deploy/harness-mcp.ts` |
 | Agent PR/MR delivery and automation | `src/server/pull-request-flow.ts` + `docs/automation.md` |
 | Per-turn checkpoints, rewind, diff review | `src/web/pages/session/DiffPane.tsx` + `migrations/016_session_turns.sql` |
+| Session artifacts, versions, sandboxed viewer, MCP publish tool | `src/server/artifacts.ts`, `src/web/pages/session/ArtifactPane.tsx`, `deploy/harness-mcp.ts`, `migrations/024_session_artifacts.sql` + `test/artifacts.test.ts` |
 | Security headers, rate limits, deletion-safe logging | `src/server/security/headers.ts` + `src/server/security/rate-limit.ts` |
 | App router, lazy pages, polling, selects | `src/web/App.tsx`, `src/web/app/ChoiceSelect.tsx` |
 | Styles, layers, Sonido bindings, PWA shell | `src/web/styles.css`, `src/web/sonido-styles.ts`, `src/web/index.html`, `src/web/public/sw.js` |

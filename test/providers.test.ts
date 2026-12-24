@@ -16,6 +16,13 @@ test("validates OpenCode language servers before persisting settings", () => {
   }
 });
 
+test("accepts the automatic appearance preference and rejects unknown skins", () => {
+  expect(validateProviderUpdate({ appTheme: "auto" }).appTheme).toBe("auto");
+  for (const value of ["system", "", "Dark", null, 7]) {
+    expect(() => validateProviderUpdate({ appTheme: value })).toThrow("skin");
+  }
+});
+
 test("validates Telegram bot preferences before persisting settings", () => {
   const update = validateProviderUpdate({ telegramBotToken: " 123456:ABC_def ", telegramChatId: " -100123 ", telegramEnabled: false });
   expect(update).toEqual({ telegramBotToken: "123456:ABC_def", telegramChatId: "-100123", telegramEnabled: false });

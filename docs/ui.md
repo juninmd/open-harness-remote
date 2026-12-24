@@ -60,7 +60,7 @@ A interface web foi reescrita em 2026 com a arquitetura de layout e a linguagem 
 
 ## Aparência
 
-As skins são aplicadas por `data-theme` no elemento raiz e persistidas na conta. Um script mínimo (`/theme-init.js`) aplica a preferência antes da primeira pintura para evitar flash; a cor da barra do navegador e o manifest acompanham o fundo do tema para não criar faixa acima do app. O manifest e o shell usam ícones PNG (192, 512, maskable e apple-touch-icon) gerados de `icon.svg` por `scripts/generate-pwa-icons.ts`; o service worker guarda o shell e nunca armazena respostas autenticadas ou de API.
+As skins são aplicadas por `data-theme` no elemento raiz e persistidas na conta; a opção **Sistema (automático)** acompanha `prefers-color-scheme` (Escura no modo escuro, Clara no claro) e reage a mudanças do sistema sem recarregar a página. Um script mínimo (`/theme-init.js`) aplica a preferência antes da primeira pintura para evitar flash; a cor da barra do navegador e o manifest acompanham o fundo do tema para não criar faixa acima do app. O manifest e o shell usam ícones PNG (192, 512, maskable e apple-touch-icon) gerados de `icon.svg` por `scripts/generate-pwa-icons.ts`; o service worker guarda o shell e nunca armazena respostas autenticadas ou de API.
 
 ## Verificação
 

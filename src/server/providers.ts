@@ -55,7 +55,7 @@ export type ProviderProfile = {
   litellmModels: string[];
   customProviders?: CustomProvider[];
   defaultModel?: string;
-  appTheme?: "dark" | "light" | "midnight" | "forest";
+  appTheme?: "auto" | "dark" | "light" | "midnight" | "forest";
   permissionMode?: PermissionMode;
   /** Optional model reference (`provider/model`) for the auto permission classifier. */
   autoPermissionModel?: string;
@@ -83,7 +83,7 @@ export type ProviderUpdate = {
   clearLiteLLMApiKey?: boolean;
   litellmModels?: string[];
   defaultModel?: string;
-  appTheme?: "dark" | "light" | "midnight" | "forest";
+  appTheme?: "auto" | "dark" | "light" | "midnight" | "forest";
   permissionMode?: PermissionMode;
   autoPermissionModel?: string;
   /** Catalog id to key; an empty string removes the stored key. */
@@ -269,7 +269,7 @@ export function validateProviderUpdate(input: unknown): ProviderUpdate {
     update.defaultModel = value.defaultModel.trim();
   }
   if (value.appTheme !== undefined) {
-    if (!["dark", "light", "midnight", "forest"].includes(String(value.appTheme))) throw new ProviderSettingsInputError("Escolha uma skin válida para a interface.");
+    if (!["auto", "dark", "light", "midnight", "forest"].includes(String(value.appTheme))) throw new ProviderSettingsInputError("Escolha uma skin válida para a interface.");
     update.appTheme = value.appTheme as ProviderUpdate["appTheme"];
   }
   if (value.permissionMode !== undefined) {

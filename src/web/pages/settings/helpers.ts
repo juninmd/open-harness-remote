@@ -1,7 +1,7 @@
 /** Local helpers for the Settings page (copies of the legacy page's pure functions). */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../app/api";
-import type { ThemeName } from "../../app/theme";
+import type { ThemePreference } from "../../app/theme";
 import type { CustomProviderView } from "../../../server/custom-providers";
 
 export type View = {
@@ -14,7 +14,7 @@ export type View = {
   litellm: { baseUrl: string; configured: boolean; models: string[] };
   customProviders?: CustomProviderView[];
   defaultModel: string;
-  appTheme: ThemeName;
+  appTheme: ThemePreference;
   permissionMode?: string;
   autoPermissionModel?: string;
   telegram?: { configured: boolean; chatId: string; enabled: boolean };

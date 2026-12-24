@@ -4,7 +4,7 @@ import { ChoiceSelect } from "../app/ChoiceSelect";
 import { Icon } from "../app/Icon";
 import { PageHeader } from "../app/PageHeader";
 import { Shell } from "../app/Shell";
-import { applyTheme, isTheme, type ThemeName } from "../app/theme";
+import { applyTheme, isThemePreference, type ThemePreference } from "../app/theme";
 import { McpSection, PluginsSection, SkillsSection } from "./settings/Catalogs";
 import { AgentsSection, type AgentConfig } from "./settings/Agents";
 import { AgentTemplatesSection, PromptTemplatesSection } from "./settings/Templates";
@@ -70,7 +70,7 @@ const PERMISSION_MODES = [
   { value: "auto", label: "Modo automático (classificador)" },
 ];
 const GITLAB_COM = "https://gitlab.com";
-const THEME_OPTIONS: [ThemeName, string][] = [["dark", "Escura"], ["light", "Clara"], ["midnight", "Meia-noite"], ["forest", "Floresta"]];
+const THEME_OPTIONS: [ThemePreference, string][] = [["dark", "Escura"], ["light", "Clara"], ["midnight", "Meia-noite"], ["forest", "Floresta"], ["auto", "Sistema (automático)"]];
 
 export function Settings() {
   const [view, setView] = useState<View>();
@@ -80,7 +80,7 @@ export function Settings() {
   const [usageNonce, setUsageNonce] = useState(0);
   const [activeSection, setActiveSection] = useState(SECTION_IDS[0]);
 
-  const [appTheme, setAppTheme] = useState<ThemeName>("dark");
+  const [appTheme, setAppTheme] = useState<ThemePreference>("dark");
   const [permissionMode, setPermissionMode] = useState("default");
   const [autoPermissionModel, setAutoPermissionModel] = useState("");
   const [globalInstructions, setGlobalInstructions] = useState("");
@@ -135,7 +135,7 @@ export function Settings() {
   }, []);
 
   const render = useCallback((next: View) => {
-    const theme = isTheme(next.appTheme) ? next.appTheme : "dark";
+    const theme = isThemePreference(next.appTheme) ? next.appTheme : "dark";
     setAppTheme(theme);
     setPermissionMode(typeof next.permissionMode === "string" ? next.permissionMode : "default");
     setAutoPermissionModel(typeof next.autoPermissionModel === "string" ? next.autoPermissionModel : "");
@@ -203,7 +203,7 @@ export function Settings() {
   }, [loaded]);
 
   const changeTheme = (value: string) => {
-    if (!isTheme(value)) return;
+    if (!isThemePreference(value)) return;
     setAppTheme(value);
     applyTheme(value);
   };

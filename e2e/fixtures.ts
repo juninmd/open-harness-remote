@@ -67,7 +67,7 @@ export type MockApiState = {
   routines: Routine[];
   routineTemplates: RoutineTemplate[];
   artifacts: MockArtifact[];
-  appTheme?: "dark" | "light" | "midnight" | "forest";
+  appTheme?: "auto" | "dark" | "light" | "midnight" | "forest";
   mutations: MockMutation[];
   working: boolean;
 };

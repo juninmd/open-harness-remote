@@ -1,4 +1,5 @@
 import { parseAgents, type AgentInfo } from "./agents";
+import { contextTokenBreakdown } from "./context-usage";
 import { compactionSettings, filterEvents } from "./conversation-proxy";
 import { formAnswer, parseQuestionAnswers, questionsFromForm, type PendingQuestion } from "../shared/questions";
 import { SessionError, untitledSessionTitle, type Session } from "./sessions";
@@ -514,9 +515,10 @@ export class OpenCode {
           compaction = { auto, remaining: auto && inputWindow ? Math.max(0, inputWindow - reserve - used) : null };
         }
       } catch { /* Keep context usage available while compaction settings are unavailable. */ }
+      const breakdown = contextTokenBreakdown(messages);
       return Response.json({ data: {
         used, limit, remaining: limit === null ? null : Math.max(0, limit - used), tokens,
-        compaction,
+        compaction, breakdown,
         model: providerID && modelID ? `${providerID}/${modelID}` : null,
       } }, { headers: { "Cache-Control": "no-store" } });
     }

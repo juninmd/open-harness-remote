@@ -217,6 +217,7 @@ test("reports the latest OpenCode context usage and caches the model window", as
   expect(await first.json()).toEqual({ data: {
     used: 180, limit: 262144, remaining: 261964, compaction: { auto: true, remaining: 209535 },
     tokens: { input: 120, output: 30, cacheRead: 20, cacheWrite: 10 },
+    breakdown: { input: 120, output: 30, reasoning: 0, cacheRead: 20, cacheWrite: 10, total: 180, turns: 1 },
     model: "opencode-go/kimi-k2.5",
   } });
   await openCode.handle(session, "context");

@@ -7,7 +7,7 @@ import { Icon } from "../../app/Icon";
 import { splitModel, useModelOptions } from "../../app/models";
 import { useFavoriteModels } from "../../app/useFavoriteModels";
 import { formatNumber, repoLabel } from "../../app/format";
-import { contextPercent } from "../../app/context-usage";
+import { formatCompact, contextPercent, breakdownEntries } from "../../app/context-usage";
 import { TodoPanel } from "./TodoPanel";
 import type { Todo } from "./todos";
 import { stateMetaLabel, type ContextUsage } from "./types";
@@ -73,6 +73,7 @@ export function Inspector({ open, session, sessionId, model, context, diffCount,
             ["Tamanho", context?.limit ? `${formatNumber(context.limit)} tokens` : "—"],
             ["Usado", context ? `${formatNumber(context.used)} tokens${context.limit ? ` · ${contextPercent(context.used, context.limit)}%` : ""}` : "—"],
             ["Restante", context?.remaining != null ? `${formatNumber(context.remaining)} tokens` : "—"],
+            ...breakdownEntries(context?.breakdown).map(({ label, value }) => [label, `${formatCompact(value)} tokens`] as [string, string]),
           ],
         },
         {

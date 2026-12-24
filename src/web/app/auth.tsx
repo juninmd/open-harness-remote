@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type FormE
 import { api, errorMessage, postJson } from "./api";
 import { BrandMark } from "./BrandMark";
 import { Icon } from "./Icon";
-import { applyTheme, isTheme } from "./theme";
+import { applyTheme, isThemePreference } from "./theme";
 
 export type AuthState = {
   signedIn: boolean;
@@ -47,7 +47,7 @@ export function AuthProvider({ children, fallback }: { children: ReactNode; fall
       setFailure("");
       if (next.signedIn) {
         void api<{ appTheme?: unknown }>("/api/settings/providers", { cache: "no-store" })
-          .then(settings => { if (isTheme(settings.appTheme)) applyTheme(settings.appTheme); })
+          .then(settings => { if (isThemePreference(settings.appTheme)) applyTheme(settings.appTheme); })
           .catch(() => { /* Theme loading must not block the application. */ });
       }
     } catch (error) {

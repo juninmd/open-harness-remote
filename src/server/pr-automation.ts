@@ -9,6 +9,11 @@ import {
   type ReviewDecision,
 } from "./review-monitor";
 import {
+  type PrReviewRunner,
+  type ReviewPolicyOptions,
+  type ValidationStatus,
+} from "./pr-review";
+import {
   buildComplianceRecoveryPrompt,
   formatSpecCompliance,
   verifySpecCompliance,
@@ -45,6 +50,12 @@ export interface PrAutomationDeps {
   notify(session: AutomationSession, message: string, kind: "escalation" | "approved" | "info"): Promise<void>;
   reactions?(session: AutomationSession): ReactionsConfig | undefined;
   llmFor?(owner: string): Promise<LlmFn | undefined>;
+  reviewer?: PrReviewRunner;
+  reviewConfig?(session: AutomationSession): {
+    enabled?: boolean;
+    validationStatus?: ValidationStatus;
+    policy?: ReviewPolicyOptions;
+  } | undefined;
   now?(): number;
 }
 
@@ -54,6 +65,13 @@ interface Seen {
   review?: string;
   approved?: boolean;
   specChecked?: boolean;
+  autoReviewHead?: string;
+}
+
+function validationFromCi(status: CiStatus | "none" | "unavailable" | null | undefined): ValidationStatus {
+  if (status === "success") return "passed";
+  if (status === "failure") return "failed";
+  return "pending";
 }
 
 /**
@@ -157,6 +175,34 @@ export class PrAutomation {
         seen.approved = false;
       }
       seen.headSha = snapshot.headSha;
+    }
+
+    // 0. Automated code review (once per head; publication and approval are policy-gated)
+    if (this.deps.reviewer && snapshot.headSha && seen.autoReviewHead !== snapshot.headSha) {
+      const config = this.deps.reviewConfig?.(session);
+      if (config?.enabled !== false) {
+        try {
+          const diff = await this.deps.gateway.diff(session);
+          await this.deps.reviewer.review({
+            target: {
+              id: session.id,
+              owner: session.owner,
+              title: session.title,
+              prUrl: session.prUrl,
+              prNumber: session.prNumber,
+              branchName: session.branchName,
+              repositoryUrl: session.repositoryUrl,
+            },
+            headSha: snapshot.headSha,
+            diff,
+            validationStatus: config?.validationStatus ?? validationFromCi(snapshot.ci?.status),
+            policy: config?.policy,
+          });
+          seen.autoReviewHead = snapshot.headSha;
+        } catch (failure) {
+          console.warn(`PR review [${session.id}]: ${failure instanceof Error ? failure.message : "failed"}`);
+        }
+      }
     }
 
     // 1. Spec compliance (once per head/original review entry when criteria exist)

@@ -40,6 +40,7 @@ import { GzipCache } from "./static-gzip";
 import { MAX_REQUEST_BODY_BYTES, parseImageAttachment } from "./attachments";
 import { AutomationStore, SessionAutomation } from "./session-automation";
 import { PrAutomation } from "./pr-automation";
+import { PrReviewService } from "./pr-review";
 import { ClosedPullRequests, pollablePullRequests, publishRefusal } from "./closed-pull-requests";
 import { ConflictResolver } from "./conflict-resolver";
 import { Routines, parseRoutineCreate, parseRoutinePatch, type Routine } from "./routines";
@@ -52,7 +53,7 @@ import { DEFAULT_REACTIONS, REACTION_EVENTS_DOC, parseReactionsConfig, type Reac
 import { buildExecutionWaves, parsePlanValidationRequest, validatePlan } from "./plan-validation";
 import { buildTaskExecutionPlan } from "./task-plan";
 import { expandShortDescription } from "./planner";
-import { createAutomationLlmGetter, createConflictDetector, createPrAutomationGateway } from "./pr-automation-service";
+import { createAutomationLlmGetter, createConflictDetector, createPrAutomationGateway, createPrReviewPublisher } from "./pr-automation-service";
 import { withSecurityHeaders } from "./security/headers";
 import { AUTH_RATE_LIMIT, FixedWindowLimiter, clientKey, rateLimitResponse, trustedProxyHops } from "./security/rate-limit";
 import { redactSecrets } from "./utils/secret-redactor";
@@ -488,6 +489,11 @@ const prCandidateRows = async () => {
 };
 
 const automationLlm = createAutomationLlmGetter(providerSettings);
+const prReviewService = new PrReviewService({
+  publisher: createPrReviewPublisher(providerSettings),
+  audit,
+});
+const prAutoApprove = process.env.HARNESS_PR_AUTO_APPROVE === "1";
 const prAutomation = new PrAutomation({
   listSessions: async () => (await prCandidateRows()).map(item => item.candidate),
   gateway: createPrAutomationGateway(
@@ -516,6 +522,8 @@ const prAutomation = new PrAutomation({
   },
   reactions: () => reactionOverrides,
   llmFor: automationLlm,
+  reviewer: prReviewService,
+  reviewConfig: () => ({ policy: { autoApprove: prAutoApprove } }),
 }, positiveInterval("HARNESS_PR_AUTOMATION_INTERVAL_MS", 60_000));
 
 const conflictResolver = new ConflictResolver({

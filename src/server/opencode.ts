@@ -3,6 +3,7 @@ import { compactionSettings, filterEvents } from "./conversation-proxy";
 import { formAnswer, parseQuestionAnswers, questionsFromForm, type PendingQuestion } from "../shared/questions";
 import { SessionError, untitledSessionTitle, type Session } from "./sessions";
 import type { DoctorCatalog } from "./opencode-doctor";
+import type { AutoPermissionGate, PendingPermission, PermissionDecisionValue } from "./permission-policy";
 import { redactJson, redactSecrets } from "./utils/secret-redactor";
 
 type Transport = (id: string, uid: string, path: string, body?: object, method?: "DELETE") => Promise<{ status: number; body: string }>;
@@ -58,10 +59,99 @@ function modelsFrom(body: string): CatalogModel[] | undefined {
 
 export const conversationId = (id: string) => `ses_harness${id.replaceAll("-", "")}`;
 
+function parsePermissionRows(body: string): PendingPermission[] {
+  try {
+    const payload: unknown = JSON.parse(body);
+    const rows = Array.isArray(payload) ? payload
+      : payload && typeof payload === "object" && "data" in payload && Array.isArray(payload.data) ? payload.data : [];
+    const pending: PendingPermission[] = [];
+    for (const row of rows) {
+      if (!row || typeof row !== "object" || !("id" in row) || typeof row.id !== "string") continue;
+      // OpenCode 2.x: `{ action: "shell", resources: ["git push"] }`; 1.x used `permission`/`patterns`.
+      const value = row as Record<string, unknown>;
+      const action = typeof value.action === "string" ? value.action : typeof value.permission === "string" ? value.permission : "ação do agente";
+      const list = Array.isArray(value.resources) ? value.resources : Array.isArray(value.patterns) ? value.patterns : [];
+      pending.push({
+        id: row.id,
+        action: action.slice(0, 80),
+        // Cut well past the 200-char notification body, which is redacted before its own cut.
+        resources: list.filter((item): item is string => typeof item === "string").slice(0, 5).map(item => item.slice(0, 300)),
+      });
+    }
+    return pending;
+  } catch { return []; }
+}
+
+function withoutPermissionIds(body: string, ids: ReadonlySet<string>): string {
+  if (!ids.size) return body;
+  try {
+    const payload: unknown = JSON.parse(body);
+    const keep = (row: unknown) => !(row && typeof row === "object" && "id" in row && typeof row.id === "string" && ids.has(row.id));
+    if (Array.isArray(payload)) return JSON.stringify(payload.filter(keep));
+    if (payload && typeof payload === "object" && "data" in payload && Array.isArray(payload.data)) {
+      return JSON.stringify({ ...payload, data: payload.data.filter(keep) });
+    }
+  } catch { /* Keep the upstream body when it cannot be parsed. */ }
+  return body;
+}
+
 export class OpenCode {
   private readonly modelLimits = new Map<string, { context: number; input: number }>();
+  private readonly heldPermissions = new Set<string>();
+  private readonly answeredPermissions = new Set<string>();
+  private readonly permissionWork = new Map<string, Promise<PermissionDecisionValue | "skip">>();
 
-  constructor(private readonly request: Transport, private readonly streamEvents?: EventTransport) {}
+  constructor(
+    private readonly request: Transport,
+    private readonly streamEvents?: EventTransport,
+    private readonly permissionGate?: Pick<AutoPermissionGate, "decide">,
+  ) {}
+
+  private async autoResolvePermissions(
+    session: Session, uid: string, managedId: string, pending: PendingPermission[],
+  ): Promise<{ remaining: PendingPermission[]; resolved: Set<string> }> {
+    if (!this.permissionGate) return { remaining: pending, resolved: new Set() };
+    const prefix = `${session.id}:`;
+    const current = new Set(pending.map(permission => `${prefix}${permission.id}`));
+    for (const key of this.heldPermissions) {
+      if (key.startsWith(prefix) && !current.has(key)) this.heldPermissions.delete(key);
+    }
+    for (const key of this.answeredPermissions) {
+      if (key.startsWith(prefix) && !current.has(key)) this.answeredPermissions.delete(key);
+    }
+    const remaining: PendingPermission[] = [];
+    const resolved = new Set<string>();
+    for (const permission of pending) {
+      if (!/^[a-zA-Z0-9_-]{1,120}$/.test(permission.id)) { remaining.push(permission); continue; }
+      const key = `${prefix}${permission.id}`;
+      if (this.answeredPermissions.has(key)) { resolved.add(permission.id); continue; }
+      if (this.heldPermissions.has(key)) { remaining.push(permission); continue; }
+      let work = this.permissionWork.get(key);
+      if (!work) {
+        work = (async (): Promise<PermissionDecisionValue | "skip"> => {
+          let decision: PermissionDecisionValue | "skip" = "skip";
+          try { decision = (await this.permissionGate!.decide(session, permission))?.decision ?? "skip"; }
+          catch { decision = "skip"; }
+          if (decision === "ask") { this.heldPermissions.add(key); return decision; }
+          if (decision === "allow" || decision === "deny") {
+            const reply = decision === "allow" ? "once" : "reject";
+            const response = await this.request(session.id, uid, `/api/session/${managedId}/permission/${permission.id}/reply`, { decision: reply })
+              .catch(() => ({ status: 502, body: "" }));
+            if (response.status >= 200 && response.status < 300) {
+              this.answeredPermissions.add(key);
+              return decision;
+            }
+          }
+          return "skip";
+        })().finally(() => { this.permissionWork.delete(key); });
+        this.permissionWork.set(key, work);
+      }
+      const decision = await work;
+      if (decision === "allow" || decision === "deny") resolved.add(permission.id);
+      else remaining.push(permission);
+    }
+    return { remaining, resolved };
+  }
 
   /** Filtered `/api/event` SSE stream for the managed conversation. */
   async events(session: Session, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
@@ -89,7 +179,7 @@ export class OpenCode {
     if (session.state !== "running" || !session.pod_uid) return { working: false, permissionIds: [], permissions: [], questions: [] };
     const id = conversationId(session.id);
     // Each request is a `kubectl exec`; only the push watcher pays for the forms, and a failed read never hides the rest.
-    const [active, permissions, forms] = await Promise.all([
+    const [active, permissionResponse, forms] = await Promise.all([
       this.request(session.id, session.pod_uid, "/api/session/active"),
       this.request(session.id, session.pod_uid, `/api/session/${id}/permission`),
       options.questions
@@ -104,29 +194,9 @@ export class OpenCode {
         working = Boolean(status && typeof status === "object" && "type" in status && status.type === "running");
       } catch { /* An unreadable status counts as not working. */ }
     }
-    const permissionIds: string[] = [];
-    const pending: { id: string; action: string; resources: string[] }[] = [];
-    if (permissions.status >= 200 && permissions.status < 300) {
-      try {
-        const payload: unknown = JSON.parse(permissions.body);
-        const rows = Array.isArray(payload) ? payload
-          : payload && typeof payload === "object" && "data" in payload && Array.isArray(payload.data) ? payload.data : [];
-        for (const row of rows) {
-          if (!row || typeof row !== "object" || !("id" in row) || typeof row.id !== "string") continue;
-          permissionIds.push(row.id);
-          // OpenCode 2.x: `{ action: "shell", resources: ["git push"] }`; 1.x used `permission`/`patterns`.
-          const value = row as Record<string, unknown>;
-          const action = typeof value.action === "string" ? value.action : typeof value.permission === "string" ? value.permission : "ação do agente";
-          const list = Array.isArray(value.resources) ? value.resources : Array.isArray(value.patterns) ? value.patterns : [];
-          pending.push({
-            id: row.id,
-            action: action.slice(0, 80),
-            // Cut well past the 200-char notification body, which is redacted before its own cut.
-            resources: list.filter((item): item is string => typeof item === "string").slice(0, 5).map(item => item.slice(0, 300)),
-          });
-        }
-      } catch { /* No readable permissions means nothing pending. */ }
-    }
+    const pending = permissionResponse.status >= 200 && permissionResponse.status < 300
+      ? parsePermissionRows(permissionResponse.body) : [];
+    const handled = await this.autoResolvePermissions(session, session.pod_uid, id, pending);
     // A pending form blocks the agent while the session still reports "running"; forms the web card
     // cannot render are announced too, because the person can still answer them in the TUI.
     const questions: { id: string; text: string }[] = [];
@@ -144,7 +214,7 @@ export class OpenCode {
         }
       } catch { /* No readable forms means nothing pending. */ }
     }
-    return { working, permissionIds, permissions: pending, questions };
+    return { working, permissionIds: handled.remaining.map(item => item.id), permissions: handled.remaining, questions };
   }
 
   /** Agents the running OpenCode reports (built-ins, config and `.opencode/agents`); never creates a conversation. */
@@ -347,6 +417,16 @@ export class OpenCode {
       : await upstream(`${root}/interrupt`, {});
     if (result.status === 409) throw new SessionError(409, "O estado da conversa mudou. Consulte o histórico antes de tentar novamente.");
     if (result.status < 200 || result.status >= 300) throw new SessionError(502, "O OpenCode não concluiu a solicitação.");
+    if (operation === "reply") this.heldPermissions.delete(`${session.id}:${String(fields.permissionId)}`);
+    if (operation === "permissions") {
+      const pending = parsePermissionRows(result.body);
+      const { resolved } = await this.autoResolvePermissions(session, uid, id, pending);
+      const body = resolved.size ? withoutPermissionIds(result.body, resolved) : result.body;
+      return new Response(redactSecrets(body), {
+        status: result.status,
+        headers: { "Cache-Control": "no-store", "Content-Type": "application/json" },
+      });
+    }
     if (operation === "questions") {
       let payload: unknown;
       try { payload = JSON.parse(result.body); } catch { payload = undefined; }

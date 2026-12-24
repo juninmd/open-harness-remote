@@ -63,6 +63,7 @@ const PERMISSION_MODES = [
   { value: "ask", label: "Pedir aprovação para comandos e edições" },
   { value: "readonly", label: "Somente leitura (edições negadas)" },
   { value: "full", label: "Acesso total (sem aprovações)" },
+  { value: "auto", label: "Modo automático (classificador)" },
 ];
 const GITLAB_COM = "https://gitlab.com";
 const THEME_OPTIONS: [ThemeName, string][] = [["dark", "Escura"], ["light", "Clara"], ["midnight", "Meia-noite"], ["forest", "Floresta"]];
@@ -77,6 +78,7 @@ export function Settings() {
 
   const [appTheme, setAppTheme] = useState<ThemeName>("dark");
   const [permissionMode, setPermissionMode] = useState("default");
+  const [autoPermissionModel, setAutoPermissionModel] = useState("");
   const [globalInstructions, setGlobalInstructions] = useState("");
   const [ocTheme, setOcTheme] = useState("");
   const [lsp, setLsp] = useState("");
@@ -132,6 +134,7 @@ export function Settings() {
     const theme = isTheme(next.appTheme) ? next.appTheme : "dark";
     setAppTheme(theme);
     setPermissionMode(typeof next.permissionMode === "string" ? next.permissionMode : "default");
+    setAutoPermissionModel(typeof next.autoPermissionModel === "string" ? next.autoPermissionModel : "");
     applyTheme(theme);
     loadWorkspaceConfig(next.openCodeConfig ?? {});
     setGlobalInstructions(next.globalInstructions ?? "");
@@ -262,6 +265,7 @@ export function Settings() {
         defaultModel: defaultModel.trim(),
         appTheme,
         permissionMode,
+        autoPermissionModel: autoPermissionModel.trim(),
         clearGoApiKey: clearGo,
         clearGithubToken: clearGithub,
         gitlabBaseUrl: gitlabUrl.trim(),
@@ -318,6 +322,16 @@ export function Settings() {
                   <p>A preferência é salva na sua conta e aplicada nas sessões, conversas e configurações.</p>
                   <ChoiceSelect id="app-theme" label="Skin da interface" value={appTheme} onChange={changeTheme} groups={[{ choices: THEME_OPTIONS.map(([value, label]) => ({ value, label })) }]} />
                   <ChoiceSelect id="permission-mode" label="Modo de permissão do agente" value={permissionMode} onChange={setPermissionMode} groups={[{ choices: PERMISSION_MODES }]} />
+                  {permissionMode === "auto" && (
+                    <div id="auto-mode-settings" className="grid gap-2">
+                      <small id="auto-mode-help">
+                        Modo opt-in: o servidor classifica cada pedido de permissão antes de responder ao agente. Comandos destrutivos são negados e comandos locais seguros de leitura/teste/lint são permitidos sem consulta; na dúvida, a decisão é <strong>perguntar (fail-closed)</strong> e o pedido fica aguardando sua aprovação manual. Toda decisão (allow, deny ou ask) é registrada na auditoria da conta.
+                      </small>
+                      <label htmlFor="auto-permission-model">Modelo do classificador (opcional)</label>
+                      <input id="auto-permission-model" type="text" maxLength={240} placeholder="Padrão do OpenCode (ex.: litellm/<modelo>)" value={autoPermissionModel} onChange={event => setAutoPermissionModel(event.target.value)} />
+                      <small>Opcional: use <code>{"<provedor>/<modelo>"}</code> de um provedor configurado; se ficar vazio, o modelo padrão da conta é usado. Sem modelo ou provedor configurado, o modo automático pergunta sempre.</small>
+                    </div>
+                  )}
                   <small>Vale para sessões novas ou retomadas. Regras próprias em “permissions” na configuração avançada continuam prevalecendo.</small>
                   <label htmlFor="global-instructions">Instruções globais</label>
                   <textarea id="global-instructions" rows={7} placeholder="Preferências aplicadas a todas as sessões" value={globalInstructions} onChange={event => setGlobalInstructions(event.target.value)} />

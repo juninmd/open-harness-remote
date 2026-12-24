@@ -232,8 +232,8 @@ export class SessionWatcher {
     private readonly intervalMs = 6_000,
   ) {}
 
-  start() {
-    if (this.timer || !this.push.attentionEnabled) return;
+  start(force = false) {
+    if (this.timer || (!this.push.attentionEnabled && !force)) return;
     this.timer = setInterval(() => { void this.tick(); }, this.intervalMs);
   }
 

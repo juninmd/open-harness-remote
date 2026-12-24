@@ -16,6 +16,7 @@ export type View = {
   defaultModel: string;
   appTheme: ThemeName;
   permissionMode?: string;
+  autoPermissionModel?: string;
   telegram?: { configured: boolean; chatId: string; enabled: boolean };
 };
 

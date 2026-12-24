@@ -24,7 +24,7 @@ import { isValidTelegramChatId, isValidTelegramToken } from "./telegram";
 import { gitHubTokenStatus, gitLabTokenStatus, type TokenStatus } from "./security/token-health";
 import { registerSecretSource } from "./utils/secret-redactor";
 
-export const permissionModes = ["default", "ask", "readonly", "full"] as const;
+export const permissionModes = ["default", "ask", "readonly", "full", "auto"] as const;
 export type PermissionMode = (typeof permissionModes)[number];
 
 /** OpenCode 2.x permission rules (ordered; the last matching rule wins). User rules are appended after these. */
@@ -33,6 +33,8 @@ export function permissionRules(mode: PermissionMode | undefined): { action: str
     case "ask": return [{ action: "shell", resource: "*", effect: "ask" }, { action: "edit", resource: "*", effect: "ask" }];
     case "readonly": return [{ action: "shell", resource: "*", effect: "ask" }, { action: "edit", resource: "*", effect: "deny" }];
     case "full": return [{ action: "*", resource: "*", effect: "allow" }];
+    // Auto asks OpenCode first; the manager classifies and replies allow/deny, leaving ask for the user.
+    case "auto": return [{ action: "shell", resource: "*", effect: "ask" }, { action: "edit", resource: "*", effect: "ask" }];
     default: return [];
   }
 }
@@ -54,6 +56,8 @@ export type ProviderProfile = {
   defaultModel?: string;
   appTheme?: "dark" | "light" | "midnight" | "forest";
   permissionMode?: PermissionMode;
+  /** Optional model reference (`provider/model`) for the auto permission classifier. */
+  autoPermissionModel?: string;
   /** Per-user keys for catalog MCP servers, by catalog id. */
   mcpTokens?: Record<string, string>;
   telegramBotToken?: string;
@@ -80,6 +84,7 @@ export type ProviderUpdate = {
   defaultModel?: string;
   appTheme?: "dark" | "light" | "midnight" | "forest";
   permissionMode?: PermissionMode;
+  autoPermissionModel?: string;
   /** Catalog id to key; an empty string removes the stored key. */
   mcpTokens?: Record<string, string>;
   telegramBotToken?: string;
@@ -269,6 +274,13 @@ export function validateProviderUpdate(input: unknown): ProviderUpdate {
     if (!(permissionModes as readonly string[]).includes(String(value.permissionMode))) throw new ProviderSettingsInputError("Escolha um modo de permissão válido.");
     update.permissionMode = value.permissionMode as PermissionMode;
   }
+  if (value.autoPermissionModel !== undefined) {
+    if (typeof value.autoPermissionModel !== "string" || value.autoPermissionModel.length > 240 ||
+      (value.autoPermissionModel.trim() !== "" && !validModelReference(value.autoPermissionModel.trim()))) {
+      throw new ProviderSettingsInputError("O modelo do classificador automático deve usar `<provedor>/<modelo>`.");
+    }
+    update.autoPermissionModel = value.autoPermissionModel.trim();
+  }
   if (value.mcpTokens !== undefined) {
     const tokens = value.mcpTokens;
     const entries = tokens && typeof tokens === "object" && !Array.isArray(tokens) ? Object.entries(tokens) : undefined;
@@ -387,6 +399,7 @@ export class ProviderSettings {
     if (update.defaultModel !== undefined) profile.defaultModel = update.defaultModel || undefined;
     if (update.appTheme !== undefined) profile.appTheme = update.appTheme;
     if (update.permissionMode !== undefined) profile.permissionMode = update.permissionMode === "default" ? undefined : update.permissionMode;
+    if (update.autoPermissionModel !== undefined) profile.autoPermissionModel = update.autoPermissionModel || undefined;
     if (update.mcpTokens !== undefined) {
       const tokens = { ...profile.mcpTokens };
       for (const [id, token] of Object.entries(update.mcpTokens)) { if (token) tokens[id] = token; else delete tokens[id]; }
@@ -593,6 +606,7 @@ export class ProviderSettings {
       defaultModel: defaultKey(profile) ?? "",
       appTheme: profile.appTheme ?? "dark",
       permissionMode: profile.permissionMode ?? "default",
+      autoPermissionModel: profile.autoPermissionModel ?? "",
       mcpTokens: Object.fromEntries(Object.keys(profile.mcpTokens ?? {}).map(id => [id, true])),
       telegram: {
         configured: Boolean(profile.telegramBotToken),

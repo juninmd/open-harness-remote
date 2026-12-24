@@ -13,6 +13,8 @@ export type Session = {
   state: State;
   pod_uid: string | null;
   last_error: string | null;
+  /** Present on the internal lookup so background services can apply owner preferences. */
+  owner_id?: string;
   failure_code?: SessionFailureCode | null;
   repository_url?: string | null;
   default_branch?: string | null;
@@ -132,7 +134,7 @@ export class Sessions {
   }
 
   async get(id: string, owner: string) {
-    const [session] = await this.db<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane
+    const [session] = await this.db<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, owner_id, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane
       FROM harness_sessions WHERE environment_id = ${this.environment} AND id = ${id}
         AND owner_id = ${owner}`;
     if (!session) throw new SessionError(404, "Sessão não encontrada.");

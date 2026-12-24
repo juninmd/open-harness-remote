@@ -15,6 +15,8 @@ if (upstream.protocol !== "http:" || upstream.hostname !== "127.0.0.1") {
 const basic = (password: string) => "Basic " + Buffer.from("opencode:" + password).toString("base64");
 const expected = Buffer.from(basic(HARNESS_PROXY_PASSWORD));
 const relay = conversationProxy(upstream, HARNESS_OPENCODE_SESSION, basic(HARNESS_OPENCODE_UPSTREAM_PASSWORD));
+// As PID 1 the default action of SIGTERM is ignored, which held every stop for the 30 s grace period.
+process.on("SIGTERM", () => process.exit(0));
 Bun.serve({
   hostname: "127.0.0.1",
   port,
@@ -37,5 +39,3 @@ Bun.serve({
   },
 });
 console.log(`Scoped OpenCode proxy listening on 127.0.0.1:${port}`);
-// As PID 1 the default action of SIGTERM is ignored, which held every stop for the 30 s grace period.
-process.on("SIGTERM", () => process.exit(0));

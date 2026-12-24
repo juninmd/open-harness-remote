@@ -65,6 +65,56 @@ test.describe("backlog vibe-code no harness-remote", () => {
     await expect(page.locator("#sessions .session-card").filter({ hasText: "Documentação revisada" })).toHaveAttribute("data-state", "archived");
   });
 
+  test("projetos: grupos recolhíveis com resumo de atividade e preferência persistida", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const state = createMockState();
+    state.sessions.push({
+      id: "33333333-3333-4333-8333-333333333333",
+      title: "Retry no gateway",
+      state: "stopped",
+      pod_uid: null,
+      last_error: "Timeout no deploy",
+      repository_url: "https://github.com/acme/api.git",
+      default_branch: "main",
+      work_branch: "harness/retry",
+      github_pr_number: null,
+      github_pr_url: null,
+      last_activity_at: new Date(Date.now() - 600_000).toISOString(),
+      pull_request_created_at: null,
+      last_resumed_at: null,
+    });
+    await mockApi(page, state);
+    await page.goto("/");
+    await page.locator("#group-by-repo").click();
+    await expect(page.locator("#sessions .session-group")).toHaveCount(2);
+    await expect(page.locator("#toggle-projects")).toHaveText("Recolher tudo");
+    await expect(page.locator("#sessions .session-group").filter({ hasText: "acme/api" })).toContainText("1 em atenção");
+
+    const siteGroup = page.locator("#sessions .session-group").filter({ hasText: "acme/site" });
+    const siteToggle = siteGroup.locator(".session-group-toggle");
+    await expect(siteToggle).toHaveAttribute("aria-expanded", "true");
+    await siteToggle.click();
+    await expect(siteToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(siteGroup.locator(".sessions-grid")).toBeHidden();
+    await expect(siteGroup).toContainText("2 sessões");
+    expect(await page.evaluate(() => localStorage.getItem("harness.collapsedSessionProjects"))).toContain("acme/site");
+
+    await page.reload();
+    await expect(page.locator("#sessions .session-group")).toHaveCount(2);
+    const reloadedSite = page.locator("#sessions .session-group").filter({ hasText: "acme/site" });
+    await expect(reloadedSite.locator(".session-group-toggle")).toHaveAttribute("aria-expanded", "false");
+    await expect(reloadedSite.locator(".sessions-grid")).toBeHidden();
+
+    await page.locator("#toggle-projects").click();
+    await expect(page.locator("#toggle-projects")).toHaveText("Expandir tudo");
+    await expect(page.locator("#sessions .sessions-grid:visible")).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("harness.collapsedSessionProjects"))).toBe('["https://github.com/acme/api.git","https://github.com/acme/site.git"]');
+
+    await page.locator("#toggle-projects").click();
+    await expect(page.locator("#toggle-projects")).toHaveText("Recolher tudo");
+    await expect(page.locator("#sessions .sessions-grid:visible")).toHaveCount(2);
+  });
+
   test("conversa: pergunta, markdown rico, mensagem longa, worklog e plano", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);

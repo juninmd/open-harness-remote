@@ -1,16 +1,24 @@
 import { describe, expect, test } from "bun:test";
 import {
   ALL_REPOS,
+  COLLAPSED_PROJECTS_STORAGE_KEY,
   filterSessionsByRepository,
   groupSessionsByRepository,
+  loadCollapsedProjects,
   loadGroupByRepo,
   loadRepoFilter,
+  parseCollapsedProjects,
   parseGroupByRepo,
   parseRepoFilter,
   REPO_FILTER_STORAGE_KEY,
   repositoryOptions,
+  saveCollapsedProjects,
   saveGroupByRepo,
   saveRepoFilter,
+  serializeCollapsedProjects,
+  setAllProjectsCollapsed,
+  summarizeProjectGroup,
+  toggleCollapsedProject,
   GROUP_BY_REPO_STORAGE_KEY,
 } from "../src/web/pages/sessions/sessionList";
 import type { SessionItem } from "../src/web/pages/sessions/SessionCard";
@@ -97,6 +105,37 @@ describe("repository preference storage", () => {
     expect(loadRepoFilter(store)).toBe("https://github.com/acme/site.git");
     expect(parseRepoFilter(null)).toBe(ALL_REPOS);
     expect(parseRepoFilter("  ")).toBe(ALL_REPOS);
+  });
+});
+
+describe("collapsible project groups", () => {
+  test("summarizes active, stopped and attention sessions per project", () => {
+    const failing = { ...sessions[1]!, id: "api-2", state: "stopped" as const, last_error: "Timeout" };
+    expect(summarizeProjectGroup([...sessions.slice(0, 2), failing])).toEqual({ active: 2, stopped: 1, attention: 1 });
+    expect(summarizeProjectGroup([sessions[3]!])).toEqual({ active: 1, stopped: 0, attention: 0 });
+    expect(summarizeProjectGroup([])).toEqual({ active: 0, stopped: 0, attention: 0 });
+  });
+
+  test("toggles and collapses all project keys, including the empty repo key", () => {
+    const one = toggleCollapsedProject(new Set(), "");
+    expect([...one]).toEqual([""]);
+    expect([...toggleCollapsedProject(one, "")]).toEqual([]);
+    const all = setAllProjectsCollapsed(["a", "", "b"], true);
+    expect([...all].sort()).toEqual(["", "a", "b"]);
+    expect([...setAllProjectsCollapsed(["a", "b"], false)]).toEqual([]);
+  });
+
+  test("round-trips collapsed projects and tolerates invalid storage", () => {
+    const store = memory();
+    expect([...loadCollapsedProjects(store)]).toEqual([]);
+    const collapsed = toggleCollapsedProject(new Set(), "https://github.com/acme/site.git");
+    saveCollapsedProjects(collapsed, store);
+    expect(store.data.get(COLLAPSED_PROJECTS_STORAGE_KEY)).toBe(serializeCollapsedProjects(collapsed));
+    expect([...loadCollapsedProjects(store)]).toEqual(["https://github.com/acme/site.git"]);
+    expect([...parseCollapsedProjects('["a", 2, null, "b"]')]).toEqual(["a", "b"]);
+    expect([...parseCollapsedProjects("not json")]).toEqual([]);
+    expect([...parseCollapsedProjects('{"a":1}')]).toEqual([]);
+    expect(serializeCollapsedProjects(new Set(["b", "a"]))).toBe('["a","b"]');
   });
 });
 

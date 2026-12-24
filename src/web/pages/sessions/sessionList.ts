@@ -4,6 +4,7 @@ import { repoLabel } from "../../app/format";
 export const PINNED_STORAGE_KEY = "harness.pinnedSessions";
 export const GROUP_BY_REPO_STORAGE_KEY = "harness.groupSessionsByRepo";
 export const REPO_FILTER_STORAGE_KEY = "harness.sessionRepoFilter";
+export const COLLAPSED_PROJECTS_STORAGE_KEY = "harness.collapsedSessionProjects";
 export const ALL_REPOS = "all";
 
 type ReadStore = Pick<Storage, "getItem">;
@@ -168,4 +169,53 @@ export function saveRepoFilter(repoKey: string, store?: WriteStore): void {
   const target = store ?? storage<WriteStore>();
   if (!target) return;
   try { target.setItem(REPO_FILTER_STORAGE_KEY, repoKey || ALL_REPOS); } catch { /* Private mode: preference lasts for this visit. */ }
+}
+
+/** Repo key can be empty ("Sem repositório"), so any string is a valid collapsed project. */
+export function parseCollapsedProjects(raw: string | null): ReadonlySet<string> {
+  try {
+    const parsed: unknown = JSON.parse(raw ?? "[]");
+    return new Set(Array.isArray(parsed) ? parsed.filter((key): key is string => typeof key === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function serializeCollapsedProjects(collapsed: ReadonlySet<string>): string {
+  return JSON.stringify([...collapsed].sort());
+}
+
+export function loadCollapsedProjects(store?: ReadStore): ReadonlySet<string> {
+  const target = store ?? storage<ReadStore>();
+  if (!target) return new Set();
+  try { return parseCollapsedProjects(target.getItem(COLLAPSED_PROJECTS_STORAGE_KEY)); } catch { return new Set(); }
+}
+
+export function saveCollapsedProjects(collapsed: ReadonlySet<string>, store?: WriteStore): void {
+  const target = store ?? storage<WriteStore>();
+  if (!target) return;
+  try { target.setItem(COLLAPSED_PROJECTS_STORAGE_KEY, serializeCollapsedProjects(collapsed)); } catch { /* Private mode: preference lasts for this visit. */ }
+}
+
+export function toggleCollapsedProject(collapsed: ReadonlySet<string>, key: string): Set<string> {
+  const next = new Set(collapsed);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
+}
+
+export function setAllProjectsCollapsed(keys: Iterable<string>, collapsed: boolean): Set<string> {
+  return collapsed ? new Set(keys) : new Set();
+}
+
+export type ProjectGroupSummary = { active: number; stopped: number; attention: number };
+
+/** Compact activity summary shown next to each project heading. */
+export function summarizeProjectGroup(sessions: readonly SessionItem[]): ProjectGroupSummary {
+  return sessions.reduce<ProjectGroupSummary>((summary, session) => {
+    if (session.last_error || session.failure_code) summary.attention += 1;
+    if (session.state === "starting" || session.state === "running" || session.state === "stopping") summary.active += 1;
+    if (session.state === "stopped") summary.stopped += 1;
+    return summary;
+  }, { active: 0, stopped: 0, attention: 0 });
 }

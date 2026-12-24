@@ -48,7 +48,7 @@ kbd { font-family: var(--mono); font-size: var(--fs-mono); padding: 1px 5px; bor
   .message-actions .icon-button { width: 2.75rem; height: 2.75rem; }
   .settings-card .check-row, .catalog-toggle { min-height: 2.75rem; }
   .settings-card details summary, .settings-shell details summary { display: flex; align-items: center; min-height: 2.75rem; }
-  .board-chip, .board-card-move select, .queue-card button, .diff-viewed, .composer-editing-bar .button, .conversation-find button, .diff-find .icon-button, .prompt-stash .icon-button, .stash-header .icon-button { min-height: 2.75rem; }
+  .board-chip, .board-card-move select, .queue-card button, .diff-viewed, .composer-editing-bar .button, .conversation-find button, .diff-find .icon-button, .prompt-stash .icon-button, .stash-header .icon-button, .session-group-toggle { min-height: 2.75rem; }
   .board-card-move select { min-width: 2.75rem; }
   .terminal-keys { display: flex; gap: 6px; overflow-x: auto; padding: 6px 2px calc(6px + env(safe-area-inset-bottom)); scrollbar-width: none; }
   .terminal-keys button { flex: none; min-width: 2.75rem; min-height: 2.75rem; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface-2); color: var(--text); font: var(--fw-regular) var(--fs-mono) / var(--lh-mono) var(--mono); }

@@ -18,6 +18,7 @@ import {
   ALL_REPOS,
   filterSessionsByRepository,
   groupSessionsByRepository,
+  loadCollapsedProjects,
   loadGroupByRepo,
   loadPinned,
   loadRepoFilter,
@@ -25,10 +26,14 @@ import {
   orderSessions,
   repositoryLabel,
   repositoryOptions,
+  saveCollapsedProjects,
   saveGroupByRepo,
   savePinned,
   saveRepoFilter,
+  setAllProjectsCollapsed,
   setPinnedMany,
+  summarizeProjectGroup,
+  toggleCollapsedProject,
   togglePinnedSet,
 } from "./sessions/sessionList";
 
@@ -67,6 +72,7 @@ export function Sessions() {
   const [search, setSearch] = useState("");
   const [repoFilter, setRepoFilter] = useState(() => loadRepoFilter());
   const [groupByRepo, setGroupByRepo] = useState(() => loadGroupByRepo());
+  const [collapsedProjects, setCollapsedProjects] = useState<ReadonlySet<string>>(() => loadCollapsedProjects());
   const [pinned, setPinned] = useState<ReadonlySet<string>>(() => loadPinned());
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -170,6 +176,13 @@ export function Sessions() {
       return next;
     });
   }, []);
+  const toggleProject = useCallback((key: string) => {
+    setCollapsedProjects(current => {
+      const next = toggleCollapsedProject(current, key);
+      saveCollapsedProjects(next);
+      return next;
+    });
+  }, []);
 
   const updatePinned = useCallback((updater: (current: ReadonlySet<string>) => Set<string>) => {
     setPinned(current => {
@@ -215,6 +228,16 @@ export function Sessions() {
   const inRepo = filterSessionsByRepository(searched, selectedRepo);
   const visible = orderSessions(inRepo, pinned);
   const grouped = groupByRepo && repositories.length >= 2 ? groupSessionsByRepository(visible, pinned) : [];
+  const allProjectsCollapsed = grouped.length > 0 && grouped.every(group => collapsedProjects.has(group.key));
+  const toggleAllProjects = () => {
+    const keys = grouped.map(group => group.key);
+    setCollapsedProjects(current => {
+      const shouldExpand = keys.length > 0 && keys.every(key => current.has(key));
+      const next = setAllProjectsCollapsed(keys, !shouldExpand);
+      saveCollapsedProjects(next);
+      return next;
+    });
+  };
   const selectedIds = [...selected].filter(id => sessions.some(session => session.id === id));
   const capacityText = !snapshot
     ? "Consultando vagas…"
@@ -387,16 +410,24 @@ export function Sessions() {
                   </button>
                 ))}
               </div>
-              <button
-                id="group-by-repo"
-                type="button"
-                className={`button ghost small${groupByRepo ? " is-active" : ""}`}
-                aria-pressed={groupByRepo}
-                onClick={toggleGrouping}
-              >
-                <Icon name="columns" />
-                <span className="button-label">Agrupar por repo</span>
-              </button>
+              <div className="sessions-repo-actions">
+                <button
+                  id="group-by-repo"
+                  type="button"
+                  className={`button ghost small${groupByRepo ? " is-active" : ""}`}
+                  aria-pressed={groupByRepo}
+                  onClick={toggleGrouping}
+                >
+                  <Icon name="columns" />
+                  <span className="button-label">Agrupar por projeto</span>
+                </button>
+                {groupByRepo && grouped.length > 0 && (
+                  <button id="toggle-projects" type="button" className="button ghost small" onClick={toggleAllProjects}>
+                    <Icon name={allProjectsCollapsed ? "chevron-down" : "chevron-up"} />
+                    <span className="button-label">{allProjectsCollapsed ? "Expandir tudo" : "Recolher tudo"}</span>
+                  </button>
+                )}
+              </div>
             </div>
           )}
           {selectMode && (
@@ -425,17 +456,47 @@ export function Sessions() {
           )}
           {grouped.length > 0 ? (
             <ul id="sessions" className="sessions-grouped" aria-label="Sessões">
-              {grouped.map(group => (
-                <li key={group.key || "none"} className="session-group">
-                  <header className="session-group-head">
-                    <h3>{group.label}</h3>
-                    <span>{plural(group.sessions.length, "sessão", "sessões")}</span>
-                  </header>
-                  <ul className="sessions-grid">
-                    {group.sessions.map(renderSession)}
-                  </ul>
-                </li>
-              ))}
+              {grouped.map((group, index) => {
+                const collapsed = collapsedProjects.has(group.key);
+                const projectSummary = summarizeProjectGroup(group.sessions);
+                const bodyId = `project-group-${index}`;
+                return (
+                  <li
+                    key={group.key || "none"}
+                    className={`session-group${collapsed ? " is-collapsed" : ""}`}
+                    data-project-key={group.key || "none"}
+                    data-collapsed={collapsed ? "true" : undefined}
+                  >
+                    <header className="session-group-head">
+                      <h3 className="session-group-title">
+                        <button
+                          type="button"
+                          className="session-group-toggle"
+                          aria-expanded={!collapsed}
+                          aria-controls={bodyId}
+                          onClick={() => toggleProject(group.key)}
+                        >
+                          <Icon name="chevron-down" />
+                          <span className="session-group-name">{group.label}</span>
+                        </button>
+                      </h3>
+                      <span className="session-group-meta">
+                        {projectSummary.attention > 0 && (
+                          <span className="session-group-attention">
+                            <Icon name="alert-triangle" />
+                            <span>{plural(projectSummary.attention, "em atenção", "em atenção")}</span>
+                          </span>
+                        )}
+                        {projectSummary.active > 0 && <span className="session-group-active">{plural(projectSummary.active, "ativa", "ativas")}</span>}
+                        <span>{plural(group.sessions.length, "sessão", "sessões")}</span>
+                      </span>
+                    </header>
+                    <ul id={bodyId} className="sessions-grid" hidden={collapsed}>
+                      {group.sessions.map(renderSession)}
+                    </ul>
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             <ul id="sessions" className="sessions-grid" aria-label="Sessões">

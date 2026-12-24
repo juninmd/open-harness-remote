@@ -5,6 +5,7 @@ import { relativeTime } from "../../app/format";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { CollapsibleUserMessage } from "./CollapsibleUserMessage";
 import { WorkLog } from "./WorkLog";
+import { reasoningPresentation, type ConversationViewMode } from "./conversationViewMode";
 import { isTodoTool, workEntryFromPart } from "./workEntries";
 import { partImages, type PartImage } from "./images";
 import { messageText, turnKeyFor } from "./chatView";
@@ -74,9 +75,20 @@ function MessageImages({ images }: { images: PartImage[] }) {
   );
 }
 
-function ReasoningPart({ text }: { text: string }) {
+function ReasoningPart({ text, mode, live }: { text: string; mode: ConversationViewMode; live: boolean }) {
+  const presentation = reasoningPresentation(mode, live);
+  const [override, setOverride] = useState<boolean | null>(null);
+  if (!presentation.visible) return null;
+  const open = override ?? presentation.defaultOpen;
   return (
-    <details className="message-tool">
+    <details
+      className="message-tool"
+      open={open}
+      onToggle={event => {
+        const next = event.currentTarget.open;
+        if (next !== open) setOverride(next);
+      }}
+    >
       <summary><Icon name="sparkles" /><span>Raciocínio</span><span className="tool-status">interno</span></summary>
       <pre>{text}</pre>
     </details>
@@ -166,7 +178,7 @@ function RewindButton({ onRewind }: { onRewind: () => Promise<void> }) {
  * (and therefore their open/closed state) across polling re-renders.
  */
 const MessageView = memo(function MessageView({
-  message, index, minute, turn, working, onRewind, turnKey, artifacts, onOpenArtifact, activeArtifactSlug,
+  message, index, minute, turn, working, onRewind, turnKey, artifacts, onOpenArtifact, activeArtifactSlug, viewMode,
 }: {
   message: Message;
   index: number;
@@ -178,9 +190,11 @@ const MessageView = memo(function MessageView({
   artifacts: readonly ArtifactSummary[];
   onOpenArtifact?: (slug: string) => void;
   activeArtifactSlug?: string;
+  viewMode: ConversationViewMode;
 }) {
   const role = message.info?.role === "user" ? "user" : "assistant";
   const messageKey = message.info?.id ?? `message-${index}`;
+  const liveReasoning = working && messageKey.startsWith("live-");
   const parts = message.parts ?? [];
   if (!parts.some(isRenderable)) return null;
   const created = message.info?.time?.created;
@@ -205,7 +219,7 @@ const MessageView = memo(function MessageView({
             continue;
           }
           if (part.type === "reasoning" && typeof part.text === "string" && part.text.trim()) {
-            elements.push(<ReasoningPart key={key} text={part.text} />);
+            elements.push(<ReasoningPart key={`${key}:${viewMode}`} text={part.text} mode={viewMode} live={liveReasoning} />);
             continue;
           }
           if (part.type === "tool") {
@@ -231,7 +245,7 @@ const MessageView = memo(function MessageView({
               entries.push(workEntryFromPart(parts[partIndex]!));
             }
             const live = working && entries.some(entry => entry.running && !entry.failed);
-            elements.push(<WorkLog key={key} entries={entries} live={live} />);
+            elements.push(<WorkLog key={`${key}:${viewMode}`} entries={entries} live={live} mode={viewMode} />);
             continue;
           }
           if (part.type === "file" || part.type === "image") {
@@ -255,6 +269,7 @@ export function Timeline({
   artifacts = [],
   onOpenArtifact,
   activeArtifactSlug,
+  viewMode = "normal",
 }: {
   rows: Message[];
   turns?: readonly TurnRecord[];
@@ -263,6 +278,7 @@ export function Timeline({
   artifacts?: readonly ArtifactSummary[];
   onOpenArtifact?: (slug: string) => void;
   activeArtifactSlug?: string;
+  viewMode?: ConversationViewMode;
 }) {
   // Memoized rows still refresh their "há N minutos" label once a minute.
   const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60_000));
@@ -301,6 +317,7 @@ export function Timeline({
             artifacts={artifacts}
             onOpenArtifact={onOpenArtifact}
             activeArtifactSlug={activeArtifactSlug}
+            viewMode={viewMode}
           />
         );
       })}

@@ -5,6 +5,11 @@ import type { PullRequestState } from "./closed-pull-requests";
 import type { ProviderSettings } from "./providers";
 import type { AutomationSession, PrAutomationGateway, PullRequestSnapshot } from "./pr-automation";
 import {
+  postGitHubPullRequestReview,
+  postGitLabMergeRequestReview,
+  type PrReviewPublisher,
+} from "./pr-review";
+import {
   fetchPrDiff,
   fetchReviewComments,
   fetchReviewDecision,
@@ -183,6 +188,51 @@ export function createPrAutomationGateway(
         ).join("\n");
       } catch {
         return "";
+      }
+    },
+  };
+}
+
+/** Production review publisher backed by the owner's GitHub/GitLab credentials. */
+export function createPrReviewPublisher(
+  providers: ProviderSource,
+  request: typeof fetch = fetch,
+): PrReviewPublisher {
+  return {
+    async post(publication) {
+      const target = publication.target;
+      try {
+        const profile = await providers.readFresh(target.owner);
+        if (/^https:\/\/github\.com\//i.test(target.repositoryUrl)) {
+          if (!profile.githubToken) return null;
+          const slug = parseGitHubSlug(target.repositoryUrl);
+          if (!slug) return null;
+          return await postGitHubPullRequestReview({
+            repo: slug,
+            prNumber: target.prNumber,
+            token: profile.githubToken,
+            headSha: publication.headSha,
+            verdict: publication.verdict,
+            body: publication.body,
+            findings: publication.findings,
+            request,
+          });
+        }
+        if (!profile.gitlabToken) return null;
+        const base = profile.gitlabBaseUrl ?? "https://gitlab.com";
+        const projectPath = gitlabProjectPath(base, target.repositoryUrl);
+        if (!projectPath) return null;
+        return await postGitLabMergeRequestReview({
+          baseUrl: base,
+          projectPath,
+          mrNumber: target.prNumber,
+          token: profile.gitlabToken,
+          verdict: publication.verdict,
+          body: publication.body,
+          request,
+        });
+      } catch {
+        return null;
       }
     },
   };

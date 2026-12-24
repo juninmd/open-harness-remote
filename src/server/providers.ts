@@ -3,6 +3,7 @@ import type { SQL } from "bun";
 import { SKILLS_DIR, skillRepositoriesEnv, splitSkillSources } from "./skill-sources";
 import { GithubAppError, needsRefresh, type GithubApp, type GithubAppGrant } from "./github-app";
 import { configListProblem, withGlobalInstructions } from "./opencode-config";
+import { composeSessionInstructions } from "./context-budget";
 import { gitlabProjectPath } from "./git-paths";
 import { IssueClient, type IssueCredentials, type LabelSpec, type ListIssuesOptions, type RepositoryIssue } from "./issues";
 import type { McpCatalogItem, McpPolicy } from "./mcp-catalog";
@@ -89,6 +90,7 @@ export type ProviderUpdate = {
 };
 
 export type RunnerProvider = { env: Record<string, string> };
+export type RunnerContext = { prompt?: string; maxChars?: number };
 export type GoUsageMeter = { status: "ok" | "rate-limited"; percent: number; resetsAt: string };
 export type GithubPullRequestStatus = {
   state: "open" | "closed" | "merged";
@@ -300,7 +302,7 @@ export function validateProviderUpdate(input: unknown): ProviderUpdate {
   return update;
 }
 
-export type MemoryInstructionsSource = { instructionsFor(owner: string, repositoryUrl?: string): Promise<string> };
+export type MemoryInstructionsSource = { instructionsFor(owner: string, repositoryUrl?: string, context?: { prompt?: string }): Promise<string> };
 
 export class ProviderSettings {
   private readonly key?: Buffer;
@@ -655,14 +657,14 @@ export class ProviderSettings {
     return { checked, invalid };
   }
 
-  async runnerEnvironment(owner: string, repositoryUrl?: string, defaultBranch?: string, workBranch?: string): Promise<RunnerProvider | undefined> {
+  async runnerEnvironment(owner: string, repositoryUrl?: string, defaultBranch?: string, workBranch?: string, context?: RunnerContext): Promise<RunnerProvider | undefined> {
     if (!this.key) return workBranch && /^harness\/[0-9a-f]{8}$/.test(workBranch) ? { env: { HARNESS_WORK_BRANCH: workBranch } } : undefined;
     const profile = await this.readFresh(owner);
     const env: Record<string, string> = {};
     const memoryInstructions = this.memories
-      ? await this.memories.instructionsFor(owner, repositoryUrl).catch(() => "")
+      ? await this.memories.instructionsFor(owner, repositoryUrl, { prompt: context?.prompt }).catch(() => "")
       : "";
-    const globalInstructions = [profile.globalInstructions?.trim(), memoryInstructions.trim()].filter(Boolean).join("\n\n");
+    const { instructions: globalInstructions } = composeSessionInstructions(profile.globalInstructions, memoryInstructions, { maxChars: context?.maxChars });
     if (globalInstructions) env.HARNESS_GLOBAL_INSTRUCTIONS = globalInstructions;
     if (profile.hookPlugin) env.HARNESS_HOOK_PLUGIN_CONTENT = profile.hookPlugin;
     if (profile.goApiKey) env.OPENCODE_API_KEY = profile.goApiKey;

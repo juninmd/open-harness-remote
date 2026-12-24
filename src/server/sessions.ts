@@ -90,7 +90,7 @@ export class Sessions {
     private readonly db: SQL,
     private readonly environment: string,
     private readonly executor: Executor,
-    private readonly providerForOwner?: (owner: string, repositoryUrl?: string, defaultBranch?: string, workBranch?: string) => Promise<{ env: Record<string, string> } | undefined>,
+    private readonly providerForOwner?: (owner: string, repositoryUrl?: string, defaultBranch?: string, workBranch?: string, context?: { prompt?: string }) => Promise<{ env: Record<string, string> } | undefined>,
     private readonly captureTranscript?: (session: Session) => Promise<unknown[] | undefined>,
   ) {}
 
@@ -451,7 +451,9 @@ export class Sessions {
             uid = null;
           } else if (!pod) {
             await this.executor.ensureVolume(id);
-            await this.executor.createPod(id, await this.providerForOwner?.(owner_id, session.repository_url ?? undefined, session.default_branch ?? undefined, session.work_branch ?? undefined));
+            // Titles are generated from the first prompt, so a non-placeholder title is the prompt context available at pod creation.
+            const prompt = session.title && session.title !== untitledSessionTitle ? session.title : undefined;
+            await this.executor.createPod(id, await this.providerForOwner?.(owner_id, session.repository_url ?? undefined, session.default_branch ?? undefined, session.work_branch ?? undefined, prompt ? { prompt } : undefined));
             state = "starting";
             uid = null;
           } else if (!pod.ready && !pod.terminating && pod.phase === "Failed") {

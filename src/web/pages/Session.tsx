@@ -7,6 +7,7 @@ import { useAuth } from "../app/auth";
 import { usePaletteActions, type PaletteAction } from "../app/palette";
 import { useKeyboardInset } from "../app/keyboardInset";
 import { Link, useLocation } from "../app/router";
+import { AppSidebar } from "../app/Shell";
 import { ApprovalCards } from "./session/ApprovalCards";
 import { QuestionCards } from "./session/QuestionCard";
 import { dropTask, peekTask } from "../app/pending-task";
@@ -25,7 +26,7 @@ import {
   prefersReducedMotion,
   type TurnMinimapEntry,
 } from "./session/chatView";
-import { ContextMeter } from "./session/ContextMeter";
+import { SessionContextMeter } from "./session/ContextMeter";
 import { DiffPane } from "./session/DiffPane";
 import { InactiveNotice } from "./session/InactiveNotice";
 import { Inspector } from "./session/Inspector";
@@ -101,6 +102,7 @@ export function Session() {
   const { phase, session, setSession, suggestions, error, setError, reload } = useSessionRecord(id);
   const [view, setView] = useState<ViewName>("chat");
   const [inspectorOpen, setInspectorOpen] = useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 1280px)").matches);
+  const [navOpen, setNavOpen] = useState(false);
   const [design, setDesign] = useState(false);
   const [model, setModel] = useState<string | null>(null);
   const [diffCount, setDiffCount] = useState<number | null>(null);
@@ -123,6 +125,16 @@ export function Session() {
     return () => document.body.classList.remove("conversation-page");
   }, []);
   useEffect(() => { clearUnseenSession(id); }, [id]);
+  useEffect(() => {
+    if (!navOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setNavOpen(false); };
+    document.body.classList.add("nav-open");
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.classList.remove("nav-open");
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [navOpen]);
 
   const archived = session?.state === "archived";
   const running = phase === "ready" && session?.state === "running";
@@ -241,6 +253,7 @@ export function Session() {
 
   const selectView = useCallback((next: ViewName) => {
     setView(next);
+    if (next !== "chat") setInspectorOpen(false);
     if (next === "diff") setDiffToken(token => token + 1);
   }, []);
 
@@ -300,9 +313,16 @@ export function Session() {
   );
 
   return (
+    <div className="app-shell conversation-app">
+      {navOpen && <button type="button" className="sidebar-backdrop" aria-label="Fechar navegação" onClick={() => setNavOpen(false)} />}
+      <AppSidebar active="sessions" open={navOpen} onClose={() => setNavOpen(false)} />
+      <div className="app-workspace conversation-workspace">
     <main ref={root} className="conversation-shell">
       <a className="skip-link" href="#messages" onClick={event => { event.preventDefault(); messages.current?.focus(); }}>Pular para a conversa</a>
       <header className="conversation-topbar">
+        <button type="button" className="icon-button topbar-menu" aria-label="Abrir navegação" aria-expanded={navOpen} onClick={() => setNavOpen(true)}>
+          <Icon name="menu" />
+        </button>
         <Link id="back-link" className="icon-button" href="/" aria-label="Voltar para sessões"><Icon name="chevron-left" /></Link>
         <div className="conversation-heading">
           <div className="conversation-title-row">
@@ -325,7 +345,7 @@ export function Session() {
         </nav>
         {compactLayout && conversationActions}
         <div className="session-toolbar-meta">
-          {(running || usage) && <ContextMeter usage={usage} />}
+          {(running || usage) && <SessionContextMeter usage={usage} />}
           <button id="find-messages" type="button" className="icon-button" hidden={view !== "chat" || phase !== "ready"} aria-pressed={finding} aria-label="Buscar na conversa" title="Buscar na conversa (Ctrl+F)" onClick={() => setFinding(open => !open)}><Icon name="search" /></button>
         </div>
       </div>
@@ -441,5 +461,7 @@ export function Session() {
 
       <PrDialog request={pullRequest.request} />
     </main>
+      </div>
+    </div>
   );
 }

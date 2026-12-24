@@ -1,12 +1,13 @@
 import { useState } from "react";
+import { Button } from "@juninmd/sonido";
 import { Icon, type IconName } from "../../app/Icon";
 import { errorMessage, postJson } from "../../app/api";
 import type { Permission } from "./types";
 
-const OPTIONS: { reply: string; label: string; variant: "primary" | "ghost" | "danger"; icon: IconName }[] = [
+const OPTIONS: { reply: string; label: string; variant: "primary" | "secondary" | "danger"; appearance?: "outline"; icon: IconName }[] = [
   { reply: "once", label: "Permitir uma vez", variant: "primary", icon: "check" },
-  { reply: "always", label: "Permitir sempre", variant: "ghost", icon: "check" },
-  { reply: "reject", label: "Recusar", variant: "danger", icon: "x" },
+  { reply: "always", label: "Permitir sempre", variant: "secondary", icon: "check" },
+  { reply: "reject", label: "Recusar", variant: "danger", appearance: "outline", icon: "x" },
 ];
 
 function ApprovalCard({ item, sessionId, onDone, onError }: { item: Permission; sessionId: string; onDone: () => Promise<void>; onError: (message: string) => void }) {
@@ -24,14 +25,24 @@ function ApprovalCard({ item, sessionId, onDone, onError }: { item: Permission; 
     }
   }
   return (
-    <article className="approval-card">
-      <strong><Icon name="alert-triangle" /><span>{`Autorização necessária · ${action}`}</span></strong>
-      {resources.length > 0 && <p>{resources.join(" · ")}</p>}
-      <div className="approval-actions">
+    <article className="approval-card sn-approval">
+      <p className="sn-approval__title"><Icon name="alert-triangle" /><span>{`Autorização necessária · ${action}`}</span></p>
+      {resources.length > 0 && <pre className="sn-approval__detail">{resources.join(" · ")}</pre>}
+      <div className="sn-approval__actions approval-actions">
         {OPTIONS.map(option => (
-          <button key={option.reply} type="button" className={`button ${option.variant} small`} disabled={pending !== undefined} onClick={() => void reply(option.reply)}>
-            <Icon name={option.icon} /><span className="button-label">{option.label}</span>
-          </button>
+          <Button
+            key={option.reply}
+            type="button"
+            size="sm"
+            variant={option.variant}
+            appearance={option.appearance}
+            disabled={pending !== undefined}
+            loading={pending === option.reply}
+            iconStart={<Icon name={option.icon} />}
+            onClick={() => void reply(option.reply)}
+          >
+            {option.label}
+          </Button>
         ))}
       </div>
     </article>

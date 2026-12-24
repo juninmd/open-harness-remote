@@ -26,44 +26,22 @@ const GROUPS: { label: string; items: { key: NavKey; label: string; href: string
   },
 ];
 
-/** App shell: persistent sidebar on desktop, drawer on mobile, slim context topbar and a single scroll surface. */
-export function Shell({ active, eyebrow = "Harness", title, actions, children }: {
-  active: NavKey;
-  eyebrow?: string;
-  title: string;
-  actions?: ReactNode;
-  children: ReactNode;
-}) {
+/** Persistent navigation sidebar, shared by the dashboard Shell and the conversation workspace. */
+export function AppSidebar({ active, open, onClose }: { active: NavKey; open: boolean; onClose: () => void }) {
   const { auth } = useAuth();
   const palette = usePalette();
-  const { pathname } = useLocation();
-  const [navOpen, setNavOpen] = useState(false);
-  const close = () => setNavOpen(false);
-
-  useEffect(() => { setNavOpen(false); }, [pathname]);
-  useEffect(() => {
-    if (!navOpen) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setNavOpen(false); };
-    document.body.classList.add("nav-open");
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.classList.remove("nav-open");
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [navOpen]);
-
-  const sidebar = (
-    <aside className={`app-sidebar${navOpen ? " is-open" : ""}`} aria-label="Navegação principal">
+  return (
+    <aside className={`app-sidebar${open ? " is-open" : ""}`} aria-label="Navegação principal">
       <div className="brand-row">
-        <Link className="brand-link" href="/" aria-label="Harness Remote — início" onClick={close}>
+        <Link className="brand-link" href="/" aria-label="Harness Remote — início" onClick={onClose}>
           <span className="brand-mark" aria-hidden="true"><Icon name="logo" /></span>
           <span className="brand-copy"><strong>Harness</strong><small>remote</small></span>
         </Link>
-        <button type="button" className="icon-button sidebar-close" aria-label="Fechar navegação" onClick={close}>
+        <button type="button" className="icon-button sidebar-close" aria-label="Fechar navegação" onClick={onClose}>
           <Icon name="x" />
         </button>
       </div>
-      <Link className="sidebar-new" href="/?new=1" onClick={close}>
+      <Link className="sidebar-new" href="/?new=1" onClick={onClose}>
         <Icon name="plus" />
         <span>Nova sessão</span>
       </Link>
@@ -77,7 +55,7 @@ export function Shell({ active, eyebrow = "Harness", title, actions, children }:
                 href={item.href}
                 className={`sidebar-item${item.key === active ? " is-active" : ""}`}
                 aria-current={item.key === active ? "page" : undefined}
-                onClick={close}
+                onClick={onClose}
               >
                 <Icon name={item.icon} />
                 <span>{item.label}</span>
@@ -88,7 +66,7 @@ export function Shell({ active, eyebrow = "Harness", title, actions, children }:
       </nav>
       <div className="sidebar-spacer" />
       <div className="sidebar-footer">
-        <button type="button" className="sidebar-search" aria-label="Abrir paleta de comandos (Ctrl+K)" onClick={() => { close(); palette.open(); }}>
+        <button type="button" className="sidebar-search" aria-label="Abrir paleta de comandos (Ctrl+K)" onClick={() => { onClose(); palette.open(); }}>
           <Icon name="search" />
           <span>Buscar ou executar</span>
           <kbd>Ctrl K</kbd>
@@ -108,11 +86,36 @@ export function Shell({ active, eyebrow = "Harness", title, actions, children }:
       </div>
     </aside>
   );
+}
+
+/** App shell: persistent sidebar on desktop, drawer on mobile, slim context topbar and a single scroll surface. */
+export function Shell({ active, eyebrow = "Harness", title, actions, children }: {
+  active: NavKey;
+  eyebrow?: string;
+  title: string;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  const { pathname } = useLocation();
+  const [navOpen, setNavOpen] = useState(false);
+  const close = () => setNavOpen(false);
+
+  useEffect(() => { setNavOpen(false); }, [pathname]);
+  useEffect(() => {
+    if (!navOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setNavOpen(false); };
+    document.body.classList.add("nav-open");
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.classList.remove("nav-open");
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [navOpen]);
 
   return (
     <div className="app-shell">
       {navOpen && <button type="button" className="sidebar-backdrop" aria-label="Fechar navegação" onClick={close} />}
-      {sidebar}
+      <AppSidebar active={active} open={navOpen} onClose={close} />
       <div className="app-workspace">
         <header className="app-topbar">
           <button type="button" className="icon-button topbar-menu" aria-label="Abrir navegação" aria-expanded={navOpen} onClick={() => setNavOpen(true)}>

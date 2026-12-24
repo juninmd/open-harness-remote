@@ -5,7 +5,7 @@
     "": {
       "name": "harness-remote",
       "dependencies": {
-        "@juninmd/sonido": "3.21.1",
+        "@juninmd/sonido": "3.22.3",
         "@xterm/addon-fit": "^0.11.0",
         "@xterm/xterm": "^6.0.0",
         "react": "^19.3.1",
@@ -38,7 +38,7 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
-    "@juninmd/sonido": ["@juninmd/sonido@3.21.1", "", { "peerDependencies": { "react": ">=19", "react-dom": ">=19" }, "bin": { "sonido": "cli/sonido.mjs", "sonido-mcp": "mcp/server.mjs" } }, "sha512-fUQWMFBdfUvl0pvmLCFrz74UqzbnmwmEiYQCaPI9D9/LU4vaolJqE9xDOajVn0Ebpe5k1+ScIP+0boUQkgQAXg=="],
+    "@juninmd/sonido": ["@juninmd/sonido@3.22.3", "", { "peerDependencies": { "react": ">=19", "react-dom": ">=19" }, "bin": { "sonido": "cli/sonido.mjs", "sonido-mcp": "mcp/server.mjs" } }, "sha512-KOrnr7dA6KiGTlEuq2lFrt7jn6mREMwBoUDu8mKFBOJGtjDQtDDLVSXfDsYLBwSU5GXUL67/QRlV6oaQPR5now=="],
 
     "@oxc-project/types": ["@oxc-project/types@0.163.0", "", {}, "sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w=="],
 

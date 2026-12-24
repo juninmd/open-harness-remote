@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { ToolCallCard } from "@juninmd/sonido";
 import { Icon, type IconName } from "../../app/Icon";
 import { formatDurationMs, formatToolInput, summarizeWork, totalDurationMs, type WorkEntry, type WorkKind } from "./workEntries";
 
@@ -11,73 +13,52 @@ const ICONS: Record<WorkKind, IconName> = {
   todo: "list-checks",
 };
 
-const STATE_LABEL = { running: "em andamento", failed: "falhou", done: "concluído" } as const;
-
 function WorkRow({ entry }: { entry: WorkEntry }) {
-  const state: keyof typeof STATE_LABEL = entry.failed ? "failed" : entry.running ? "running" : "done";
-  const formatted = formatToolInput(entry.input);
-  const inputText = formatted ?? entry.detail;
-  const duration = formatDurationMs(entry.durationMs);
+  const input = formatToolInput(entry.input) ?? undefined;
   const exit = typeof entry.exitCode === "number" && entry.exitCode !== 0 ? `exit ${entry.exitCode}` : undefined;
+  const result = entry.output ?? entry.result;
   return (
-    <li className={`worklog-row is-${state}`}>
-      <details>
-        <summary>
-          <span className={`worklog-icon is-${entry.kind}`} aria-hidden="true"><Icon name={ICONS[entry.kind]} /></span>
-          <span className="worklog-label">{entry.label}</span>
-          {entry.detail && <code className="worklog-detail">{entry.detail}</code>}
-          <span className="worklog-meta">
-            {exit && <span className="worklog-exit">{exit}</span>}
-            {duration && <span>{duration}</span>}
-            <Icon name={state === "failed" ? "x" : state === "running" ? "loader" : "check"} className={state === "running" ? "icon spin" : "icon"} />
-            <span className="sr-only">{STATE_LABEL[state]}</span>
-          </span>
-        </summary>
-        <div className="worklog-body">
-          {inputText && (
-            <div>
-              <span>Entrada{entry.toolName ? ` · ${entry.toolName}` : ""}</span>
-              {formatted && formatted !== entry.detail ? <pre>{formatted}</pre> : <code>{inputText}</code>}
-            </div>
-          )}
-          {entry.output && (
-            <div>
-              <span>Saída</span>
-              <pre>{entry.output}</pre>
-            </div>
-          )}
-          {entry.result && (
-            <div>
-              <span>Resultado</span>
-              <p>{entry.result}</p>
-            </div>
-          )}
-        </div>
-      </details>
+    <li>
+      <ToolCallCard
+        className="worklog-row"
+        name={entry.toolName ?? entry.label}
+        summary={entry.detail ?? entry.label}
+        status={entry.failed ? "error" : entry.running ? "running" : "success"}
+        icon={<Icon name={ICONS[entry.kind]} />}
+        args={input ? { entrada: input } : entry.input}
+        result={result ? (exit ? `${result}\n\n${exit}` : result) : undefined}
+        error={entry.failed ? entry.result ?? "A ferramenta falhou." : undefined}
+        duration={entry.durationMs}
+      />
     </li>
   );
 }
 
 export function WorkLog({ entries, live = false }: { entries: WorkEntry[]; live?: boolean }) {
+  const [open, setOpen] = useState(live);
   if (!entries.length) return null;
   const failed = entries.some(entry => entry.failed);
   const title = live ? "Trabalhando" : failed ? "Falhou em parte" : "Trabalhou";
   const summary = summarizeWork(entries);
   const duration = formatDurationMs(totalDurationMs(entries));
   return (
-    <details className={`worklog${live ? " is-live" : ""}${failed ? " is-failed" : ""}`} open={live || undefined}>
-      <summary className="worklog-summary">
+    <div className={`worklog${live ? " is-live" : ""}${failed ? " is-failed" : ""}${open ? " is-open" : ""}`}>
+      <button type="button" className="worklog-summary" aria-expanded={open} onClick={() => setOpen(value => !value)}>
         <span className={`worklog-mark${failed ? " failed" : live ? " live" : ""}`} aria-hidden="true">
           <Icon name={failed ? "x" : live ? "activity" : "check"} />
         </span>
         <span className="worklog-title">{title}</span>
         {summary && <span className="worklog-count">{summary}</span>}
         {duration && <span className="worklog-duration">{duration}</span>}
-        <Icon name="chevron-down" className="icon worklog-chevron" />
-      </summary>
-      <ol className="worklog-list">
-        {entries.map((entry, index) => <WorkRow key={index} entry={entry} />)}
-      </ol>
-    </details>
+        <Icon name="chevron-down" className={`icon worklog-chevron${open ? " is-open" : ""}`} />
+      </button>
+      {open && (
+        <div className="worklog-body">
+          <ol className="worklog-list">
+            {entries.map((entry, index) => <WorkRow key={index} entry={entry} />)}
+          </ol>
+        </div>
+      )}
+    </div>
   );
 }

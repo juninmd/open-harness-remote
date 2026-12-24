@@ -1,7 +1,7 @@
 export const THEMES = ["dark", "light", "midnight", "forest"] as const;
 export type ThemeName = (typeof THEMES)[number];
 
-export const THEME_COLORS: Record<ThemeName, string> = { dark: "#0f1013", light: "#f3f4f7", midnight: "#0b1019", forest: "#0a0f16" };
+export const THEME_COLORS: Record<ThemeName, string> = { dark: "#181816", light: "#f5f4ed", midnight: "#131311", forest: "#15170f" };
 
 export function isTheme(value: unknown): value is ThemeName {
   return typeof value === "string" && (THEMES as readonly string[]).includes(value);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Session as SessionRecord } from "../../server/sessions";
 import { Icon, type IconName } from "../app/Icon";
 import { api, errorMessage, postJson } from "../app/api";
@@ -34,10 +34,12 @@ import { InactiveNotice } from "./session/InactiveNotice";
 import { Inspector } from "./session/Inspector";
 import { PreviewPane } from "./session/PreviewPane";
 import { TerminalPane } from "./session/TerminalPane";
+import { PaneResizeHandle, usePaneResize } from "./session/PaneResizeHandle";
 import { VsCodeButton } from "./session/VsCodeButton";
 import { shortModel } from "./session/ModelChip";
 import { QueuedNotice } from "./session/QueuedNotice";
 import { Timeline } from "./session/Timeline";
+import { CONVERSATION_VIEW_MODES, readConversationViewMode, writeConversationViewMode, type ConversationViewMode } from "./session/conversationViewMode";
 import { TodoPanel } from "./session/TodoPanel";
 import { extractTodos } from "./session/todos";
 import { PrDialog } from "./sessions/PrDialog";
@@ -56,16 +58,16 @@ import { isUntitled } from "../app/session-title";
 import { clearUnseenSession } from "../app/session-attention";
 import { titleWithUnseen } from "../app/unseen";
 
-function useCompactLayout(): boolean {
-  const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 900px)").matches);
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
   useEffect(() => {
-    const media = window.matchMedia("(max-width: 900px)");
-    const update = () => setCompact(media.matches);
+    const media = window.matchMedia(query);
+    const update = () => setMatches(media.matches);
     update();
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
-  }, []);
-  return compact;
+  }, [query]);
+  return matches;
 }
 
 const VIEWS: { view: ViewName; label: string; aria: string; icon: IconName; title: string; hint: string }[] = [
@@ -104,6 +106,7 @@ export function Session() {
   const { auth } = useAuth();
   const { phase, session, setSession, suggestions, error, setError, reload } = useSessionRecord(id);
   const [view, setView] = useState<ViewName>("chat");
+  const [conversationViewMode, setConversationViewMode] = useState<ConversationViewMode>(() => readConversationViewMode());
   const [inspectorOpen, setInspectorOpen] = useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 1280px)").matches);
   const [navOpen, setNavOpen] = useState(false);
   const [design, setDesign] = useState(false);
@@ -114,13 +117,18 @@ export function Session() {
   const [finding, setFinding] = useState(false);
   const [activeTurnIndex, setActiveTurnIndex] = useState(0);
   const [conversationAttention, setConversationAttention] = useState(INITIAL_ATTENTION);
-  const compactLayout = useCompactLayout();
+  const compactLayout = useMediaQuery("(max-width: 900px)");
+  const desktopLayout = useMediaQuery("(min-width: 1024px)");
+  const panesRef = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const messages = useRef<HTMLDivElement>(null);
   const composerRef = useRef<ComposerHandle>(null);
   const stick = useRef(true);
   const previousTop = useRef(0);
   const previousSize = useRef(0);
+  const sidePaneView = view === "diff" || view === "preview" || view === "terminal" || view === "artifacts";
+  const panesResizable = desktopLayout && sidePaneView;
+  const paneResize = usePaneResize(panesRef, panesResizable);
 
   useKeyboardInset(root);
   useEffect(() => {
@@ -269,6 +277,10 @@ export function Session() {
 
   const toggleInspector = useCallback(() => setInspectorOpen(open => !open), []);
   const toggleDesign = useCallback(() => setDesign(enabled => !enabled), []);
+  const selectConversationViewMode = useCallback((next: ConversationViewMode) => {
+    setConversationViewMode(next);
+    writeConversationViewMode(next);
+  }, []);
 
   const terminalAvailable = auth.terminalEnabled && running;
   const toggleVisible = phase !== "invalid" && !archived && !inactive;
@@ -286,6 +298,7 @@ export function Session() {
     ...(pullRequest.canOpen ? [{ title: "Abrir PR manualmente", hint: "O agente também pode abrir sozinho pela tool create_pull_request", run: () => void pullRequest.open() }] : []),
     ...(toggleVisible ? [{ title: "Design mode da prévia", hint: "Inspecionar posição do clique no preview", run: toggleDesign }] : []),
     ...(toggleVisible ? VIEWS.filter(item => viewVisible(item.view)).map(item => ({ title: `Ver: ${item.title}`, hint: item.hint, run: () => selectView(item.view) })) : []),
+    ...CONVERSATION_VIEW_MODES.map(item => ({ title: `Modo da conversa: ${item.label}`, hint: item.hint, run: () => selectConversationViewMode(item.value) })),
   ];
   usePaletteActions(paletteActions);
 
@@ -314,6 +327,23 @@ export function Session() {
       setInterrupting(false);
     }
   }
+
+  const viewModeControl = (
+    <div id="conversation-view-mode" className="segmented view-mode-control" role="group" aria-label="Modo de visualização da conversa">
+      {CONVERSATION_VIEW_MODES.map(item => (
+        <button
+          key={item.value}
+          type="button"
+          data-view-mode={item.value}
+          aria-pressed={conversationViewMode === item.value}
+          title={item.hint}
+          onClick={() => selectConversationViewMode(item.value)}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
 
   const conversationActions = (
     <div className="conversation-actions">
@@ -355,6 +385,7 @@ export function Session() {
           {session ? <SessionMeta session={session} /> : <div id="session-meta" className="conversation-meta" />}
         </div>
         {!compactLayout && conversationActions}
+        {compactLayout && viewModeControl}
       </header>
       <div className="session-toolbar">
         <nav id="view-toggle" className="session-tabs" aria-label="Visualização da sessão" hidden={!navVisible}>
@@ -366,6 +397,7 @@ export function Session() {
           ))}
         </nav>
         {compactLayout && conversationActions}
+        {!compactLayout && viewModeControl}
         <div className="session-toolbar-meta">
           {(running || usage) && <SessionContextMeter usage={usage} model={model} />}
           <button id="find-messages" type="button" className="icon-button" hidden={view !== "chat" || phase !== "ready"} aria-pressed={finding} aria-label="Buscar na conversa" title="Buscar na conversa (Ctrl+F)" onClick={() => setFinding(open => !open)}><Icon name="search" /></button>
@@ -373,14 +405,14 @@ export function Session() {
       </div>
       <p id="error" role="alert" hidden={!error}>{error}</p>
       {attention.notice && (
-        <p id="attention-notice" role="status" className="mx-4 mt-2 mb-0 flex items-center justify-between gap-2 rounded-[0.8rem] border border-line bg-surface-2 px-3 py-2 text-[0.8125rem]">
+        <p id="attention-notice" role="status" className="mx-4 mt-2 mb-0 flex items-center justify-between gap-2 rounded-[0.8rem] border border-line bg-surface-2 px-3 py-2 text-caption">
           <span>{attention.notice.text}</span>
           <button type="button" className="button ghost small" onClick={attention.dismiss}>Fechar</button>
         </p>
       )}
 
       <div className="conversation-body">
-      <div id="panes" className="session-panes" data-view={view}>
+      <div id="panes" ref={panesRef} className="session-panes" data-view={view} data-resizable={panesResizable ? "true" : undefined} data-resizing={paneResize.resizing ? "true" : undefined} style={panesResizable ? ({ "--side-pane-width": `${paneResize.width}px` } as CSSProperties) : undefined}>
         <section id="chat-pane" className="chat-pane" aria-label="Conversa">
           {compactLayout && <TodoPanel todos={todos} />}
           <div className="messages-wrap">
@@ -417,6 +449,7 @@ export function Session() {
                   artifacts={artifactState.artifacts}
                   onOpenArtifact={openArtifact}
                   activeArtifactSlug={view === "artifacts" ? artifactState.selectedSlug : undefined}
+                  viewMode={conversationViewMode}
                 /> : null}
               </div>
             </div>
@@ -455,6 +488,16 @@ export function Session() {
             onSent={async () => { await Promise.all([refresh(), refreshTurns()]); void refreshContext(); }}
           />
         </section>
+
+        {panesResizable && (
+          <PaneResizeHandle
+            value={paneResize.width}
+            bounds={paneResize.bounds}
+            dragging={paneResize.resizing}
+            onResize={paneResize.resize}
+            onDraggingChange={paneResize.setResizing}
+          />
+        )}
 
         <TerminalPane sessionId={id} wanted={view === "terminal" || view === "both" || view === "split"} />
         <PreviewPane sessionId={id} hidden={archived} view={view} design={design} onToggleDesign={toggleDesign} onError={showError} />

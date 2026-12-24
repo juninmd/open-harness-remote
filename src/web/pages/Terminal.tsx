@@ -95,13 +95,17 @@ export function TerminalPage() {
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    const mono = getComputedStyle(document.documentElement).getPropertyValue("--sn-font-mono").trim()
+    const rootStyle = getComputedStyle(document.documentElement);
+    const mono = rootStyle.getPropertyValue("--sn-font-mono").trim()
       || '"JetBrains Mono", ui-monospace, monospace';
+    const rootPx = parseFloat(rootStyle.fontSize) || 16;
+    const fontSize = Math.round((parseFloat(rootStyle.getPropertyValue("--fs-mono")) || 0.8125) * rootPx);
+    const lineHeight = parseFloat(rootStyle.getPropertyValue("--lh-terminal")) || 1.25;
     const terminal = new Terminal({
       cursorBlink: true,
-      fontSize: 13,
+      fontSize,
       fontFamily: mono,
-      lineHeight: 1.25,
+      lineHeight,
       scrollback: 4000,
       theme: terminalTheme,
     });
@@ -113,7 +117,7 @@ export function TerminalPage() {
 
     // xterm measures cell boxes when it opens; re-measure once the web font is ready.
     let disposed = false;
-    void document.fonts.load('13px "JetBrains Mono"', "0123456789")
+    void document.fonts.load(`${fontSize}px "JetBrains Mono"`, "0123456789")
       .catch(() => undefined)
       .then(() => document.fonts.ready)
       .then(() => {

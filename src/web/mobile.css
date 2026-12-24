@@ -14,7 +14,7 @@
 
 .palette-input input:focus { box-shadow: none; }
 .palette-input:focus-within { box-shadow: inset 0 -2px 0 var(--accent); }
-kbd { font-family: var(--mono); font-size: var(--text-meta); padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); color: var(--text-muted); }
+kbd { font-family: var(--mono); font-size: var(--fs-mono); padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface-2); color: var(--text-muted); }
 
 .terminal-topbar .tone-live .status-dot { background: #46f0c1; }
 .terminal-topbar .tone-busy .status-dot { background: #5cc8ff; }
@@ -36,13 +36,13 @@ kbd { font-family: var(--mono); font-size: var(--text-meta); padding: 1px 5px; b
 @media (pointer: coarse) {
   /* Keyboard hints mean nothing on touch. */
   .diff-shortcuts { display: none; }
-  input:not([type="checkbox"]):not([type="radio"]), select, textarea, .composer textarea { font-size: 16px; }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea, .composer textarea { font-size: var(--fs-touch); }
   .icon-button { width: 2.75rem; height: 2.75rem; }
   .button { min-height: 2.75rem; }
   .button.small, .composer-buttons .button, .preview-toolbar .button, .diff-toolbar .button, .model-pill, .diff-file, .diff-toggle, .rewind-button { min-height: 2.75rem; }
   .segmented button { min-height: 2.75rem; min-width: 2.75rem; }
   .session-tabs button { min-height: 2.75rem; }
-  .sidebar-item, .sidebar-new, .sidebar-search { min-height: 2.75rem; }
+  .sidebar-item, .sidebar-new, .sidebar-search, .sidebar-session { min-height: 2.75rem; }
   .sidebar-push .sidebar-item { min-height: 2.75rem; }
   .settings-nav a { min-height: 2.75rem; min-width: 2.75rem; }
   .message-actions .icon-button { width: 2.75rem; height: 2.75rem; }
@@ -51,7 +51,7 @@ kbd { font-family: var(--mono); font-size: var(--text-meta); padding: 1px 5px; b
   .board-chip, .board-card-move select, .queue-card button, .diff-viewed, .composer-editing-bar .button, .conversation-find button, .diff-find .icon-button, .prompt-stash .icon-button, .stash-header .icon-button { min-height: 2.75rem; }
   .board-card-move select { min-width: 2.75rem; }
   .terminal-keys { display: flex; gap: 6px; overflow-x: auto; padding: 6px 2px calc(6px + env(safe-area-inset-bottom)); scrollbar-width: none; }
-  .terminal-keys button { flex: none; min-width: 2.75rem; min-height: 2.75rem; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface-2); color: var(--text); font: 0.8125rem var(--mono); }
+  .terminal-keys button { flex: none; min-width: 2.75rem; min-height: 2.75rem; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface-2); color: var(--text); font: var(--fw-regular) var(--fs-mono) / var(--lh-mono) var(--mono); }
   .md-code-copy, .md-code-fold-toggle, .md-table-copy, .md-table-download, .md-table-format { min-height: 2.75rem; }
   .question-option { min-height: 2.75rem; align-items: center; }
   .terminal-keys button:active { background: var(--surface-3); }
@@ -89,7 +89,7 @@ kbd { font-family: var(--mono); font-size: var(--text-meta); padding: 1px 5px; b
   }
   .md-table:has(table > tbody > tr > td:nth-child(2):last-child) tr:last-child { border-bottom: 0; }
   .md-table:has(table > tbody > tr > td:nth-child(2):last-child) td { display: block; padding: 0; border: 0; max-width: none; }
-  .md-table:has(table > tbody > tr > td:nth-child(2):last-child) td:first-child { color: var(--text); font-weight: 600; white-space: normal; }
+  .md-table:has(table > tbody > tr > td:nth-child(2):last-child) td:first-child { color: var(--text); font-weight: var(--fw-semibold); white-space: normal; }
   .md-table:has(table > tbody > tr > td:nth-child(2):last-child) table,
   .md-table:has(table > tbody > tr > td:nth-child(2):last-child) tbody { border: 0; }
 }
@@ -110,7 +110,10 @@ kbd { font-family: var(--mono); font-size: var(--text-meta); padding: 1px 5px; b
   .diff-toolbar { padding: 8px 10px; }
   .diff-toolbar .muted { max-width: 42%; }
   .diff-status { padding-inline: 10px; }
-  .diff-body { font-size: var(--text-meta); }
+  .diff-body { font-size: var(--fs-caption); }
   .diff-comment { grid-template-columns: minmax(0, 1fr); padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
   .diff-comment .button { width: 100%; }
+  .palette-backdrop { padding: 5vh 0.65rem 0.65rem; }
+  .palette { max-height: calc(100dvh - 6vh - 0.65rem); border-radius: 0.85rem; }
+  .palette-list button.palette-session { gap: 0.45rem; }
 }

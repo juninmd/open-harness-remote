@@ -5,6 +5,7 @@ import { Icon, type IconName } from "./Icon";
 import { usePalette } from "./palette";
 import { PushToggle } from "./PushToggle";
 import { Link, useLocation } from "./router";
+import { SidebarSessions } from "./SidebarSessions";
 
 export type NavKey = "sessions" | "board" | "inbox" | "pull-requests" | "settings" | "mobile";
 
@@ -65,6 +66,7 @@ export function AppSidebar({ active, open, onClose }: { active: NavKey; open: bo
           </div>
         ))}
       </nav>
+      <SidebarSessions onClose={onClose} />
       <div className="sidebar-spacer" />
       <div className="sidebar-footer">
         <button type="button" className="sidebar-search" aria-label="Abrir paleta de comandos (Ctrl+K)" onClick={() => { onClose(); palette.open(); }}>

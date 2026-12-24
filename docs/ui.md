@@ -6,7 +6,7 @@ A interface web foi reescrita em 2026 com a arquitetura de layout e a linguagem 
 
 - **Shell coeso.** Sidebar de 248 px com marca, ação principal "Nova sessão", navegação agrupada (Trabalho / Sistema), busca `Ctrl K`, status do Kubernetes e saída. No celular a sidebar vira drawer acessível pelo botão de menu da topbar; o mesmo componente `Shell` atende todas as páginas, com título grande (`PageHeader`) na área de conteúdo e breadcrumb curto na topbar.
 - **Cor com significado.** O tema padrão usa fundo `#14171c`, painéis `#191e25`, bordas `#2d3744`, texto `#e8eef5` e acento menta `#87d9c2`; claro, meia-noite e floresta derivam a mesma estrutura de tokens. Verde indica executor vivo, âmbar indica espera/autorização, azul indica preparação e vermelho indica erro. O mesmo vocabulário aparece na lista, na conversa e nos PRs.
-- **Densidade legível.** O corpo usa 14 px, metadados ficam no piso de 13 px (sem rótulos em caixa alta espaçada), a conversa fica centrada num limite de 52 rem e os painéis secundários (inspector, terminal, diff, browser) são contexto recolhível em vez de disputar espaço.
+- **Densidade legível.** O corpo usa 15 px (`--fs-body`), metadados ficam no piso de 13 px (`--fs-caption`, sem rótulos em caixa alta espaçada), a conversa fica centrada num limite de 52 rem e os painéis secundários (inspector, terminal, diff, browser) são contexto recolhível em vez de disputar espaço.
 - **Movimento discreto.** Transições de 150–220 ms, pulso apenas no estado vivo e respeito total a `prefers-reduced-motion`.
 
 ## Telas

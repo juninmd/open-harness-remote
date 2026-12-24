@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, errorMessage, postJson } from "./api";
+import { BrandMark } from "./BrandMark";
 import { Icon } from "./Icon";
 import { applyTheme, isTheme } from "./theme";
 
@@ -104,7 +105,7 @@ export function LoginPanel() {
   return (
     <section className="auth-card" aria-labelledby="login-title">
       <div className="auth-brand">
-        <span className="auth-mark" aria-hidden="true"><Icon name="logo" /></span>
+        <span className="auth-mark" aria-hidden="true"><BrandMark /></span>
         <span className="auth-brand-copy"><strong>Harness</strong><small>remote</small></span>
       </div>
       <h2 id="login-title">Entre no seu workspace</h2>

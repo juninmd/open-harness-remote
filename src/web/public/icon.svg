@@ -1,13 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Harness Remote">
   <defs>
-    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#9da8ff"/>
-      <stop offset="1" stop-color="#6d7cff"/>
+    <linearGradient id="hr-tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c05a35"/>
+      <stop offset="1" stop-color="#963b20"/>
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="120" fill="#08090b"/>
-  <rect x="88" y="88" width="336" height="336" rx="96" fill="url(#mark)" opacity=".16"/>
-  <path d="M150 168a24 24 0 0 1 24-24h164a24 24 0 0 1 24 24v132a24 24 0 0 1-24 24H174a24 24 0 0 1-24-24Z" fill="none" stroke="url(#mark)" stroke-width="20"/>
-  <path d="M192 212h128M192 256h92M192 300h56" stroke="#eef0f4" stroke-width="20" stroke-linecap="round"/>
-  <path d="m294 298 20 20 38-46" fill="none" stroke="#41d99a" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect width="512" height="512" rx="116" fill="url(#hr-tile)"/>
+  <g fill="none" stroke="#fbf2e2" stroke-width="62" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M165 113 301 215 165 317"/>
+    <path d="M196 400h150" stroke-width="62"/>
+  </g>
+  <g fill="none" stroke="#f4bc76" stroke-width="38" stroke-linecap="round">
+    <path d="M320 108a184 184 0 0 1 117 181"/>
+  </g>
+  <circle cx="437" cy="289" r="30" fill="#f4bc76"/>
 </svg>

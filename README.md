@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="src/web/brand/logotype-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="src/web/brand/logotype-light.svg">
+    <img src="src/web/brand/logotype-light.svg" alt="Harness Remote" width="520">
+  </picture>
+</p>
+
 # Harness Remote
 
 [![CI](https://github.com/juninmd/open-harness-remote/actions/workflows/ci.yml/badge.svg)](https://github.com/juninmd/open-harness-remote/actions/workflows/ci.yml)

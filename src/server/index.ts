@@ -425,7 +425,7 @@ const sessionAutomation = new SessionAutomation({
   store: automationStore,
   getSession: (id, owner) => sessions.get(id, owner),
   resume: async (id, owner) => {
-    const session = await sessions.change(id, "resume", owner);
+    const session = await sessions.change(id, "resume", owner, true);
     void reconcile();
     return session;
   },

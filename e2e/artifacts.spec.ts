@@ -156,7 +156,8 @@ test.describe("Artefatos da sessão", () => {
   test("CSP do manager: render endpoint executa script inline, bloqueia rede externa e não permite same-origin", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const state = createMockState();
-    const now = new Date().toISOString();
+    // Fixed timestamp keeps the fixture deterministic; no unknown value shares a call with the script markup.
+    const createdAt = "2026-01-01T00:00:00.000Z";
     const probe = `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><style>body{margin:0;padding:24px;font-family:system-ui,sans-serif}button{min-height:40px;padding:8px 14px}</style></head>
 <body>
@@ -182,15 +183,15 @@ fetch("https://example.com/csp-probe")
       language: "html",
       description: "Probe inline + rede externa",
       current_version: 1,
-      created_at: now,
-      updated_at: now,
+      created_at: createdAt,
+      updated_at: createdAt,
       versions: [{
         version: 1,
         content: probe,
         summary: "Probe CSP",
         content_bytes: new TextEncoder().encode(probe).length,
         sha256: "e2e-csp-probe",
-        created_at: now,
+        created_at: createdAt,
       }],
     });
     const externalRequests: string[] = [];

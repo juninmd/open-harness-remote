@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { playAlertSound } from "../../app/browser-alerts";
 import { clearUnseen, markUnseen } from "../../app/unseen";
 import { attentionChannel, attentionMessage, type AttentionEvent } from "./attention";
 
@@ -31,6 +32,7 @@ export function useSessionAttention(input: {
     });
     if (channel === "none") return;
     markUnseen(sessionId);
+    playAlertSound(status === "approval" ? "approval" : "finished");
     const text = `A sessão ${attentionMessage(status)}.`;
     if (channel === "in-app") {
       setNotice({ sessionId, title: latestTitle.current, text });

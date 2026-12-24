@@ -3,6 +3,7 @@ import { AuthProvider, LoginPanel, useAuth } from "./app/auth";
 import { PaletteProvider } from "./app/palette";
 import { useLocation } from "./app/router";
 import { lazyPage } from "./app/lazyPage";
+import { AlertBadge } from "./app/AlertBadge";
 import { ConnectionNotice } from "./app/ConnectionNotice";
 import { PwaPrompts } from "./pwa/PwaPrompts";
 
@@ -33,6 +34,7 @@ export function App() {
     <AuthProvider>
       <PaletteProvider>
         <Routes />
+        <AlertBadge />
         <PwaPrompts />
         <ConnectionNotice />
       </PaletteProvider>

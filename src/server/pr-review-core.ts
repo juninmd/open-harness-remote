@@ -195,36 +195,80 @@ export class PrReviewEngine {
   clear(): void { this.reviewed.clear(); }
 }
 
-function escapeRegex(value: string): string {
-  return value.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+type GlobToken =
+  | { kind: "literal"; value: string }
+  | { kind: "any" }
+  | { kind: "star" }
+  | { kind: "globstar" }
+  | { kind: "globstarSlash" };
+
+function tokenizeGlob(pattern: string): GlobToken[] {
+  const tokens: GlobToken[] = [];
+  for (let index = 0; index < pattern.length; index++) {
+    const char = pattern[index]!;
+    if (char === "*") {
+      if (pattern[index + 1] === "*") {
+        index++;
+        if (pattern[index + 1] === "/") {
+          index++;
+          tokens.push({ kind: "globstarSlash" });
+        } else {
+          tokens.push({ kind: "globstar" });
+        }
+      } else {
+        tokens.push({ kind: "star" });
+      }
+    } else if (char === "?") {
+      tokens.push({ kind: "any" });
+    } else {
+      tokens.push({ kind: "literal", value: char });
+    }
+  }
+  return tokens;
 }
 
 /** Minimal glob matcher supporting `**`, `*` and `?` over POSIX paths. */
 export function matchesPathPattern(path: string, pattern: string): boolean {
   const normalizedPath = path.replace(/^\.\//, "");
   const normalizedPattern = pattern.replace(/^\.\//, "");
-  let regex = "";
-  for (let index = 0; index < normalizedPattern.length; index++) {
-    const char = normalizedPattern[index]!;
-    if (char === "*") {
-      if (normalizedPattern[index + 1] === "*") {
-        index++;
-        if (normalizedPattern[index + 1] === "/") {
-          index++;
-          regex += "(?:.*/)?";
-        } else {
-          regex += ".*";
-        }
-      } else {
-        regex += "[^/]*";
+  const tokens = tokenizeGlob(normalizedPattern);
+  const length = normalizedPath.length;
+  let reachable = new Uint8Array(length + 1);
+  reachable[0] = 1;
+
+  for (const token of tokens) {
+    const next = new Uint8Array(length + 1);
+    if (token.kind === "literal") {
+      for (let index = 0; index < length; index++) {
+        if (reachable[index] && normalizedPath[index] === token.value) next[index + 1] = 1;
       }
-    } else if (char === "?") {
-      regex += "[^/]";
+    } else if (token.kind === "any") {
+      for (let index = 0; index < length; index++) {
+        if (reachable[index] && normalizedPath[index] !== "/") next[index + 1] = 1;
+      }
+    } else if (token.kind === "star") {
+      for (let index = 0; index <= length; index++) {
+        if (reachable[index]) next[index] = 1;
+        if (next[index] && index < length && normalizedPath[index] !== "/") next[index + 1] = 1;
+      }
+    } else if (token.kind === "globstar") {
+      for (let index = 0; index <= length; index++) {
+        if (reachable[index]) next[index] = 1;
+        if (next[index] && index < length) next[index + 1] = 1;
+      }
     } else {
-      regex += escapeRegex(char);
+      let reachableBefore = false;
+      for (let index = 0; index <= length; index++) {
+        if (index > 0 && normalizedPath[index - 1] === "/" && reachableBefore) next[index] = 1;
+        if (reachable[index]) {
+          next[index] = 1;
+          reachableBefore = true;
+        }
+      }
     }
+    reachable = next;
   }
-  return new RegExp(`^${regex}$`).test(normalizedPath);
+  return reachable[length] === 1;
 }
 
 function matchesAny(path: string, patterns: string[]): boolean {

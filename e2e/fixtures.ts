@@ -1,6 +1,8 @@
 import type { Page } from "@playwright/test";
 import type { PendingQuestion } from "../src/shared/questions";
 import type { AgentMemory } from "../src/server/memories";
+import type { Routine } from "../src/server/routines";
+import { ROUTINE_TEMPLATES, type RoutineTemplate } from "../src/server/routine-templates";
 
 export type MockSession = {
   id: string;
@@ -46,6 +48,8 @@ export type MockApiState = {
   questions: PendingQuestion[];
   memories: AgentMemory[];
   goals: MockGoal[];
+  routines: Routine[];
+  routineTemplates: RoutineTemplate[];
   mutations: MockMutation[];
   working: boolean;
 };
@@ -206,6 +210,63 @@ export function createMockState(): MockApiState {
         updatedAt: new Date(now - 2 * 3_600_000).toISOString(),
       },
     ],
+    routines: [
+      {
+        id: "66666666-6666-4666-8666-666666666666",
+        environmentId: "e2e",
+        ownerId: "github:e2e",
+        title: "Higiene de dependências e segurança",
+        prompt: "Revise as dependências e os avisos de segurança do repositório.",
+        repositoryUrl: "https://github.com/acme/site.git",
+        defaultBranch: "main",
+        cronExpression: "0 7 * * 2",
+        openPr: true,
+        priority: "medium",
+        enabled: true,
+        deadlineAt: null,
+        lastRunAt: new Date(now - 2 * 3_600_000).toISOString(),
+        nextRunAt: new Date(now + 24 * 3_600_000).toISOString(),
+        createdAt: new Date(now - 7 * 86_400_000).toISOString(),
+        updatedAt: new Date(now - 2 * 3_600_000).toISOString(),
+      },
+      {
+        id: "77777777-7777-4777-8777-777777777777",
+        environmentId: "e2e",
+        ownerId: "github:e2e",
+        title: "Atualizar documentação desatualizada",
+        prompt: "Revise README e guias contra o código atual.",
+        repositoryUrl: "https://github.com/acme/site.git",
+        defaultBranch: "main",
+        cronExpression: "0 10 * * 3",
+        openPr: true,
+        priority: "low",
+        enabled: false,
+        deadlineAt: null,
+        lastRunAt: new Date(now - 3 * 86_400_000).toISOString(),
+        nextRunAt: null,
+        createdAt: new Date(now - 14 * 86_400_000).toISOString(),
+        updatedAt: new Date(now - 3 * 86_400_000).toISOString(),
+      },
+      {
+        id: "88888888-8888-4888-8888-888888888888",
+        environmentId: "e2e",
+        ownerId: "github:e2e",
+        title: "Triagem de testes instáveis",
+        prompt: "Analise os resultados recentes de CI e estabilize testes intermitentes.",
+        repositoryUrl: "https://github.com/acme/api.git",
+        defaultBranch: "main",
+        cronExpression: "0 9 * * 1-5",
+        openPr: false,
+        priority: "high",
+        enabled: true,
+        deadlineAt: null,
+        lastRunAt: new Date(now - 45 * 60_000).toISOString(),
+        nextRunAt: new Date(now + 6 * 3_600_000).toISOString(),
+        createdAt: new Date(now - 2 * 86_400_000).toISOString(),
+        updatedAt: new Date(now - 45 * 60_000).toISOString(),
+      },
+    ],
+    routineTemplates: ROUTINE_TEMPLATES.map(template => ({ ...template })),
     mutations: [],
     working: true,
   };
@@ -263,7 +324,13 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
     if (path.startsWith("/api/prompts")) return json({ prompt: { id: "custom-1", title: "Novo", description: "", content: "texto", category: "", builtin: false } });
     if (path === "/api/settings/test/telegram") return json({ ok: true });
     if (path === "/api/mcp/catalog") return json({ policy: "open", items: [], configured: {} });
-    if (path === "/api/github/repositories" || path === "/api/gitlab/repositories") return json({ repositories: [] });
+    if (path === "/api/github/repositories") return json({ repositories: [
+      { fullName: "acme/site", defaultBranch: "main", private: false },
+      { fullName: "acme/api", defaultBranch: "main", private: true },
+    ] });
+    if (path === "/api/gitlab/repositories") return json({ repositories: [
+      { fullName: "acme/tools", defaultBranch: "main", private: false },
+    ] });
     if (path === "/api/push/key") return json({ enabled: false, publicKey: null, subscriptions: 0 });
     if (path === "/api/repository/branches") return json({ branches: ["main"] });
     if (path === "/api/metrics/ci" && method === "GET") {
@@ -336,6 +403,89 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
         state.goals = state.goals.filter(item => item.id !== goal.id);
         return json({ ok: true });
       }
+    }
+
+    if (path === "/api/routines/templates" && method === "GET") return json({ templates: state.routineTemplates });
+    if (path === "/api/routines" && method === "GET") return json(state.routines);
+    if (path === "/api/routines" && method === "POST") {
+      const fields = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
+      const repository = String(fields.repository ?? "").trim();
+      const title = String(fields.title ?? "").trim();
+      const prompt = String(fields.prompt ?? "").trim();
+      const cronExpression = String(fields.cronExpression ?? "").trim();
+      if (!repository || !title || !prompt || !cronExpression) {
+        return json({ error: "Informe repositório, título, expressão cron e prompt da rotina." }, 400);
+      }
+      const repositoryUrl = repository.startsWith("github:")
+        ? `https://github.com/${repository.slice("github:".length)}.git`
+        : repository.startsWith("gitlab:")
+          ? `https://gitlab.com/${repository.slice("gitlab:".length)}.git`
+          : repository;
+      const nowIso = new Date().toISOString();
+      const priorities = ["none", "low", "medium", "high", "urgent"];
+      const routine: Routine = {
+        id: `60000000-0000-4000-8000-${String(state.routines.length + 1).padStart(12, "0")}`,
+        environmentId: "e2e",
+        ownerId: "github:e2e",
+        title,
+        prompt,
+        repositoryUrl,
+        defaultBranch: "main",
+        cronExpression,
+        openPr: fields.openPr === true,
+        priority: priorities.includes(String(fields.priority)) ? fields.priority as Routine["priority"] : "none",
+        enabled: fields.enabled !== false,
+        deadlineAt: null,
+        lastRunAt: null,
+        nextRunAt: new Date(Date.now() + 3_600_000).toISOString(),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      state.routines.unshift(routine);
+      return json(routine, 201);
+    }
+    const routineRunNow = /^\/api\/routines\/([^/]+)\/run-now$/.exec(path);
+    if (routineRunNow && method === "POST") {
+      const routine = state.routines.find(item => item.id === routineRunNow[1]);
+      if (!routine) return json({ error: "Rotina não encontrada." }, 404);
+      const nowIso = new Date().toISOString();
+      routine.lastRunAt = nowIso;
+      routine.updatedAt = nowIso;
+      routine.nextRunAt = new Date(Date.now() + 3_600_000).toISOString();
+      return json({ ...session(), title: routine.title }, 202);
+    }
+    const routineSchedule = /^\/api\/routines\/([^/]+)\/schedule$/.exec(path);
+    if (routineSchedule && method === "PUT") {
+      const routine = state.routines.find(item => item.id === routineSchedule[1]);
+      if (!routine) return json({ error: "Rotina não encontrada." }, 404);
+      const fields = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
+      if (typeof fields.cronExpression === "string" && fields.cronExpression.trim()) routine.cronExpression = fields.cronExpression.trim();
+      if (typeof fields.enabled === "boolean") routine.enabled = fields.enabled;
+      routine.updatedAt = new Date().toISOString();
+      return json(routine);
+    }
+    const routineRoute = /^\/api\/routines\/([^/]+)$/.exec(path);
+    if (routineRoute && method === "PUT") {
+      const routine = state.routines.find(item => item.id === routineRoute[1]);
+      if (!routine) return json({ error: "Rotina não encontrada." }, 404);
+      const fields = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
+      if (typeof fields.enabled === "boolean") routine.enabled = fields.enabled;
+      if (typeof fields.title === "string" && fields.title.trim()) routine.title = fields.title.trim();
+      if (typeof fields.prompt === "string" && fields.prompt.trim()) routine.prompt = fields.prompt.trim();
+      if (typeof fields.cronExpression === "string" && fields.cronExpression.trim()) routine.cronExpression = fields.cronExpression.trim();
+      if (typeof fields.openPr === "boolean") routine.openPr = fields.openPr;
+      if (typeof fields.priority === "string" && ["none", "low", "medium", "high", "urgent"].includes(fields.priority)) {
+        routine.priority = fields.priority as Routine["priority"];
+      }
+      if (!routine.enabled) routine.nextRunAt = null;
+      else if (!routine.nextRunAt) routine.nextRunAt = new Date(Date.now() + 3_600_000).toISOString();
+      routine.updatedAt = new Date().toISOString();
+      return json(routine);
+    }
+    if (routineRoute && method === "DELETE") {
+      const before = state.routines.length;
+      state.routines = state.routines.filter(item => item.id !== routineRoute[1]);
+      return before === state.routines.length ? json({ error: "Rotina não encontrada." }, 404) : json({ ok: true });
     }
 
     if (path === "/api/sessions" && method === "GET") {

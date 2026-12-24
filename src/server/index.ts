@@ -42,6 +42,7 @@ import { PrAutomation } from "./pr-automation";
 import { ClosedPullRequests, pollablePullRequests, publishRefusal } from "./closed-pull-requests";
 import { ConflictResolver } from "./conflict-resolver";
 import { Routines, parseRoutineCreate, parseRoutinePatch, type Routine } from "./routines";
+import { ROUTINE_TEMPLATES } from "./routine-templates";
 import { RoutineRunner } from "./routine-runner";
 import { parseGitHubSlug } from "./ci-monitor";
 import { CiMetrics } from "./ci-metrics";
@@ -914,6 +915,9 @@ Bun.serve<SessionSocket>({
           await ciMetrics.summary({ ...(repository ? { repository } : {}), windowDays, now: new Date() }),
           { headers: { "Cache-Control": "no-store" } },
         );
+      }
+      if (request.method === "GET" && url.pathname === "/api/routines/templates") {
+        return Response.json({ templates: ROUTINE_TEMPLATES }, { headers: { "Cache-Control": "no-store" } });
       }
       if (request.method === "GET" && url.pathname === "/api/automation/reactions") {
         return Response.json({ defaults: DEFAULT_REACTIONS, events: REACTION_EVENTS_DOC }, { headers: { "Cache-Control": "no-store" } });

@@ -7,7 +7,17 @@ import { join } from "node:path";
  * image (deploy/validate-workspace.ts) and in unit tests.
  */
 
-export type ValidationCommandSource = "workflow" | "package_json" | "detected";
+export type ValidationCommandSource = "verify" | "workflow" | "package_json" | "detected";
+
+export const VERIFY_FILE_CANDIDATES = ["verify.md", ".opencode/verify.md", "docs/verify.md"] as const;
+const VERIFY_COMMAND_FENCE_LANGS = new Set(["bash", "sh", "shell"]);
+const MAX_VERIFY_COMMANDS = 20;
+const MAX_VERIFY_COMMAND_LENGTH = 500;
+const MAX_VERIFY_CHECKLIST_ITEMS = 30;
+const MAX_VERIFY_CHECKLIST_ITEM_LENGTH = 200;
+const MAX_VERIFY_URL_LENGTH = 500;
+const MAX_VERIFY_PATH_LENGTH = 200;
+const VERIFY_CHECKLIST_HEADING = /(checklist|edge[\s-]?cases?|casos?[\s-]?limite)/i;
 
 export interface ValidationCommand {
   name: string;
@@ -24,6 +34,21 @@ export interface ValidationCommandResult extends ValidationCommand {
   durationMs: number;
 }
 
+export interface ParsedVerifyDocument {
+  commands: ValidationCommand[];
+  checklist: string[];
+  previewUrl?: string;
+  healthcheckPath?: string;
+}
+
+export interface ValidationPlan {
+  source: string;
+  commands: ValidationCommand[];
+  checklist: string[];
+  previewUrl?: string;
+  healthcheckPath?: string;
+}
+
 export interface ValidationRunResult {
   passed: boolean;
   skipped: boolean;
@@ -32,6 +57,10 @@ export interface ValidationRunResult {
   results: ValidationCommandResult[];
   durationMs: number;
   ranAt: string;
+  source?: string;
+  checklist?: string[];
+  previewUrl?: string;
+  healthcheckPath?: string;
 }
 
 export class ValidationDiscoveryError extends Error {}
@@ -102,6 +131,126 @@ function detectPackageManagerScriptCommand(scriptName: string, packageManager?: 
   if (packageManager?.startsWith("yarn")) return `yarn ${scriptName}`;
   if (packageManager?.startsWith("npm")) return `npm run ${scriptName}`;
   return `bun run ${scriptName}`;
+}
+
+function normalizeVerifyCommand(raw: string): string | undefined {
+  const command = raw.trim().replace(/^\$\s+/, "");
+  if (!command || command.startsWith("#")) return undefined;
+  if (command.length > MAX_VERIFY_COMMAND_LENGTH) return undefined;
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(command)) return undefined;
+  return command;
+}
+
+function truncateVerifyChecklistItem(value: string): string {
+  const clean = value.replace(/\s+/g, " ").trim();
+  return clean.length > MAX_VERIFY_CHECKLIST_ITEM_LENGTH
+    ? `${clean.slice(0, MAX_VERIFY_CHECKLIST_ITEM_LENGTH - 1)}…`
+    : clean;
+}
+
+function parseVerifyPreviewUrl(text: string): string | undefined {
+  const match = text.match(/(?:preview(?:\s+url)?|preview_url|url\s+de\s+preview|app\s+url)\s*[:=]\s*[`"']?(https?:\/\/[^\s`"'<>)\]]+)/i);
+  if (!match?.[1]) return undefined;
+  const raw = match[1].replace(/[.,;:]+$/, "");
+  if (raw.length > MAX_VERIFY_URL_LENGTH) return undefined;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+    if (url.username || url.password) return undefined;
+    return raw;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseVerifyHealthcheckPath(text: string): string | undefined {
+  const match = text.match(/(?:health\s*check(?:\s+path)?|healthcheck(?:\s+path)?|health\s+endpoint|health\s+path|caminho\s+de\s+healthcheck)\s*[:=]\s*[`"']?(\/[^\s`"'<>)\]]*)/i);
+  if (!match?.[1]) return undefined;
+  const path = match[1].replace(/[.,;:]+$/, "");
+  if (!path.startsWith("/") || path.length > MAX_VERIFY_PATH_LENGTH) return undefined;
+  return path;
+}
+
+export function parseVerifyDocument(text: string): ParsedVerifyDocument {
+  const commands: ValidationCommand[] = [];
+  const checklist: string[] = [];
+  let previewUrl: string | undefined;
+  let healthcheckPath: string | undefined;
+  let inFence = false;
+  let fenceLang = "";
+  let fenceLines: string[] = [];
+  let checklistHeadingLevel: number | undefined;
+
+  const addCommand = (raw: string) => {
+    if (commands.length >= MAX_VERIFY_COMMANDS) return;
+    const command = normalizeVerifyCommand(raw);
+    if (!command || commands.some(item => item.command === command)) return;
+    commands.push({ name: `verify_${commands.length + 1}`, command, source: "verify" });
+  };
+  const addChecklistItem = (raw: string) => {
+    if (checklist.length >= MAX_VERIFY_CHECKLIST_ITEMS) return;
+    const item = truncateVerifyChecklistItem(raw);
+    if (!item || checklist.includes(item)) return;
+    checklist.push(item);
+  };
+  const processFence = () => {
+    if (!VERIFY_COMMAND_FENCE_LANGS.has(fenceLang)) return;
+    for (const line of fenceLines) addCommand(line);
+  };
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (inFence) {
+      if (/^```/.test(line)) {
+        processFence();
+        inFence = false;
+        fenceLang = "";
+        fenceLines = [];
+      } else {
+        fenceLines.push(rawLine);
+      }
+      continue;
+    }
+    const fenceMatch = /^```\s*([^\s`]*)/.exec(line);
+    if (fenceMatch) {
+      inFence = true;
+      fenceLang = (fenceMatch[1] ?? "").toLowerCase();
+      fenceLines = [];
+      continue;
+    }
+    if (line.length > 0) {
+      previewUrl ??= parseVerifyPreviewUrl(line);
+      healthcheckPath ??= parseVerifyHealthcheckPath(line);
+    }
+    const heading = /^(#{1,6})\s+(.+?)\s*#*$/.exec(line);
+    if (heading) {
+      const level = heading[1]!.length;
+      if (VERIFY_CHECKLIST_HEADING.test(heading[2]!)) checklistHeadingLevel = level;
+      else if (checklistHeadingLevel !== undefined && level <= checklistHeadingLevel) checklistHeadingLevel = undefined;
+      continue;
+    }
+    const checkbox = /^[-*]\s+\[[ xX]\]\s+(.+)$/.exec(line);
+    if (checkbox) {
+      addChecklistItem(checkbox[1]!);
+      continue;
+    }
+    if (checklistHeadingLevel !== undefined) {
+      const item = /^(?:[-*]|\d+[.)])\s+(.+)$/.exec(line);
+      if (item) {
+        addChecklistItem(item[1]!);
+        continue;
+      }
+    }
+    const explicit = /^\$\s+(.+)$/.exec(line);
+    if (explicit) addCommand(explicit[1]!);
+  }
+
+  return {
+    commands,
+    checklist,
+    ...(previewUrl ? { previewUrl } : {}),
+    ...(healthcheckPath ? { healthcheckPath } : {}),
+  };
 }
 
 export function parsePackageJsonCommands(packageJsonText: string): ValidationCommand[] {
@@ -185,56 +334,97 @@ export function installCommandName(lockfile: string): string {
   return LOCKFILE_COMMAND_NAMES[lockfile] ?? "install";
 }
 
-async function detectAdditionalCommands(dir: string): Promise<ValidationCommand[]> {
+async function detectAdditionalCommands(dir: string): Promise<{ commands: ValidationCommand[]; source?: string }> {
   const commands: ValidationCommand[] = [];
+  let source: string | undefined;
   try {
     const makefile = await readFile(join(dir, MAKEFILE_FILE), "utf8");
-    commands.push(...parseMakefileCommands(makefile));
+    const makefileCommands = parseMakefileCommands(makefile);
+    if (makefileCommands.length > 0) {
+      source = MAKEFILE_FILE;
+      commands.push(...makefileCommands);
+    }
   } catch { /* no Makefile */ }
   try {
     const readme = await readFile(join(dir, README_FILE), "utf8");
     for (const command of parseReadmeCommands(readme)) {
-      if (!commands.some(item => item.command === command.command)) commands.push(command);
+      if (!commands.some(item => item.command === command.command)) {
+        commands.push(command);
+        source ??= README_FILE;
+      }
     }
   } catch { /* no README */ }
-  return commands;
+  return { commands, source };
 }
 
-export async function discoverValidationCommands(
+async function readVerifyDocument(dir: string): Promise<{ source?: string; parsed?: ParsedVerifyDocument }> {
+  for (const candidate of VERIFY_FILE_CANDIDATES) {
+    try {
+      return { source: candidate, parsed: parseVerifyDocument(await readFile(join(dir, candidate), "utf8")) };
+    } catch { /* try the next candidate */ }
+  }
+  return {};
+}
+
+export async function discoverValidationPlan(
   dir: string,
   options: { includeInstall?: boolean } = {}
-): Promise<ValidationCommand[]> {
+): Promise<ValidationPlan> {
+  const verify = await readVerifyDocument(dir);
+  const verifyMetadata = {
+    checklist: verify.parsed?.checklist ?? [],
+    ...(verify.parsed?.previewUrl ? { previewUrl: verify.parsed.previewUrl } : {}),
+    ...(verify.parsed?.healthcheckPath ? { healthcheckPath: verify.parsed.healthcheckPath } : {}),
+  };
+  if (verify.source && verify.parsed && verify.parsed.commands.length > 0) {
+    return { source: verify.source, commands: verify.parsed.commands, ...verifyMetadata };
+  }
+
   try {
     const workflowText = await readFile(join(dir, WORKFLOW_FILE), "utf8");
     const workflowCommands = parseWorkflowCommands(workflowText);
-    if (workflowCommands.length > 0) return workflowCommands;
+    if (workflowCommands.length > 0) {
+      return { source: WORKFLOW_FILE, commands: workflowCommands, ...verifyMetadata };
+    }
   } catch { /* fall through */ }
 
   try {
     const packageJsonText = await readFile(join(dir, PACKAGE_JSON_FILE), "utf8");
     const packageJsonCommands = parsePackageJsonCommands(packageJsonText);
     if (packageJsonCommands.length > 0) {
-      if (options.includeInstall === false) return packageJsonCommands;
-      const hasModules = await exists(join(dir, "node_modules"));
-      if (!hasModules) {
-        const plan = await detectInstallPlan(dir);
-        if (plan) {
-          return [
-            { name: "install", command: plan.command.join(" "), source: "package_json" as const },
-            ...packageJsonCommands,
-          ];
+      let commands = packageJsonCommands;
+      if (options.includeInstall !== false) {
+        const hasModules = await exists(join(dir, "node_modules"));
+        if (!hasModules) {
+          const plan = await detectInstallPlan(dir);
+          if (plan) {
+            commands = [
+              { name: "install", command: plan.command.join(" "), source: "package_json" as const },
+              ...packageJsonCommands,
+            ];
+          }
         }
       }
-      return packageJsonCommands;
+      return { source: PACKAGE_JSON_FILE, commands, ...verifyMetadata };
     }
   } catch { /* unsupported package.json shape */ }
 
   const additional = await detectAdditionalCommands(dir);
-  if (additional.length > 0) return additional;
+  if (additional.commands.length > 0) {
+    return { source: additional.source ?? MAKEFILE_FILE, commands: additional.commands, ...verifyMetadata };
+  }
 
   throw new ValidationDiscoveryError(
-    "Unable to discover validation commands from WORKFLOW.md, package.json, Makefile or README.md."
+    "Unable to discover validation commands from verify.md, WORKFLOW.md, package.json, Makefile or README.md."
   );
+}
+
+export async function discoverValidationCommands(
+  dir: string,
+  options: { includeInstall?: boolean } = {}
+): Promise<ValidationCommand[]> {
+  const plan = await discoverValidationPlan(dir, options);
+  return plan.commands;
 }
 
 function truncateOutput(text: string): string {
@@ -374,9 +564,9 @@ export interface VerifyOptions {
 export async function verifyWorkspace(dir: string, options: VerifyOptions = {}): Promise<ValidationRunResult> {
   const started = Date.now();
   const log = options.log ?? (() => {});
-  let commands: ValidationCommand[];
+  let plan: ValidationPlan;
   try {
-    commands = await discoverValidationCommands(dir);
+    plan = await discoverValidationPlan(dir);
   } catch (failure) {
     if (failure instanceof ValidationDiscoveryError) {
       return skippedResult(started, "Nenhum comando de validação encontrado no repositório");
@@ -384,7 +574,7 @@ export async function verifyWorkspace(dir: string, options: VerifyOptions = {}):
     throw failure;
   }
   const results: ValidationCommandResult[] = [];
-  for (const command of commands) {
+  for (const command of plan.commands) {
     log(`[validate] running: ${command.command}`);
     const result = await runValidationCommand(dir, command, {
       timeoutMs: options.timeoutMs ?? (command.name === "install" ? DEFAULT_INSTALL_TIMEOUT_MS : DEFAULT_COMMAND_TIMEOUT_MS),
@@ -397,10 +587,14 @@ export async function verifyWorkspace(dir: string, options: VerifyOptions = {}):
     passed: results.every(result => result.passed),
     skipped: false,
     summary: buildVerificationSummary(results),
-    commands: commands.map(command => command.command),
+    commands: plan.commands.map(command => command.command),
     results,
     durationMs: Date.now() - started,
     ranAt: new Date().toISOString(),
+    source: plan.source,
+    ...(plan.checklist.length > 0 ? { checklist: plan.checklist } : {}),
+    ...(plan.previewUrl ? { previewUrl: plan.previewUrl } : {}),
+    ...(plan.healthcheckPath ? { healthcheckPath: plan.healthcheckPath } : {}),
   };
 }
 
@@ -492,7 +686,11 @@ export function isValidationRunResult(value: unknown): value is ValidationRunRes
     Array.isArray(row.commands) &&
     Array.isArray(row.results) &&
     typeof row.durationMs === "number" &&
-    typeof row.ranAt === "string";
+    typeof row.ranAt === "string" &&
+    (row.source === undefined || typeof row.source === "string") &&
+    (row.checklist === undefined || (Array.isArray(row.checklist) && row.checklist.every(item => typeof item === "string"))) &&
+    (row.previewUrl === undefined || typeof row.previewUrl === "string") &&
+    (row.healthcheckPath === undefined || typeof row.healthcheckPath === "string");
 }
 
 export interface ValidationPodLogs {

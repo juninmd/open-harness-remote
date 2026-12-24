@@ -18,6 +18,7 @@ import type { CustomProviderView } from "../../server/custom-providers";
 import { LspSection } from "./settings/Lsp";
 import { LanesSection } from "./settings/Lanes";
 import { GoalsSection } from "./settings/Goals";
+import { RoutinesSection } from "./settings/Routines";
 import { MemoriesSection } from "./settings/Memories";
 import { ModelChecklist } from "./settings/ModelChecklist";
 import { OpenCodeDoctor } from "./settings/OpenCodeDoctor";
@@ -43,6 +44,7 @@ const NAV: ({ group: string } | { href: string; label: string })[] = [
   { group: "Fluxo" },
   { href: "lanes-settings", label: "Quadro e issues" },
   { href: "goals-settings", label: "Metas de CI" },
+  { href: "routines-settings", label: "Rotinas agendadas" },
   { group: "Providers" },
   { href: "github-settings", label: "GitHub" },
   { href: "gitlab-settings", label: "GitLab" },
@@ -304,7 +306,7 @@ export function Settings() {
       <div className="page-stack settings-shell">
         <PageHeader
           title="Providers e modelos"
-          description="Ajuste aparência, agentes, MCPs, provedores de modelo e integrações. As alterações valem para sessões novas ou retomadas."
+          description="Ajuste aparência, agentes, MCPs, rotinas, provedores de modelo e integrações. As alterações valem para sessões novas ou retomadas."
         />
         <p id="error" role="alert" hidden={!error}>{error}</p>
         {view && (
@@ -357,6 +359,8 @@ export function Settings() {
                 <LanesSection />
 
                 <GoalsSection />
+
+                <RoutinesSection />
 
                 <section id="github-settings" className="settings-card">
                   <h2>GitHub</h2>

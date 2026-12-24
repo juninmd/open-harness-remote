@@ -53,7 +53,7 @@ export function ModelChip({ value, onSelect }: { value: string; onSelect: (model
               </button>
             </li>
           );
-          const headed = (text: string) => <li key={`group:${text}`} className="px-1 pt-[0.45rem] pb-[0.1rem] text-[0.8125rem] font-semibold text-fg-faint">{text}</li>;
+          const headed = (text: string) => <li key={`group:${text}`} className="px-1 pt-[0.45rem] pb-[0.1rem] text-caption font-semibold text-fg-faint">{text}</li>;
           return [
             ...(starred.length ? [headed("Favoritos"), ...starred.map(row)] : []),
             ...(starred.length && rest.length ? [headed("Todos os modelos")] : []),

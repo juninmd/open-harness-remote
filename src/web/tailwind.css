@@ -32,4 +32,14 @@
   --color-danger: var(--danger);
   --font-mono: var(--mono);
   --font-sans: var(--sans);
+  --font-display: var(--display);
+  --text-display: var(--fs-display);
+  --text-h1: var(--fs-h1);
+  --text-h2: var(--fs-h2);
+  --text-h3: var(--fs-h3);
+  --text-body: var(--fs-body);
+  --text-small: var(--fs-small);
+  --text-caption: var(--fs-caption);
+  --text-label: var(--fs-label);
+  --text-mono: var(--fs-mono);
 }

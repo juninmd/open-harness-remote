@@ -12,7 +12,7 @@ import { RepositoryDialog } from "./RepositoryDialog";
 
 const BRANCH = /^[A-Za-z0-9_][A-Za-z0-9._/-]{0,199}$/;
 
-const HELP = "m-0 text-[0.8125rem] text-fg-faint";
+const HELP = "m-0 text-caption text-fg-faint";
 
 /** Picking a repository is the whole flow: reuse its workspace if one exists, otherwise create it, then open the conversation. */
 

@@ -405,7 +405,7 @@ export function Session() {
       </div>
       <p id="error" role="alert" hidden={!error}>{error}</p>
       {attention.notice && (
-        <p id="attention-notice" role="status" className="mx-4 mt-2 mb-0 flex items-center justify-between gap-2 rounded-[0.8rem] border border-line bg-surface-2 px-3 py-2 text-[0.8125rem]">
+        <p id="attention-notice" role="status" className="mx-4 mt-2 mb-0 flex items-center justify-between gap-2 rounded-[0.8rem] border border-line bg-surface-2 px-3 py-2 text-caption">
           <span>{attention.notice.text}</span>
           <button type="button" className="button ghost small" onClick={attention.dismiss}>Fechar</button>
         </p>

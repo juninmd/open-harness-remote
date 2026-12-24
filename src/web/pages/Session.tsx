@@ -13,6 +13,7 @@ import { QuestionCards } from "./session/QuestionCard";
 import { dropTask, peekTask } from "../app/pending-task";
 import { Composer, type ComposerHandle } from "./session/Composer";
 import { ConversationFind } from "./session/ConversationFind";
+import { ExportConversationDialog } from "./session/ExportConversationDialog";
 import { QuoteSelection } from "./session/QuoteSelection";
 import { TurnMinimap } from "./session/TurnMinimap";
 import {
@@ -115,6 +116,7 @@ export function Session() {
   const [diffToken, setDiffToken] = useState(0);
   const [interrupting, setInterrupting] = useState(false);
   const [finding, setFinding] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [activeTurnIndex, setActiveTurnIndex] = useState(0);
   const [conversationAttention, setConversationAttention] = useState(INITIAL_ATTENTION);
   const compactLayout = useMediaQuery("(max-width: 900px)");
@@ -220,6 +222,7 @@ export function Session() {
     setConversationAttention(INITIAL_ATTENTION);
     setActiveTurnIndex(0);
     setFinding(false);
+    setExporting(false);
   }, [id]);
 
   useEffect(() => {
@@ -299,6 +302,7 @@ export function Session() {
     ...(toggleVisible ? [{ title: "Design mode da prévia", hint: "Inspecionar posição do clique no preview", run: toggleDesign }] : []),
     ...(toggleVisible ? VIEWS.filter(item => viewVisible(item.view)).map(item => ({ title: `Ver: ${item.title}`, hint: item.hint, run: () => selectView(item.view) })) : []),
     ...CONVERSATION_VIEW_MODES.map(item => ({ title: `Modo da conversa: ${item.label}`, hint: item.hint, run: () => selectConversationViewMode(item.value) })),
+    ...(phase === "ready" ? [{ title: "Exportar conversa em Markdown", hint: "Copiar ou baixar a transcrição", run: () => setExporting(true) }] : []),
   ];
   usePaletteActions(paletteActions);
 
@@ -400,6 +404,7 @@ export function Session() {
         {!compactLayout && viewModeControl}
         <div className="session-toolbar-meta">
           {(running || usage) && <SessionContextMeter usage={usage} model={model} />}
+          <button id="export-conversation" type="button" className="icon-button" hidden={phase !== "ready"} disabled={!loaded} aria-label="Exportar conversa em Markdown" title="Exportar conversa em Markdown" onClick={() => setExporting(true)}><Icon name="download" /></button>
           <button id="find-messages" type="button" className="icon-button" hidden={view !== "chat" || phase !== "ready"} aria-pressed={finding} aria-label="Buscar na conversa" title="Buscar na conversa (Ctrl+F)" onClick={() => setFinding(open => !open)}><Icon name="search" /></button>
         </div>
       </div>
@@ -543,6 +548,7 @@ export function Session() {
       </div>
 
       <PrDialog request={pullRequest.request} />
+      {exporting && <ExportConversationDialog session={session} rows={rows} onClose={() => setExporting(false)} />}
     </main>
       </div>
     </div>

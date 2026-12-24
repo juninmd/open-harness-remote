@@ -55,7 +55,15 @@ test("install caches the shell and every chunk without taking over, and a failed
   const ok = await install(rendered);
   expect(ok.added).toEqual([
     "/", "/manifest.webmanifest", "/icon.svg", "/favicon.ico", "/favicon-32.png",
-    "/icons/icon-192.png", "/icons/apple-touch-icon.png", "/assets/a.js", "/assets/b.js",
+    "/icons/icon-192.png", "/icons/apple-touch-icon.png",
+    "/fonts/instrument-sans-latin-wght-normal.woff2",
+    "/fonts/instrument-sans-latin-ext-wght-normal.woff2",
+    "/fonts/fraunces-latin-wght-normal.woff2",
+    "/fonts/fraunces-latin-ext-wght-normal.woff2",
+    "/fonts/fraunces-latin-wght-italic.woff2",
+    "/fonts/jetbrains-mono-latin-wght-normal.woff2",
+    "/fonts/jetbrains-mono-latin-ext-wght-normal.woff2",
+    "/assets/a.js", "/assets/b.js",
   ]);
   // Controlled update: installing a new build must not skipWaiting by itself.
   expect(ok.activated).toBe(false);

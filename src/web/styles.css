@@ -1,3 +1,63 @@
+/* Self-hosted editorial type: Fraunces (display, same family as the logo wordmark),
+   Instrument Sans (UI/body) and JetBrains Mono (code/terminal). Subset woff2 from
+   Fontsource 5.3.x; OFL licenses live next to the files in public/fonts/. */
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+  src: url("/fonts/instrument-sans-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+  src: url("/fonts/instrument-sans-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Fraunces";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("/fonts/fraunces-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Fraunces";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("/fonts/fraunces-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Fraunces";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("/fonts/fraunces-latin-wght-italic.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("/fonts/jetbrains-mono-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 /* Low-priority reset: must stay below Sonido so component tokens win (the sonido.* layers are nested under sonido). */
 @layer base {
   button, input, select, textarea { font: inherit; color: inherit; }
@@ -80,9 +140,9 @@
   --sn-color-btn-danger-bg: var(--v-danger);
   --sn-color-btn-danger-fg: #241310;
   --sn-color-btn-danger-press: color-mix(in srgb, var(--v-danger) 84%, #000);
-  --sn-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --sn-font-display: ui-serif, Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
-  --sn-font-mono: ui-monospace, "SF Mono", "Cascadia Code", "Roboto Mono", Menlo, Consolas, monospace;
+  --sn-font: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --sn-font-display: "Fraunces", ui-serif, Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+  --sn-font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Code", "Roboto Mono", Menlo, Consolas, monospace;
   --sn-card-bg: var(--v-panel);
   --sn-card-border: var(--v-border);
   --sn-card-inset: 0 0 0 transparent;
@@ -746,7 +806,7 @@ select {
 }
 .message-avatar .icon { width: 0.9rem; height: 0.9rem; }
 .message.user .message-avatar { color: var(--text-muted); background: var(--surface-3); border-color: var(--border); }
-.message-time { color: var(--text-faint); font-size: var(--text-meta); font-weight: 500; }
+.message-time { color: var(--text-faint); font-size: var(--text-meta); font-weight: 500; font-variant-numeric: tabular-nums; }
 .message-text {
   color: var(--text);
   font-size: 0.9rem;
@@ -1129,7 +1189,7 @@ select {
 .diff-viewed input { width:1rem; min-width:1rem; height:1rem; min-height:1rem; padding:0; }
 .diff-find { display:flex; align-items:center; gap:.35rem; padding:.4rem .7rem; border-bottom:1px solid var(--border); background:var(--surface); }
 .diff-find input { min-height:1.9rem; padding:.25rem .45rem; font-size: var(--text-meta); }
-.diff-find-count { min-width:3.5rem; color:var(--text-faint); font-size: var(--text-meta); text-align:right; white-space:nowrap; }
+.diff-find-count { min-width:3.5rem; color:var(--text-faint); font-size: var(--text-meta); text-align:right; white-space:nowrap; font-variant-numeric: tabular-nums; }
 .diff-find .icon-button { width:1.9rem; height:1.9rem; }
 .diff-body, .diff-dl { flex:1; min-height:0; overflow:auto; font-family:var(--mono); font-size: var(--text-meta); line-height:1.65; }
 .diff-body-empty { display:grid; place-items:center; }
@@ -1185,7 +1245,7 @@ select {
 .start-steps li.is-current { color: var(--text); font-weight: 600; }
 .start-steps li.is-done { color: var(--live); }
 .start-steps li.is-done span { color: var(--text-muted); }
-.start-elapsed { margin: 0.2rem 0 0 1.8rem; font-size: var(--text-meta); }
+.start-elapsed { margin: 0.2rem 0 0 1.8rem; font-size: var(--text-meta); font-variant-numeric: tabular-nums; }
 .model-chip { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--text-meta); }
 
 /* ---------- Settings ---------- */
@@ -1267,7 +1327,7 @@ select {
 .ci-goal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
 .ci-goal-copy { display: grid; gap: 0.15rem; min-width: 0; }
 .ci-goal-copy strong { overflow: hidden; color: var(--text); font-size: 0.86rem; text-overflow: ellipsis; white-space: nowrap; }
-.ci-goal-copy small { color: var(--text-faint); font-size: var(--text-meta); }
+.ci-goal-copy small { color: var(--text-faint); font-size: var(--text-meta); font-variant-numeric: tabular-nums; }
 .ci-goal-badge { flex: none; padding: 0.18rem 0.5rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); color: var(--text-muted); font-size: var(--text-meta); font-weight: 650; white-space: nowrap; }
 .ci-goal-badge.met { color: var(--live); border-color: color-mix(in srgb, var(--live) 30%, transparent); background: color-mix(in srgb, var(--live) 9%, transparent); }
 .ci-goal-badge.missed { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); background: color-mix(in srgb, var(--danger) 9%, transparent); }
@@ -1552,7 +1612,7 @@ select {
 .stash-row:hover, .stash-row.is-active { background: var(--wash); }
 .stash-restore { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex: 1; min-width: 0; padding: 0.4rem 0.5rem; border: 0; background: transparent; color: var(--text); font-size: var(--text-meta); text-align: left; cursor: pointer; }
 .stash-snippet { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stash-time { flex: none; color: var(--text-faint); font-size: var(--text-meta); }
+.stash-time { flex: none; color: var(--text-faint); font-size: var(--text-meta); font-variant-numeric: tabular-nums; }
 .stash-delete { display: grid; place-items: center; width: 1.7rem; height: 1.7rem; margin-right: 0.15rem; padding: 0; border: 0; border-radius: 0.35rem; background: transparent; color: var(--text-muted); cursor: pointer; }
 .stash-delete:hover { background: var(--wash); color: var(--danger); }
 .stash-delete .icon { width: 0.8rem; height: 0.8rem; }

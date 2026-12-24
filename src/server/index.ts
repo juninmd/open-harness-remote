@@ -708,6 +708,10 @@ async function staticResponse(pathname: string, acceptEncoding: string | null): 
   } else if (relative === "index.html") headers["Cache-Control"] = "no-cache";
   else if (relative.startsWith("assets/")) headers["Cache-Control"] = "public, max-age=31536000, immutable";
   if (relative === "manifest.webmanifest") headers["Content-Type"] = "application/manifest+json";
+  if (relative.endsWith(".woff2")) {
+    headers["Content-Type"] = "font/woff2";
+    if (relative.startsWith("fonts/")) headers["Cache-Control"] = "public, max-age=86400";
+  }
   // Only hashed assets are compressed: index.html and sw.js must always reflect the current build.
   if (!relative.startsWith("assets/")) return new Response(file, { headers });
   headers.Vary = "Accept-Encoding";

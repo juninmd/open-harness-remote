@@ -2,7 +2,17 @@
 // The build fills both markers (vite-sw-precache.ts): a per-build cache name and the hashed route chunks.
 const BUILD = /*BUILD*/ "dev";
 const CACHE = "harness-shell-" + BUILD;
-const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/favicon.ico", "/favicon-32.png", "/icons/icon-192.png", "/icons/apple-touch-icon.png"];
+// Fonts are stable public URLs (not content-hashed), so the worker caches them with the shell for offline text rendering.
+const FONTS = [
+  "/fonts/instrument-sans-latin-wght-normal.woff2",
+  "/fonts/instrument-sans-latin-ext-wght-normal.woff2",
+  "/fonts/fraunces-latin-wght-normal.woff2",
+  "/fonts/fraunces-latin-ext-wght-normal.woff2",
+  "/fonts/fraunces-latin-wght-italic.woff2",
+  "/fonts/jetbrains-mono-latin-wght-normal.woff2",
+  "/fonts/jetbrains-mono-latin-ext-wght-normal.woff2",
+];
+const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/favicon.ico", "/favicon-32.png", "/icons/icon-192.png", "/icons/apple-touch-icon.png", ...FONTS];
 const PRECACHE = /*PRECACHE*/ [];
 
 self.addEventListener("install", event => {

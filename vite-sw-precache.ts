@@ -37,7 +37,9 @@ export function serviceWorkerPrecache(): Plugin {
         const target = join(outDir, "sw.js");
         if (failed || !existsSync(join(outDir, "assets")) || !existsSync(target)) return;
         const files = readdirSync(join(outDir, "assets")).map(name => `assets/${name}`);
-        const shell = ["manifest.webmanifest", "icon.svg", "favicon-32.png", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png"].map(name => join(outDir, name)).filter(existsSync).map(path => readFileSync(path).toString("base64"));
+        const fontsDir = join(outDir, "fonts");
+        const fontFiles = existsSync(fontsDir) ? readdirSync(fontsDir).filter(name => name.endsWith(".woff2")).sort().map(name => `fonts/${name}`) : [];
+        const shell = ["manifest.webmanifest", "icon.svg", "favicon-32.png", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png", ...fontFiles].map(name => join(outDir, name)).filter(existsSync).map(path => readFileSync(path).toString("base64"));
         writeFileSync(target, renderServiceWorker(readFileSync(target, "utf8"), precacheList(files), shell));
       },
     },

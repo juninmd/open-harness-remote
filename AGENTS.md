@@ -1,6 +1,6 @@
 # AGENTS.md — Harness Remote
 
-Control OpenCode sessions running in Kubernetes pods from a phone. **Bun** manager (`src/server`) + **React 19 / TypeScript / Vite** client (`src/web`), PostgreSQL state, one pod + PVC per session. UI copy is pt-BR; code, identifiers, comments and commits are English. Read this file first, then jump with the tables below instead of grepping blind.
+Control OpenCode sessions running in Kubernetes pods from a phone. **Bun** manager (`src/server`) + **React 19 / TypeScript / Vite** client (`src/web`), PostgreSQL state, one pod + PVC per session. UI copy is pt-BR; code, identifiers, comments and commits are English. Read this file first, then load only the domain doc that matches your task.
 
 ## Commands
 
@@ -10,41 +10,42 @@ Control OpenCode sessions running in Kubernetes pods from a phone. **Bun** manag
 | Tests | `CI=true bun test` (add a path to scope: `bun test test/ports.test.ts`; `bunfig.toml` ignores `e2e/`) |
 | Fuzz tests | `bun run test:fuzz` (`fast-check`, no browser needed) |
 | Browser E2E + audit | `bun run test:e2e` / `bun run audit:visual` (Playwright + axe-core against Vite with mocked `/api/**`; set `HARNESS_E2E_CHROME` to reuse system Chrome) |
-| Build client | `bun run build` (Vite → `dist/web`; the server refuses to start without it) |
+| Build client | `bun run build:web` (Vite → `dist/web`; the server refuses to start without it) |
 | Dev client | `bun run dev` (Vite :5173, proxies to manager :3000) |
 | Run manager | `bun src/server/index.ts` (needs `DATABASE_URL` and `HARNESS_NAMESPACE`; `HARNESS_CAPACITY` defaults to 1, `PORT` to 3000; `HARNESS_DEV_NO_AUTH=1` skips OAuth locally; agent-requested PRs need `HARNESS_AUTH_SECRET` ≥ 32 bytes and `HARNESS_INTERNAL_URL`) |
 
-Done = `check` clean, tests green, `build` green. Tests marked `skipIf(!HARNESS_TEST_DATABASE_URL)` need PostgreSQL and are skipped locally (CI runs them against Postgres 17); say so when you could not run them. Never hand-edit `bun.lock` or `dist/`.
+Done = `check` clean, tests green, `build:web` green. Tests marked `skipIf(!HARNESS_TEST_DATABASE_URL)` need PostgreSQL and are skipped locally (CI runs them against Postgres 17); say so when you could not run them. Never hand-edit `bun.lock` or `dist/`. Full verification recipe: `verify.md`.
 
-## Where things live
+## Domain docs — load on demand
 
-| I need to change… | Look in |
+| When the task is about… | Read |
 |---|---|
-| HTTP routes, auth gate, static files | `src/server/index.ts` (route table is one long `fetch`; SPA paths in `spaRoutes`) |
-| Checkpoints por turno, rewind, diff por turno e revisão de diff | `src/server/checkpoints.ts` (scripts Git no pod), `src/server/session-turns.ts` (SQL + rewind), `src/web/pages/session/DiffPane.tsx`, `src/web/pages/session/diffParse.ts`, `src/web/pages/session/diffSplit.ts`, `src/web/pages/session/diffTree.ts`, `src/web/pages/session/diffNotes.ts`, `src/web/pages/session/reviewProgress.ts`, `src/web/pages/session/turnScope.ts`, migration `016_session_turns.sql` |
-| Session lifecycle (create/stop/resume/archive, capacity) | `src/server/sessions.ts` (SQL) + `src/server/kubernetes.ts` (pods, PVC, `kubectl exec`, port-forward, init containers) |
-| Pod image, pull secret, storage and compute defaults | `src/server/runner-config.ts` (env → validated config; no literals in `kubernetes.ts`), `docs/deploy.md` |
-| Talking to OpenCode inside a pod | `src/server/opencode.ts`, `src/shared/questions.ts` (forms ↔ question cards), `conversation-proxy.ts` (SSE/proxy on :14100), `terminal.ts` + `terminal-sessions.ts` (TUI/shell websocket), `vscode.ts` + `vscode-proxy.ts` (optional code-server) |
-| Board/kanban, issue label sync, inbox | `src/server/lanes.ts`, `lane-store.ts`, `issues.ts`, `inbox.ts`, `src/shared/board.ts`, `src/shared/lanes.ts`, `src/web/pages/Board.tsx`, `Inbox.tsx`, `src/web/pages/settings/Lanes.tsx` |
-| Provider settings, secrets, per-session `OPENCODE_CONFIG_CONTENT` | `src/server/providers.ts` (`validateProviderUpdate`, `runnerEnvironment`) + `opencode-config.ts` (plugins/instructions validation, shared paths) |
-| Agents / catalogs (npm plugins, MCP registry, skills, Go models) | `agents.ts`, `catalogs.ts`, `skill-sources.ts`, `go-models.ts` |
-| Preview port picker (listening ports read from the pod) | `ports.ts`, `preview-auth.ts`, `pages/session/PreviewPane.tsx` |
-| PRs and MRs (manual and agent-requested) | `pull-request-flow.ts`, `pr-requests.ts`, `deploy/harness-mcp.ts` (the agent's `create_pull_request` tool) |
-| PR automation, routines, queue and backlog planning | `pr-automation.ts`, `pr-automation-service.ts`, `pr-reactions.ts`, `ci-monitor.ts`, `review-monitor.ts`, `spec-compliance.ts`, `conflict-resolver.ts`, `session-automation.ts`, `routines.ts`, `routine-runner.ts`, `cron.ts`, `work-queue.ts`, `task-plan.ts`, `planner.ts`, `plan-validation.ts`, `docs/automation.md` |
-| Validation gate, PR evidence, pre-push hook guard | `validation.ts`, `validation-store.ts`, `pr-evidence.ts`, `hook-guard.ts`, `deploy/validate-workspace.ts`, `deploy/git-hooks/`, `deploy/runner.Dockerfile` |
-| Multi-user: OIDC login, admin API + audit log, per-account quota, pod placement/hardening, metrics, NetworkPolicy | `auth.ts` (OIDC), `admin.ts`, `audit.ts`, `metrics.ts`, `placement.ts`, `mcp-catalog.ts` + `mcp-policy.ts` (company MCP marketplace, `HARNESS_MCP_POLICY`, `pages/settings/CompanyMcps.tsx`), `Sessions.maxPerAccount` in `sessions.ts`, `deploy/kubernetes.yaml`, `docs/enterprise.md` |
-| Auth, push notifications, Telegram, preview subdomains | `auth.ts`, `github-app.ts`, `push.ts` + `web-push.ts`, `telegram.ts`, `attention.ts`, `preview-auth.ts` |
-| Agent templates, saved prompts, skill ranking | `agent-templates.ts` + `templates/`, `prompt-templates.ts` + `migrations/021_prompt_templates.sql`, `skill-matcher.ts` + `src/shared/skill-match.ts` |
-| Security hardening, redaction, token health, diagnostics | `src/server/security/headers.ts`, `src/server/security/rate-limit.ts`, `src/server/security/token-health.ts`, `src/server/utils/secret-redactor.ts`, `src/server/failure-code.ts`, `src/server/opencode-doctor.ts`, `src/server/doctor-cli.ts`, `src/web/pages/settings/OpenCodeDoctor.tsx` |
-| DB schema | `migrations/NNN_*.sql` (append-only and idempotent: `IF NOT EXISTS`; the runner in `index.ts` just executes the files, there is no down step) |
-| Router, auth context, fetch wrapper | `src/web/app/router.tsx`, `auth.tsx`, `api.ts` (errors carry the server message) |
-| A page | `src/web/pages/<Page>.tsx`; its parts in the same-named lowercase folder (`pages/session/`, `pages/settings/`, …) |
-| Lazy routes, polling | `src/web/App.tsx` + `app/lazyPage.ts`; `app/poll.ts` (`pollWhileVisible`) |
-| Selects | `src/web/app/ChoiceSelect.tsx` (one searchable Sonido `Combobox` for every select) + `choices.ts` |
-| Styles | `styles.css` and `focus.css` (layer `harness`), `tailwind.css`, `sonido-overrides.css` + `mobile.css` (unlayered), `sonido-styles.ts`; the layer order is declared in `src/web/index.html` |
-| Service worker / PWA | `src/web/public/sw.js` (build markers `/*BUILD*/` and `/*PRECACHE*/` are filled by `vite-sw-precache.ts`; edit the shell list there, the cache name is per build), `src/web/pwa/register.ts`, `src/web/pwa/PwaPrompts.tsx`, `src/web/app/ConnectionNotice.tsx`, `manifest.webmanifest` |
-| Deploy, homologation (minikube/k3s), runner image | `deploy/` (`homologate.ts`, `homologate-tui.ts`, `mock-llm.ts` + its copy in `mock-llm.yaml`), `Dockerfile`, `docs/deploy.md`, `.github/workflows/ci.yml` |
-| Design notes | `docs/ui.md`, `docs/homologation.md`, `docs/designs/opencode-remote.md` |
+| Product mission, users, core workflows, non-goals | `docs/PRODUCT.md` |
+| UI/UX principles, design tokens, accessibility, component layering | `docs/DESIGN.md` and `docs/ui.md` |
+| Trust boundaries, secret handling, isolation, audit, permissions | `docs/SECURITY.md` |
+| End-to-end verification, visual audit, edge cases, evidence | `verify.md` |
+| Multi-user enterprise deployment (OIDC, quotas, NetworkPolicy, metrics) | `docs/enterprise.md` |
+| Full feature inventory | `docs/features.md` |
+| Last real homologation run and unproven areas | `docs/homologation.md` |
+| User-facing overview and local homologation setup | `README.md` |
+
+## High-signal entrypoints
+
+| I need to touch… | Start at |
+|---|---|
+| HTTP routes, auth gate, static files, `/internal/…` | `src/server/index.ts` |
+| Session lifecycle, capacity, SQL | `src/server/sessions.ts` + `src/server/kubernetes.ts` |
+| Provider settings, secrets, per-session OpenCode config | `src/server/providers.ts` + `src/server/opencode-config.ts` |
+| Pod image, pull secret, storage, compute defaults | `src/server/runner-config.ts` + `deploy/runner.Dockerfile` |
+| Talking to OpenCode in a pod (chat, forms, TUI, VS Code) | `src/server/opencode.ts`, `src/shared/questions.ts`, `conversation-proxy.ts`, `terminal.ts`, `vscode.ts` |
+| Validation gate, PR evidence, hook guard | `src/server/validation.ts` + `deploy/harness-mcp.ts` |
+| Agent PR/MR delivery and automation | `src/server/pull-request-flow.ts` + `docs/automation.md` |
+| Per-turn checkpoints, rewind, diff review | `src/web/pages/session/DiffPane.tsx` + `migrations/016_session_turns.sql` |
+| Security headers, rate limits, deletion-safe logging | `src/server/security/headers.ts` + `src/server/security/rate-limit.ts` |
+| App router, lazy pages, polling, selects | `src/web/App.tsx`, `src/web/app/ChoiceSelect.tsx` |
+| Styles, layers, Sonido bindings, PWA shell | `src/web/styles.css`, `src/web/sonido-styles.ts`, `src/web/index.html`, `src/web/public/sw.js` |
+| Deploy manifests and Kubernetes defaults | `deploy/kubernetes.yaml` + `docs/deploy.md` |
+| Server tests that guard these rules | `test/agents-md.test.ts`, `test/web-pages.test.ts`, `test/configuration.test.ts`, `test/runner-image.test.ts`, `test/opencode-contract.test.ts` |
 
 Biggest files (read narrowly, search by symbol): `kubernetes.ts`, `providers.ts`, `index.ts`, `styles.css`. Files over ~300 lines should be split by responsibility when you touch them twice.
 
@@ -62,6 +63,7 @@ Browser → `index.ts` (auth, origin check on POST; `/internal/…` is answered 
 - **Runner image**: every file `conversation-proxy.ts` imports must be copied in `deploy/runner.Dockerfile` (`test/runner-image.test.ts`); a missing one makes every new pod crash-loop. The proxy is PID 1, so it must handle `SIGTERM` itself.
 - **Terminal socket**: text frames are keystrokes, binary frames are `{columns, rows}`. The PTY outlives the browser.
 - **Executor paths** (`/session/home/.config/opencode/…`) come from `opencode-config.ts`; do not retype them.
+- **Fail closed**: auth/policy checks reject on uncertainty; permission changes only widen when explicitly requested. Details in `docs/SECURITY.md`.
 
 ## Frontend rules that bite
 
@@ -71,7 +73,7 @@ Browser → `index.ts` (auth, origin check on POST; `/internal/…` is answered 
 - **Polling** goes through `pollWhileVisible` (no overlap, pauses when hidden). Do not add bare `setInterval` to hit the API (legacy exceptions: `src/web/pages/PullRequests.tsx`, `src/web/pages/session/useSessionPolling.ts`; do not copy them).
 - **Element ids** (`#save`, `#terminal-status`, …) are contracts with tests and homologation scripts; `test/web-pages.test.ts` lists them.
 - **Counts** use `plural()` from `app/format.ts`, never "item(s)" (a test enforces it).
-- Mobile-first: 390 px width, 44 px touch targets, `100dvh`, no horizontal overflow.
+- Mobile-first: 390 px width, 44 px touch targets, `100dvh`, no horizontal overflow. More in `docs/DESIGN.md`.
 
 ## OpenCode facts (v2.x) used here
 
@@ -91,8 +93,8 @@ The API the pinned version really has, verified on a live pod (`test/fixtures/op
 - Network: inject a fake `fetch` (constructor args), never hit the internet.
 - UI: guards in `test/web-pages.test.ts`; Playwright E2E and axe/overflow audit live in `e2e/` with mocked `/api/**` (screenshots, not snapshot files) and never run inside `bun test`; `test/fuzz.test.ts` uses `fast-check` for parser properties.
 - Mocked tests did not catch any of the OpenCode API mismatches: for changes to pods, the proxy, the TUI or the preview, also run the local homologation (`README.md`, "Homologação local") and record it in `docs/homologation.md`.
-- A bug fix starts with a failing test.
+- A bug fix starts with a failing test. Full verification matrix: `verify.md`.
 
 ## Conventions
 
-Conventional commits, one concern each; PR body in pt-BR with screenshots for UI changes. Smallest correct diff, no adjacent refactors, no new dependency without a reason (CVE/licence check). Comments say *why*, one line. Repo `README.md` is user-facing (pt-BR); this file is for agents — keep paths below accurate (`test/agents-md.test.ts` fails if a listed path disappears).
+Conventional commits, one concern each; PR body in pt-BR with screenshots for UI changes. Smallest correct diff, no adjacent refactors, no new dependency without a reason (CVE/licence check). Comments say *why*, one line. Repo `README.md` is user-facing (pt-BR); this file is for agents — keep paths accurate (`test/agents-md.test.ts` fails if a listed path disappears, and checks the list is not gutted).

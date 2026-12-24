@@ -1253,6 +1253,12 @@ select {
 .catalog-toggle { display: flex; flex: none; align-items: center; gap: 0.4rem; margin: 0; }
 .catalog-toggle input { width: 1rem; min-width: 1rem; }
 .catalog-builtin { border-color: color-mix(in srgb, var(--accent) 22%, var(--border)); }
+.settings-card h3 { margin: 1rem 0 0.4rem; font-size: 0.86rem; }
+.routine-form { display: grid; gap: 0.15rem; }
+.routine-form > small { display: block; margin: 0.35rem 0; }
+.routine-status { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--live); font-weight: 600; }
+.routine-status::before { content: ""; width: 0.45rem; height: 0.45rem; border-radius: 999px; background: currentColor; }
+.routine-status.is-paused { color: var(--paused); }
 
 /* ---------- Pull requests ---------- */
 

@@ -47,7 +47,7 @@ POST /api/routines
 }
 ```
 
-Endpoints: `GET /api/routines`, `PUT /api/routines/:id` (edição parcial), `PUT /api/routines/:id/schedule` (exige `cronExpression`; `openPr` omitido preserva o valor atual), `POST /api/routines/:id/run-now` e `DELETE /api/routines/:id`. Toda alteração entra no log de auditoria.
+Endpoints: `GET /api/routines`, `GET /api/routines/templates` (receitas de manutenção embutidas e editáveis: limpeza de código morto, triagem de testes instáveis, atualização de documentação e higiene de dependências/segurança), `PUT /api/routines/:id` (edição parcial), `PUT /api/routines/:id/schedule` (exige `cronExpression`; `openPr` omitido preserva o valor atual), `POST /api/routines/:id/run-now` e `DELETE /api/routines/:id`. Toda alteração entra no log de auditoria. Em Configurações → Rotinas agendadas é possível listar, pausar, ativar, executar na hora, excluir e criar rotinas a partir das receitas.
 
 ### Fila e backpressure
 

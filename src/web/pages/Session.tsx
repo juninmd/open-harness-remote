@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Session as SessionRecord } from "../../server/sessions";
 import { Icon, type IconName } from "../app/Icon";
 import { api, errorMessage, postJson } from "../app/api";
@@ -34,6 +34,7 @@ import { InactiveNotice } from "./session/InactiveNotice";
 import { Inspector } from "./session/Inspector";
 import { PreviewPane } from "./session/PreviewPane";
 import { TerminalPane } from "./session/TerminalPane";
+import { PaneResizeHandle, usePaneResize } from "./session/PaneResizeHandle";
 import { VsCodeButton } from "./session/VsCodeButton";
 import { shortModel } from "./session/ModelChip";
 import { QueuedNotice } from "./session/QueuedNotice";
@@ -57,16 +58,16 @@ import { isUntitled } from "../app/session-title";
 import { clearUnseenSession } from "../app/session-attention";
 import { titleWithUnseen } from "../app/unseen";
 
-function useCompactLayout(): boolean {
-  const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 900px)").matches);
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
   useEffect(() => {
-    const media = window.matchMedia("(max-width: 900px)");
-    const update = () => setCompact(media.matches);
+    const media = window.matchMedia(query);
+    const update = () => setMatches(media.matches);
     update();
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
-  }, []);
-  return compact;
+  }, [query]);
+  return matches;
 }
 
 const VIEWS: { view: ViewName; label: string; aria: string; icon: IconName; title: string; hint: string }[] = [
@@ -116,13 +117,18 @@ export function Session() {
   const [finding, setFinding] = useState(false);
   const [activeTurnIndex, setActiveTurnIndex] = useState(0);
   const [conversationAttention, setConversationAttention] = useState(INITIAL_ATTENTION);
-  const compactLayout = useCompactLayout();
+  const compactLayout = useMediaQuery("(max-width: 900px)");
+  const desktopLayout = useMediaQuery("(min-width: 1024px)");
+  const panesRef = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const messages = useRef<HTMLDivElement>(null);
   const composerRef = useRef<ComposerHandle>(null);
   const stick = useRef(true);
   const previousTop = useRef(0);
   const previousSize = useRef(0);
+  const sidePaneView = view === "diff" || view === "preview" || view === "terminal" || view === "artifacts";
+  const panesResizable = desktopLayout && sidePaneView;
+  const paneResize = usePaneResize(panesRef, panesResizable);
 
   useKeyboardInset(root);
   useEffect(() => {
@@ -406,7 +412,7 @@ export function Session() {
       )}
 
       <div className="conversation-body">
-      <div id="panes" className="session-panes" data-view={view}>
+      <div id="panes" ref={panesRef} className="session-panes" data-view={view} data-resizable={panesResizable ? "true" : undefined} data-resizing={paneResize.resizing ? "true" : undefined} style={panesResizable ? ({ "--side-pane-width": `${paneResize.width}px` } as CSSProperties) : undefined}>
         <section id="chat-pane" className="chat-pane" aria-label="Conversa">
           {compactLayout && <TodoPanel todos={todos} />}
           <div className="messages-wrap">
@@ -482,6 +488,16 @@ export function Session() {
             onSent={async () => { await Promise.all([refresh(), refreshTurns()]); void refreshContext(); }}
           />
         </section>
+
+        {panesResizable && (
+          <PaneResizeHandle
+            value={paneResize.width}
+            bounds={paneResize.bounds}
+            dragging={paneResize.resizing}
+            onResize={paneResize.resize}
+            onDraggingChange={paneResize.setResizing}
+          />
+        )}
 
         <TerminalPane sessionId={id} wanted={view === "terminal" || view === "both" || view === "split"} />
         <PreviewPane sessionId={id} hidden={archived} view={view} design={design} onToggleDesign={toggleDesign} onError={showError} />

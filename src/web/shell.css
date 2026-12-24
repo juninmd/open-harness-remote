@@ -1063,3 +1063,67 @@ body.conversation-page { background: var(--bg); }
     border-left: 1px solid var(--border);
   }
 }
+
+/* Desktop resize handle between the conversation and the right-side panel. */
+.pane-resize-handle { display: none; }
+
+@media (min-width: 1024px) {
+  .session-panes[data-resizable="true"] > .pane-resize-handle {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    flex: none;
+    width: 8px;
+    min-width: 8px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+  }
+  .pane-resize-handle::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    transform: translateX(-50%);
+    background: var(--border);
+    transition: background-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .pane-resize-handle:hover::before,
+  .pane-resize-handle:focus-visible::before,
+  .pane-resize-handle[data-dragging="true"]::before {
+    background: var(--accent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  .pane-resize-handle:hover,
+  .pane-resize-handle[data-dragging="true"] {
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+  }
+  .pane-resize-handle:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+    border-radius: 4px;
+  }
+  .session-panes[data-resizable="true"] > #diff-pane,
+  .session-panes[data-resizable="true"] > #preview-pane,
+  .session-panes[data-resizable="true"] > #terminal-pane,
+  .session-panes[data-resizable="true"] > #artifact-pane {
+    flex: none;
+    width: var(--side-pane-width, 440px);
+    min-width: 0;
+    border-left: 0;
+  }
+}
+
+.session-panes[data-resizing="true"] {
+  cursor: col-resize;
+  user-select: none;
+}
+.session-panes[data-resizing="true"] iframe {
+  pointer-events: none;
+}

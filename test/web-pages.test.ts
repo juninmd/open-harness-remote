@@ -19,7 +19,7 @@ const pages = {
     ids: [
       "capacity", "create", "repository-search", "repository-list", "base-branch",
       "repository-status", "sessions", "create-status", "pr-form", "pr-title", "pr-body", "pr-cancel", "pr-submit",
-      "session-search", "select-mode", "bulk-actions",
+      "session-search", "select-mode", "bulk-actions", "repo-filter", "group-by-repo", "toggle-projects",
     ],
   },
   Session: {

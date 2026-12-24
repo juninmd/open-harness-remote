@@ -1,3 +1,4 @@
+import { SQL } from "bun";
 import { describe, expect, test } from "bun:test";
 import { api, detailOf, state } from "./helpers";
 
@@ -66,6 +67,13 @@ describeReal("real-stack API: validation, routines, metrics, memories, repos, au
     expect([403, 404]).toContain(bobDelete.status);
     const runNow = await api(`/api/routines/${routineId}/run-now`, { method: "POST", owner: "alice" });
     expect(runNow.status).toBe(202);
+    // run-now creates a session; remove it so the seeded session-count assertion stays order-independent across test files.
+    const db = new SQL(state().dbUrl);
+    try {
+      await db`DELETE FROM harness_sessions WHERE owner_id = 'alice' AND title = 'Higiene de dependências e segurança'`;
+    } finally {
+      await db.close();
+    }
     const restore = await api(`/api/routines/${routineId}`, { method: "PUT", owner: "alice", body: { enabled: true } });
     expect(restore.status).toBe(200);
     const invalidCron = await api("/api/routines", {

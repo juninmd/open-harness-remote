@@ -1,2 +1,3 @@
 [test]
-pathIgnorePatterns = ["e2e/**", "dist/**"]
+# Real-stack tests run through `bun run test:real-stack` (temporary database + env state).
+pathIgnorePatterns = ["e2e/**", "dist/**", "test/real-stack/**"]

@@ -13,6 +13,7 @@
     "test": "bun test",
     "test:e2e": "playwright test",
     "test:e2e:audit": "playwright test e2e/visual-audit.spec.ts",
+    "test:real-stack": "bun scripts/qa/run.ts",
     "audit:visual": "playwright test e2e/visual-audit.spec.ts",
     "test:fuzz": "bun test test/fuzz.test.ts",
     "tauri": "tauri",

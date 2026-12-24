@@ -8,6 +8,7 @@ import {
   artifactContentSecurityPolicy,
   artifactContentType,
   artifactExtension,
+  artifactRenderPath,
   artifactSha256,
   buildArtifactSrcdoc,
   handleInternalArtifact,
@@ -85,6 +86,7 @@ describe("artifact validation", () => {
     expect(artifactExtension("json")).toBe("json");
     expect(artifactExtension("code", "python")).toBe("py");
     expect(artifactExtension("code")).toBe("txt");
+    expect(artifactRenderPath("session-1", "pricing-table", 2)).toBe("/api/sessions/session-1/artifacts/pricing-table/versions/2/render");
   });
 });
 

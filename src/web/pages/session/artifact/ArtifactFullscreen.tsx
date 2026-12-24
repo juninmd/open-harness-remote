@@ -4,6 +4,7 @@ import { artifactKindLabel, type ArtifactCardModel } from "./artifactKinds";
 import type { ArtifactDetail } from "./ArtifactViewer";
 
 export function ArtifactFullscreen({
+  sessionId,
   artifact,
   detail,
   tab,
@@ -12,6 +13,7 @@ export function ArtifactFullscreen({
   filename,
   onClose,
 }: {
+  sessionId: string;
   artifact: ArtifactCardModel;
   detail: ArtifactDetail;
   tab: "preview" | "code";
@@ -45,6 +47,9 @@ export function ArtifactFullscreen({
             kind={artifact.kind}
             content={detail.content}
             title={title}
+            sessionId={sessionId}
+            slug={artifact.slug}
+            version={currentVersion}
           />
         ) : (
           <CodeBlock

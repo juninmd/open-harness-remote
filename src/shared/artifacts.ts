@@ -38,6 +38,10 @@ export const ARTIFACT_RESPONSE_CSP = `${ARTIFACT_CSP_META}; frame-ancestors 'sel
 
 export const ARTIFACT_SANDBOX = "allow-scripts";
 
+export function artifactRenderPath(sessionId: string, slug: string, version: number): string {
+  return `/api/sessions/${encodeURIComponent(sessionId)}/artifacts/${encodeURIComponent(slug)}/versions/${version}/render`;
+}
+
 export function isArtifactKind(value: unknown): value is ArtifactKind {
   return typeof value === "string" && (ARTIFACT_KINDS as readonly string[]).includes(value);
 }

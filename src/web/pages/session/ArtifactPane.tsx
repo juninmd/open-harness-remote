@@ -6,6 +6,7 @@ import { artifactCardFromSummary } from "./artifact/artifactKinds";
 import type { ArtifactDetailResponse } from "./useSessionArtifacts";
 
 export function ArtifactPane({
+  sessionId,
   hidden = false,
   artifacts,
   loading,
@@ -19,6 +20,7 @@ export function ArtifactPane({
   onRefresh,
   onClose,
 }: {
+  sessionId: string;
   hidden?: boolean;
   artifacts: ArtifactSummary[];
   loading: boolean;
@@ -91,7 +93,7 @@ export function ArtifactPane({
       {detailError && <p id="artifact-detail-error" className="artifact-inline-error" role="alert">{detailError}</p>}
       {selected && detailLoading && !detail && <p id="artifact-status" className="artifact-state" role="status">Carregando versão do artefato…</p>}
       {selected && detail && (
-        <ArtifactViewer artifact={detail.artifact ?? selected} detail={detail} onVersionChange={onSelectVersion} />
+        <ArtifactViewer sessionId={sessionId} artifact={detail.artifact ?? selected} detail={detail} onVersionChange={onSelectVersion} />
       )}
       {selected && !detail && !detailLoading && !detailError && !error && (
         <p id="artifact-status" className="artifact-state" role="status">Selecione um artefato para visualizar.</p>

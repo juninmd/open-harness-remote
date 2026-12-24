@@ -513,6 +513,7 @@ export function Session() {
           onCommentSent={async () => { selectView("chat"); await Promise.all([refresh(), refreshTurns()]); }}
         />
         <ArtifactPane
+          sessionId={id}
           hidden={view !== "artifacts"}
           artifacts={artifactState.artifacts}
           loading={artifactState.loading}

@@ -2,6 +2,8 @@ import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { CONTENT_SECURITY_POLICY } from "../src/server/security/headers";
+import { ARTIFACT_RESPONSE_CSP } from "../src/shared/artifacts";
 import { createMockState, mockApi, SESSION_ID } from "./fixtures";
 
 const require = createRequire(import.meta.url);
@@ -60,13 +62,28 @@ test.describe("Artefatos da sessão", () => {
     expect(sandbox).not.toContain("allow-top-navigation");
     expect(sandbox).not.toContain("allow-forms");
     expect(sandbox).not.toContain("allow-popups");
-    const srcdoc = await frame.getAttribute("srcdoc");
-    expect(srcdoc).toContain("meta http-equiv=\"Content-Security-Policy\"");
-    expect(srcdoc).toContain("default-src 'none'");
-    expect(srcdoc).toContain("connect-src 'none'");
-    expect(srcdoc).not.toContain("allow-same-origin");
+    const src = await frame.getAttribute("src");
+    expect(src).toBe(`/api/sessions/${SESSION_ID}/artifacts/dashboard-login/versions/2/render`);
+    expect(await frame.getAttribute("srcdoc")).toBeNull();
+    const render = await page.evaluate(async url => {
+      const response = await fetch(url!);
+      return {
+        status: response.status,
+        csp: response.headers.get("content-security-policy"),
+        nosniff: response.headers.get("x-content-type-options"),
+        body: await response.text(),
+      };
+    }, src);
+    expect(render.status).toBe(200);
+    expect(render.csp).toBe(ARTIFACT_RESPONSE_CSP);
+    expect(render.csp).toContain("connect-src 'none'");
+    expect(render.csp).not.toContain("unsafe-eval");
+    expect(render.nosniff).toBe("nosniff");
+    expect(render.body).toContain('http-equiv="Content-Security-Policy"');
+    expect(render.body).toContain("default-src 'none'");
+    expect(render.body).not.toContain("allow-same-origin");
 
-    // Inline script inside the opaque-origin iframe still works without network.
+    // Inline script inside the sandboxed document still works without network.
     await page.frameLocator("#artifact-frame").locator("#toggle").click();
     await expect(page.frameLocator("#artifact-frame").locator("#details")).toBeVisible();
     await expect(page.frameLocator("#artifact-frame").locator("#details")).toContainText("Cache de sessão");
@@ -85,8 +102,10 @@ test.describe("Artefatos da sessão", () => {
     await expect(page.locator("#artifact-code")).toContainText("Painel de login v1");
     await page.locator("#artifact-tab-preview").click();
     await expect(page.frameLocator("#artifact-frame").locator("h1")).toHaveText("Painel de login v1");
+    await expect(page.locator("#artifact-frame")).toHaveAttribute("src", `/api/sessions/${SESSION_ID}/artifacts/dashboard-login/versions/1/render`);
     await page.locator("[data-artifact-version=\"2\"]").click();
     await expect(page.frameLocator("#artifact-frame").locator("h1")).toHaveText("Painel de login v2");
+    await expect(page.locator("#artifact-frame")).toHaveAttribute("src", `/api/sessions/${SESSION_ID}/artifacts/dashboard-login/versions/2/render`);
 
     // Copy with feedback.
     await page.locator("#artifact-copy").click();
@@ -104,6 +123,7 @@ test.describe("Artefatos da sessão", () => {
     await page.locator("#artifact-fullscreen").click();
     await expect(page.locator("#artifact-fullscreen-dialog")).toBeVisible();
     await expect(page.locator("#artifact-fullscreen-frame")).toHaveAttribute("sandbox", "allow-scripts");
+    await expect(page.locator("#artifact-fullscreen-frame")).toHaveAttribute("src", `/api/sessions/${SESSION_ID}/artifacts/dashboard-login/versions/2/render`);
     await expect(page.frameLocator("#artifact-fullscreen-frame").locator("h1")).toHaveText("Painel de login v2");
     await page.keyboard.press("Escape");
     await expect(page.locator("#artifact-fullscreen-dialog")).toHaveCount(0);
@@ -131,6 +151,104 @@ test.describe("Artefatos da sessão", () => {
     await expect(page.locator("#artifact-title")).toHaveText("Especificação de login");
     await expect(page.frameLocator("#artifact-frame").locator("h1")).toHaveText("Especificação de login");
     await expect(page.frameLocator("#artifact-frame").locator("table")).toBeVisible();
+  });
+
+  test("CSP do manager: render endpoint executa script inline, bloqueia rede externa e não permite same-origin", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const state = createMockState();
+    const now = new Date().toISOString();
+    const probe = `<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><style>body{margin:0;padding:24px;font-family:system-ui,sans-serif}button{min-height:40px;padding:8px 14px}</style></head>
+<body>
+<h1>Sonda CSP</h1>
+<button id="toggle" type="button">Ver detalhes</button>
+<div id="details" hidden>Script inline executou sem same-origin.</div>
+<script>
+document.documentElement.dataset.inline = "ran";
+document.getElementById("toggle").onclick = function () {
+  document.getElementById("details").hidden = false;
+};
+fetch("https://example.com/csp-probe")
+  .then(function () { document.documentElement.dataset.network = "allowed"; })
+  .catch(function () { document.documentElement.dataset.network = "blocked"; });
+</script>
+</body></html>`;
+    state.artifacts.unshift({
+      id: "aaaaaaa5-aaaa-4aaa-8aaa-aaaaaaaaaaa5",
+      session_id: SESSION_ID,
+      slug: "csp-probe",
+      title: "Sonda CSP",
+      kind: "html",
+      language: "html",
+      description: "Probe inline + rede externa",
+      current_version: 1,
+      created_at: now,
+      updated_at: now,
+      versions: [{
+        version: 1,
+        content: probe,
+        summary: "Probe CSP",
+        content_bytes: new TextEncoder().encode(probe).length,
+        sha256: "e2e-csp-probe",
+        created_at: now,
+      }],
+    });
+    const externalRequests: string[] = [];
+    const cspErrors: string[] = [];
+    page.on("request", request => {
+      if (request.url().startsWith("https://example.com/")) externalRequests.push(request.url());
+    });
+    page.on("console", message => {
+      if (message.type() === "error" && /Content Security Policy|Refused to connect/i.test(message.text())) cspErrors.push(message.text());
+    });
+    await mockApi(page, state);
+    await page.goto(`/session?id=${SESSION_ID}`);
+    await expect(page.locator("#messages")).toContainText("Qual é o erro?");
+    expect(CONTENT_SECURITY_POLICY).toContain("script-src 'self'");
+    // Vite dev injects an inline react-refresh preamble, so apply the manager policy after bootstrap.
+    await page.evaluate(policy => {
+      const meta = document.createElement("meta");
+      meta.httpEquiv = "Content-Security-Policy";
+      meta.content = policy;
+      document.head.appendChild(meta);
+    }, CONTENT_SECURITY_POLICY);
+    const renderResponsePromise = page.waitForResponse(response =>
+      response.url().endsWith(`/api/sessions/${SESSION_ID}/artifacts/csp-probe/versions/1/render`));
+    await page.locator("#artifacts-toggle").click();
+    await expect(page.locator("#artifact-pane")).toBeVisible();
+    await expect(page.locator("#artifact-list [data-artifact-slug=\"csp-probe\"]")).toBeVisible();
+    const renderResponse = await renderResponsePromise;
+    expect(renderResponse.status()).toBe(200);
+    expect(renderResponse.headers()["content-security-policy"]).toBe(ARTIFACT_RESPONSE_CSP);
+    expect(renderResponse.headers()["x-content-type-options"]).toBe("nosniff");
+    const frame = page.locator("#artifact-frame");
+    await expect(frame).toBeVisible();
+    await expect(frame).toHaveAttribute("src", `/api/sessions/${SESSION_ID}/artifacts/csp-probe/versions/1/render`);
+    expect(await frame.getAttribute("srcdoc")).toBeNull();
+    const sandbox = await frame.getAttribute("sandbox");
+    expect(sandbox).toBe("allow-scripts");
+    expect(sandbox).not.toContain("allow-same-origin");
+    const content = page.frameLocator("#artifact-frame");
+    await expect(content.locator("h1")).toHaveText("Sonda CSP");
+    await content.locator("#toggle").click();
+    await expect(content.locator("#details")).toBeVisible();
+    await expect(content.locator("#details")).toContainText("Script inline executou");
+    const child = page.frames().find(item => item.url().endsWith(`/api/sessions/${SESSION_ID}/artifacts/csp-probe/versions/1/render`));
+    expect(child).toBeTruthy();
+    await expect.poll(async () => child ? child.evaluate(() => document.documentElement.dataset.network ?? "") : "").toBe("blocked");
+    expect(await child!.evaluate(() => {
+      let parentAccess = "allowed";
+      try { void window.parent.document.title; } catch { parentAccess = "blocked"; }
+      return {
+        origin: window.origin,
+        inline: document.documentElement.dataset.inline ?? "",
+        network: document.documentElement.dataset.network ?? "",
+        parentAccess,
+      };
+    })).toEqual({ origin: "null", inline: "ran", network: "blocked", parentAccess: "blocked" });
+    expect(externalRequests).toEqual([]);
+    expect(cspErrors.filter(text => /script-src|Executing inline script/i.test(text))).toEqual([]);
+    expect(cspErrors.some(text => /connect-src 'none'|Refused to connect/i.test(text))).toBe(true);
   });
 
   test("painel de artefatos vazio mostra estado vazio acessível", async ({ page }) => {

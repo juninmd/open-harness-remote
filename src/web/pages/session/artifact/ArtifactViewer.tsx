@@ -68,10 +68,12 @@ export type ArtifactDetail = ArtifactVersionDetail & {
 };
 
 export function ArtifactViewer({
+  sessionId,
   artifact,
   detail,
   onVersionChange,
 }: {
+  sessionId: string;
   artifact: ArtifactSummary | ArtifactCardModel;
   detail: ArtifactDetail;
   onVersionChange: (version: number) => void;
@@ -245,7 +247,14 @@ export function ArtifactViewer({
           aria-labelledby="artifact-tab-preview"
           hidden={tab !== "preview"}
         >
-          <ArtifactSandboxFrame kind={artifact.kind} content={detail.content} title={artifact.title || artifact.slug} />
+          <ArtifactSandboxFrame
+            kind={artifact.kind}
+            content={detail.content}
+            title={artifact.title || artifact.slug}
+            sessionId={sessionId}
+            slug={artifact.slug}
+            version={currentVersion}
+          />
         </div>
         <div
           id="artifact-panel-code"
@@ -268,6 +277,7 @@ export function ArtifactViewer({
 
       {fullscreen && (
         <ArtifactFullscreen
+          sessionId={sessionId}
           artifact={{
             slug: artifact.slug,
             title: artifact.title || artifact.slug,

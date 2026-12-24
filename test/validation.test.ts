@@ -9,6 +9,7 @@ import {
   detectBaselineCommand,
   detectInstallPlan,
   discoverValidationCommands,
+  discoverValidationPlan,
   extractFailureReason,
   failedValidationResult,
   isValidationRunResult,
@@ -16,6 +17,7 @@ import {
   parsePackageJsonCommands,
   parseReadmeCommands,
   parseValidationPodLogs,
+  parseVerifyDocument,
   parseWorkflowCommands,
   runBaselineCheck,
   runValidationCommand,
@@ -130,6 +132,119 @@ describe("validation command discovery", () => {
     await expect(discoverValidationCommands(emptyDir)).rejects.toBeInstanceOf(ValidationDiscoveryError);
   });
 
+  test("parses verify.md shell commands, preview, healthcheck and edge-case checklist safely", () => {
+    const parsed = parseVerifyDocument([
+      "# Verify",
+      "Preview URL: http://localhost:3000",
+      "Healthcheck path: `/healthz`",
+      "## Commands",
+      "```bash",
+      "# comment ignored",
+      "",
+      "$ bun run check",
+      "bun test",
+      "$ bun run check",
+      "```",
+      "```json",
+      '{"ignored":"not a command"}',
+      "```",
+      "$ bun run build",
+      "## Edge cases",
+      "- empty input",
+      "- unicode payload",
+      "- [ ] missing verify.md falls back",
+      "1. concurrent retry",
+      "## Notes",
+      "- not a checklist item",
+    ].join("\n"));
+    expect(parsed.commands).toEqual([
+      { name: "verify_1", command: "bun run check", source: "verify" },
+      { name: "verify_2", command: "bun test", source: "verify" },
+      { name: "verify_3", command: "bun run build", source: "verify" },
+    ]);
+    expect(parsed.checklist).toEqual([
+      "empty input",
+      "unicode payload",
+      "missing verify.md falls back",
+      "concurrent retry",
+    ]);
+    expect(parsed.previewUrl).toBe("http://localhost:3000");
+    expect(parsed.healthcheckPath).toBe("/healthz");
+    expect(parseVerifyDocument("# Empty\n```bash\n# only a comment\n\n```").commands).toEqual([]);
+  });
+
+  test("bounds verify.md command count, command length and checklist size", () => {
+    const commands = Array.from({ length: 25 }, (_, index) => `echo ${index + 1}`);
+    const longCommand = `echo ${"x".repeat(600)}`;
+    const items = Array.from({ length: 35 }, (_, index) => `- [ ] edge case ${index + 1}`);
+    const parsed = parseVerifyDocument([
+      "```sh",
+      ...commands.slice(0, 10),
+      longCommand,
+      ...commands.slice(10),
+      "```",
+      ...items,
+      `- [ ] ${"y".repeat(300)}`,
+    ].join("\n"));
+    expect(parsed.commands).toHaveLength(20);
+    expect(parsed.commands.every(item => item.command.length <= 500)).toBe(true);
+    expect(parsed.commands.some(item => item.command === longCommand)).toBe(false);
+    expect(parsed.checklist).toHaveLength(30);
+    expect(parsed.checklist.every(item => item.length <= 200)).toBe(true);
+  });
+
+  test("discovers verify.md before WORKFLOW.md and package.json in priority order", async () => {
+    const rootDir = await workspace({
+      "verify.md": "```bash\nbun run verify-root\n```\n- [ ] root edge",
+      ".opencode/verify.md": "```bash\nbun run verify-opencode\n```",
+      "WORKFLOW.md": "## Current Quality Gate\n```bash\nbun run workflow\n```",
+      "package.json": JSON.stringify({ scripts: { test: "bun test" } }),
+    });
+    const rootPlan = await discoverValidationPlan(rootDir);
+    expect(rootPlan.source).toBe("verify.md");
+    expect(rootPlan.commands.map(item => item.command)).toEqual(["bun run verify-root"]);
+    expect(rootPlan.checklist).toEqual(["root edge"]);
+
+    const opencodeDir = await workspace({
+      ".opencode/verify.md": "```bash\nbun run verify-opencode\n```",
+      "docs/verify.md": "```bash\nbun run verify-docs\n```",
+      "WORKFLOW.md": "## Current Quality Gate\n```bash\nbun run workflow\n```",
+    });
+    const opencodePlan = await discoverValidationPlan(opencodeDir);
+    expect(opencodePlan.source).toBe(".opencode/verify.md");
+    expect(opencodePlan.commands.map(item => item.command)).toEqual(["bun run verify-opencode"]);
+
+    const docsDir = await workspace({
+      "docs/verify.md": "```bash\nbun run verify-docs\n```",
+      "package.json": JSON.stringify({ scripts: { test: "bun test" } }),
+    });
+    const docsPlan = await discoverValidationPlan(docsDir);
+    expect(docsPlan.source).toBe("docs/verify.md");
+    expect(docsPlan.commands.map(item => item.command)).toEqual(["bun run verify-docs"]);
+    expect((await discoverValidationCommands(docsDir)).map(item => item.command)).toEqual(["bun run verify-docs"]);
+  });
+
+  test("falls back to WORKFLOW.md or package.json when verify.md has no runnable commands", async () => {
+    const workflowDir = await workspace({
+      "verify.md": "Preview URL: http://localhost:5173\n- [ ] edge case kept\n```bash\n# only comments\n```",
+      "WORKFLOW.md": "## Current Quality Gate\n```bash\nbun run workflow\n```",
+    });
+    const workflowPlan = await discoverValidationPlan(workflowDir);
+    expect(workflowPlan.source).toBe("WORKFLOW.md");
+    expect(workflowPlan.commands.map(item => item.command)).toEqual(["bun run workflow"]);
+    expect(workflowPlan.checklist).toEqual(["edge case kept"]);
+    expect(workflowPlan.previewUrl).toBe("http://localhost:5173");
+
+    const packageDir = await workspace({
+      "verify.md": "- [ ] checklist only",
+      "package.json": JSON.stringify({ scripts: { test: "echo pkg-ok" } }),
+    });
+    const packagePlan = await discoverValidationPlan(packageDir);
+    expect(packagePlan.source).toBe("package.json");
+    expect(packagePlan.commands.map(item => item.command)).toEqual(["bun run test"]);
+    expect(packagePlan.checklist).toEqual(["checklist only"]);
+  });
+
   test("detects reproducible install plans for supported lockfiles only", async () => {
     const bunDir = await workspace({ "bun.lock": "" });
     expect(await detectInstallPlan(bunDir)).toEqual({ lockfile: "bun.lock", command: ["bun", "install", "--frozen-lockfile"] });
@@ -164,6 +279,33 @@ describe("validation execution", () => {
     expect(result.results.every(item => typeof item.durationMs === "number")).toBe(true);
     expect(result.summary).toBe("workflow_1=passed, workflow_2=failed(3), workflow_3=passed");
     expect(Number.isNaN(Date.parse(result.ranAt))).toBe(false);
+  });
+
+  test("runs verify.md commands and exposes source, checklist and preview metadata", async () => {
+    const dir = await workspace({
+      "verify.md": [
+        "Preview URL: http://localhost:3000",
+        "Healthcheck: /healthz",
+        "```bash",
+        "echo verify-ok",
+        "```",
+        "- [ ] empty payload",
+        "- [ ] unicode input",
+      ].join("\n"),
+      "package.json": JSON.stringify({ scripts: { test: "echo should-not-run" } }),
+    });
+    const result = await verifyWorkspace(dir);
+    expect(result).toMatchObject({
+      passed: true,
+      skipped: false,
+      summary: "verify_1=passed",
+      source: "verify.md",
+      checklist: ["empty payload", "unicode input"],
+      previewUrl: "http://localhost:3000",
+      healthcheckPath: "/healthz",
+    });
+    expect(result.results[0]).toMatchObject({ name: "verify_1", source: "verify", stdout: "verify-ok" });
+    expect(isValidationRunResult(result)).toBe(true);
   });
 
   test("returns a skipped result when the repository has no validation contract", async () => {

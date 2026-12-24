@@ -63,7 +63,7 @@ const pages = {
   },
   PullRequests: { sources: ["pages/PullRequests.tsx", "pages/pull-requests"], ids: ["pull-requests", "refresh-status"] },
   Board: { sources: ["pages/Board.tsx", "pages/board"], ids: ["board-columns", "board-search", "board-refresh", "board-status"] },
-  Inbox: { sources: ["pages/Inbox.tsx"], ids: ["inbox-list", "inbox-status", "inbox-refresh", "inbox-empty"] },
+  Inbox: { sources: ["pages/Inbox.tsx", "pages/inboxView.ts"], ids: ["inbox-list", "inbox-status", "inbox-refresh", "inbox-empty", "inbox-search", "inbox-filters", "inbox-show-dismissed"] },
   Mobile: { sources: ["pages/Mobile.tsx", "pages/mobile"], ids: ["mobile-status", "mobile-approvals", "mobile-questions", "mobile-sessions"] },
   Terminal: { sources: ["pages/Terminal.tsx", "pages/terminal"], ids: ["terminal-back", "terminal-title", "terminal-status", "terminal-reconnect", "terminal"] },
 } as const;

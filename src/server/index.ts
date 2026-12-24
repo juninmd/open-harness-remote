@@ -43,6 +43,7 @@ import { PrReviewService } from "./pr-review";
 import { ClosedPullRequests, pollablePullRequests, publishRefusal } from "./closed-pull-requests";
 import { ConflictResolver } from "./conflict-resolver";
 import { Routines, parseRoutineCreate, parseRoutinePatch, type Routine } from "./routines";
+import { ROUTINE_TEMPLATES } from "./routine-templates";
 import { RoutineRunner } from "./routine-runner";
 import { DEFAULT_REACTIONS, REACTION_EVENTS_DOC, parseReactionsConfig, type ReactionsConfig } from "./pr-reactions";
 import { buildExecutionWaves, parsePlanValidationRequest, validatePlan } from "./plan-validation";
@@ -861,6 +862,9 @@ Bun.serve<SessionSocket>({
       }
       if (request.method === "GET" && url.pathname === "/api/routines") {
         return Response.json(await routines.list(owner), { headers: { "Cache-Control": "no-store" } });
+      }
+      if (request.method === "GET" && url.pathname === "/api/routines/templates") {
+        return Response.json({ templates: ROUTINE_TEMPLATES }, { headers: { "Cache-Control": "no-store" } });
       }
       if (request.method === "GET" && url.pathname === "/api/automation/reactions") {
         return Response.json({ defaults: DEFAULT_REACTIONS, events: REACTION_EVENTS_DOC }, { headers: { "Cache-Control": "no-store" } });

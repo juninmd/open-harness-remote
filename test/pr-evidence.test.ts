@@ -42,6 +42,27 @@ describe("PR validation evidence", () => {
     expect(evidence).not.toContain("✓");
   });
 
+  test("surfaces verify.md source, checklist, preview and healthcheck metadata", () => {
+    const verifyResult = result({
+      source: "verify.md",
+      checklist: ["empty payload", "unicode input"],
+      previewUrl: "http://localhost:3000",
+      healthcheckPath: "/healthz",
+      summary: "verify_1=passed",
+      commands: ["bun run check"],
+      results: [
+        { name: "verify_1", command: "bun run check", source: "verify", exitCode: 0, stdout: "", stderr: "", passed: true, reason: "passed", durationMs: 90 },
+      ],
+    });
+    const evidence = formatValidationEvidence(verifyResult);
+    expect(evidence).toContain("**Validação via verify.md:** `verify.md`");
+    expect(evidence).toContain("**Preview:** `http://localhost:3000`");
+    expect(evidence).toContain("**Healthcheck:** `/healthz`");
+    expect(evidence).toContain("**Checklist do verify.md (2):**");
+    expect(evidence).toContain("- empty payload");
+    expect(evidence).toContain("- unicode input");
+  });
+
   test("appends evidence and trims the original body to stay within the provider limit", () => {
     const evidence = formatValidationEvidence(result());
     const short = appendEvidenceToPrBody("Resumo do agente.", evidence, 8000);

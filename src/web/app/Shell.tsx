@@ -6,6 +6,7 @@ import { usePalette } from "./palette";
 import { PushToggle } from "./PushToggle";
 import { Link, useLocation } from "./router";
 import { SidebarSessions } from "./SidebarSessions";
+import { SoundToggle } from "./SoundToggle";
 
 export type NavKey = "sessions" | "board" | "inbox" | "pull-requests" | "settings" | "mobile";
 
@@ -75,6 +76,7 @@ export function AppSidebar({ active, open, onClose }: { active: NavKey; open: bo
           <kbd>Ctrl K</kbd>
         </button>
         <div className="sidebar-tools">
+          <SoundToggle />
           <PushToggle />
           <div className="sidebar-status"><span className="status-dot tone-live" /><span>Kubernetes</span></div>
           {(auth.providers.length > 0 || auth.tokenEnabled) && (

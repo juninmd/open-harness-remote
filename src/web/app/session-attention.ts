@@ -19,10 +19,20 @@ export function loadUnseenSessions(store?: ReadStore): Set<string> {
   } catch { return new Set(); }
 }
 
+const listeners = new Set<() => void>();
+
+export function subscribeUnseenSessions(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
 export function saveUnseenSessions(ids: ReadonlySet<string>, store?: WriteStore): void {
   const target = store ?? storage<WriteStore>();
   if (!target) return;
-  try { target.setItem(UNSEEN_SESSIONS_KEY, JSON.stringify([...ids].slice(0, 100))); } catch { /* Storage unavailable: markers last for this visit. */ }
+  try {
+    target.setItem(UNSEEN_SESSIONS_KEY, JSON.stringify([...ids].slice(0, 100)));
+  } catch { /* Storage unavailable: markers last for this visit. */ return; }
+  for (const listener of listeners) listener();
 }
 
 export function clearUnseenSession(id: string, store?: ReadStore & WriteStore): void {

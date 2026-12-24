@@ -959,6 +959,8 @@ button.session-context[aria-expanded="true"] { border-color: color-mix(in srgb, 
 .settings-card code { border-color: var(--border); border-radius: 5px; background: var(--code-bg); }
 .settings-card details summary, .settings-shell details summary { color: var(--text); font-size: var(--fs-caption); font-weight: var(--fw-semibold); }
 .editor-entry, .catalog-item, .memory-item, .memory-editor, .doctor-row, .agent-row, .settings-card .agent-row { border-color: var(--border); border-radius: 10px; background: var(--bg); }
+.alert-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0 4px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text-muted); font-size: var(--fs-caption); }
+.alert-preview img { width: 32px; height: 32px; flex: none; border-radius: 7px; }
 .settings-card .memory-search, .sessions-search, .board-search, .diff-filter { border-color: var(--border); border-radius: 8px; background: var(--field); }
 .settings-footnote { padding-top: 8px; }
 

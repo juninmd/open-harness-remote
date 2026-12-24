@@ -3,6 +3,7 @@ import { canAutoArchiveSession } from "../../shared/session-retention";
 import type { SessionList } from "../../server/sessions";
 import { pollWhileVisible } from "../app/poll";
 import { api, errorMessage } from "../app/api";
+import { playAlertSound } from "../app/browser-alerts";
 import { formatNumber, plural } from "../app/format";
 import { Icon } from "../app/Icon";
 import { changedSessions, loadUnseenSessions, sameSessionSet, saveUnseenSessions } from "../app/session-attention";
@@ -105,8 +106,11 @@ export function Sessions() {
 
   useEffect(() => {
     if (!snapshot) return;
+    const hadSnapshot = previousSignals.current.size > 0;
     const result = changedSessions(previousSignals.current, snapshot.sessions, null, unseen);
+    const added = hadSnapshot && [...result.unseen].some(id => !unseen.has(id));
     previousSignals.current = result.snapshot;
+    if (added) playAlertSound("finished");
     if (!sameSessionSet(result.unseen, unseen)) {
       setUnseen(result.unseen);
       saveUnseenSessions(result.unseen);

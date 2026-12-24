@@ -960,22 +960,38 @@ export class Kubernetes implements Executor {
       signal,
     });
     const reader = process.stdout.getReader();
+    let cancelled = false;
+    const aborted = () => cancelled || Boolean(signal?.aborted);
+    const closeQuietly = (controller: ReadableStreamDefaultController<Uint8Array>) => {
+      if (cancelled) return;
+      try { controller.close(); } catch {}
+    };
     return new ReadableStream<Uint8Array>({
       async pull(controller) {
         try {
           const { done, value } = await reader.read();
           if (!done) {
+            if (aborted()) return;
             if (value) controller.enqueue(value);
             return;
           }
           const code = await process.exited;
+          if (aborted()) {
+            closeQuietly(controller);
+            return;
+          }
           if (code === 0) controller.close();
           else controller.error(new Error("OpenCode event stream ended"));
         } catch (failure) {
+          if (aborted()) {
+            closeQuietly(controller);
+            return;
+          }
           controller.error(failure);
         }
       },
       async cancel() {
+        cancelled = true;
         await reader.cancel().catch(() => {});
         process.kill();
       },

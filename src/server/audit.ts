@@ -13,7 +13,7 @@ export class Audit {
   async record(owner: string, action: string, target?: string, detail?: Record<string, unknown>) {
     try {
       await this.db`INSERT INTO harness_audit_log (owner_id, action, target, detail)
-        VALUES (${owner}, ${action}, ${target ?? null}, ${detail === undefined ? null : JSON.stringify(detail)}::jsonb)`;
+        VALUES (${owner}, ${action}, ${target ?? null}, ${detail === undefined ? null : this.db.json(detail)})`;
     } catch {
       console.error("Audit write failed.");
     }

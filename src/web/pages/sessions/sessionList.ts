@@ -1,6 +1,17 @@
 import type { SessionItem } from "./SessionCard";
+import { repoLabel } from "../../app/format";
 
 export const PINNED_STORAGE_KEY = "harness.pinnedSessions";
+export const GROUP_BY_REPO_STORAGE_KEY = "harness.groupSessionsByRepo";
+export const REPO_FILTER_STORAGE_KEY = "harness.sessionRepoFilter";
+export const ALL_REPOS = "all";
+
+type ReadStore = Pick<Storage, "getItem">;
+type WriteStore = Pick<Storage, "setItem">;
+
+function storage<T extends ReadStore | WriteStore>(): T | undefined {
+  try { return typeof localStorage === "undefined" ? undefined : (localStorage as unknown as T); } catch { return undefined; }
+}
 
 const normalize = (value: string) =>
   value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
@@ -85,4 +96,76 @@ export function setPinnedMany(pinned: ReadonlySet<string>, ids: Iterable<string>
     else next.delete(id);
   }
   return next;
+}
+
+export type RepositoryOption = { key: string; label: string; count: number };
+export type RepositoryGroup = RepositoryOption & { sessions: SessionItem[] };
+
+export function sessionRepoKey(session: Pick<SessionItem, "repository_url">): string {
+  return (session.repository_url ?? "").trim();
+}
+
+export function repositoryLabel(key: string): string {
+  return key ? repoLabel(key) || key : "Sem repositório";
+}
+
+/** Repositories present in the list, with total counts, alphabetical and ephemeral last. */
+export function repositoryOptions(sessions: readonly SessionItem[]): RepositoryOption[] {
+  const options = new Map<string, RepositoryOption>();
+  for (const session of sessions) {
+    const key = sessionRepoKey(session);
+    const existing = options.get(key);
+    if (existing) existing.count += 1;
+    else options.set(key, { key, label: repositoryLabel(key), count: 1 });
+  }
+  return [...options.values()].sort((left, right) => {
+    if (!left.key !== !right.key) return left.key ? -1 : 1;
+    return left.label.localeCompare(right.label, "pt-BR", { sensitivity: "base" }) || left.key.localeCompare(right.key);
+  });
+}
+
+export function filterSessionsByRepository(sessions: readonly SessionItem[], repoKey: string): SessionItem[] {
+  if (!repoKey || repoKey === ALL_REPOS) return [...sessions];
+  return sessions.filter(session => sessionRepoKey(session) === repoKey);
+}
+
+/** Groups in repository order; pinned sessions stay first inside each group. */
+export function groupSessionsByRepository(sessions: readonly SessionItem[], pinned: ReadonlySet<string>): RepositoryGroup[] {
+  return repositoryOptions(sessions).map(option => ({
+    ...option,
+    count: sessions.filter(session => sessionRepoKey(session) === option.key).length,
+    sessions: orderSessions(sessions.filter(session => sessionRepoKey(session) === option.key), pinned),
+  }));
+}
+
+export function parseGroupByRepo(raw: string | null): boolean {
+  return raw === "true" || raw === "1";
+}
+
+export function loadGroupByRepo(store?: ReadStore): boolean {
+  const target = store ?? storage<ReadStore>();
+  if (!target) return false;
+  try { return parseGroupByRepo(target.getItem(GROUP_BY_REPO_STORAGE_KEY)); } catch { return false; }
+}
+
+export function saveGroupByRepo(value: boolean, store?: WriteStore): void {
+  const target = store ?? storage<WriteStore>();
+  if (!target) return;
+  try { target.setItem(GROUP_BY_REPO_STORAGE_KEY, value ? "true" : "false"); } catch { /* Private mode: preference lasts for this visit. */ }
+}
+
+export function parseRepoFilter(raw: string | null): string {
+  return raw && raw.trim() ? raw : ALL_REPOS;
+}
+
+export function loadRepoFilter(store?: ReadStore): string {
+  const target = store ?? storage<ReadStore>();
+  if (!target) return ALL_REPOS;
+  try { return parseRepoFilter(target.getItem(REPO_FILTER_STORAGE_KEY)); } catch { return ALL_REPOS; }
+}
+
+export function saveRepoFilter(repoKey: string, store?: WriteStore): void {
+  const target = store ?? storage<WriteStore>();
+  if (!target) return;
+  try { target.setItem(REPO_FILTER_STORAGE_KEY, repoKey || ALL_REPOS); } catch { /* Private mode: preference lasts for this visit. */ }
 }

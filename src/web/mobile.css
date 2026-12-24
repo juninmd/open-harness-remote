@@ -42,7 +42,7 @@ kbd { font-family: var(--mono); font-size: var(--text-meta); padding: 1px 5px; b
   .button.small, .composer-buttons .button, .preview-toolbar .button, .diff-toolbar .button, .model-pill, .diff-file, .diff-toggle, .rewind-button { min-height: 2.75rem; }
   .segmented button { min-height: 2.75rem; min-width: 2.75rem; }
   .session-tabs button { min-height: 2.75rem; }
-  .sidebar-item, .sidebar-new, .sidebar-search { min-height: 2.75rem; }
+  .sidebar-item, .sidebar-new, .sidebar-search, .sidebar-session { min-height: 2.75rem; }
   .sidebar-push .sidebar-item { min-height: 2.75rem; }
   .settings-nav a { min-height: 2.75rem; min-width: 2.75rem; }
   .message-actions .icon-button { width: 2.75rem; height: 2.75rem; }

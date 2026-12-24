@@ -10,6 +10,7 @@ Control OpenCode sessions running in Kubernetes pods from a phone. **Bun** manag
 | Tests | `CI=true bun test` (add a path to scope: `bun test test/ports.test.ts`; `bunfig.toml` ignores `e2e/`) |
 | Fuzz tests | `bun run test:fuzz` (`fast-check`, no browser needed) |
 | Browser E2E + audit | `bun run test:e2e` / `bun run audit:visual` (Playwright + axe-core against Vite with mocked `/api/**`; set `HARNESS_E2E_CHROME` to reuse system Chrome) |
+| Real-stack suite | `bun run test:real-stack` (PostgreSQL 17 real + manager + built client + mock OpenCode/kubectl, bun:test API/MCP/memory/PR review + Playwright real-stack; report in `test-results/real-stack/report.html`) |
 | Build client | `bun run build:web` (Vite → `dist/web`; the server refuses to start without it) |
 | Dev client | `bun run dev` (Vite :5173, proxies to manager :3000) |
 | Run manager | `bun src/server/index.ts` (needs `DATABASE_URL` and `HARNESS_NAMESPACE`; `HARNESS_CAPACITY` defaults to 1, `PORT` to 3000; `HARNESS_DEV_NO_AUTH=1` skips OAuth locally; agent-requested PRs need `HARNESS_AUTH_SECRET` ≥ 32 bytes and `HARNESS_INTERNAL_URL`) |

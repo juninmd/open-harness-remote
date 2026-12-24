@@ -10,6 +10,6 @@
     "skipLibCheck": true,
     "types": ["bun", "vite/client"]
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "test/**/*.ts", "prototypes/**/*.ts", "vite.config.ts", "vite-sw-precache.ts"],
+  "include": ["src/**/*.ts", "src/**/*.tsx", "test/**/*.ts", "prototypes/**/*.ts", "scripts/**/*.ts", "e2e/real-stack/**/*.ts", "playwright.real-stack.config.ts", "vite.config.ts", "vite-sw-precache.ts"],
   "exclude": ["src/web/legacy"]
 }

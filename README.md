@@ -143,9 +143,11 @@ Outro cluster local também serve. No k3s ou no kind, importe as mesmas imagens 
 bun run check
 CI=true bun test
 bun run build
+# Com PostgreSQL 17 real (HARNESS_TEST_DATABASE_URL) e Chromium do Playwright:
+bun run test:real-stack   # integração real-stack + Playwright E2E; relatório em test-results/real-stack/report.html
 ```
 
-Os testes de PostgreSQL usam `HARNESS_TEST_DATABASE_URL` para um banco isolado e criam/removem seus próprios registros. Nunca aponte esse valor para um banco com dados de produção. A suíte também cobre o renderizador Markdown seguro e a integridade estática das cinco páginas web; o estado mais recente está em [homologation.md](./docs/homologation.md).
+Os testes de PostgreSQL usam `HARNESS_TEST_DATABASE_URL` para um banco isolado e criam/removem seus próprios registros. Nunca aponte esse valor para um banco com dados de produção. A suíte também cobre o renderizador Markdown seguro e a integridade estática das cinco páginas web; o estado mais recente está em [homologation.md](./docs/homologation.md). O job `real-stack-e2e` do CI roda a suíte real-stack e o Playwright em todo PR.
 
 ## Documentação
 

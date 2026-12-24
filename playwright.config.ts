@@ -12,6 +12,7 @@ const baseURL = EXTERNAL ?? `http://127.0.0.1:${WEB_PORT}`;
 
 export default defineConfig({
   testDir: "./e2e",
+  testIgnore: ["real-stack/**"],
   outputDir: "test-results/e2e",
   timeout: 60_000,
   expect: { timeout: 10_000 },

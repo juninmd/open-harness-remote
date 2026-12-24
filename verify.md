@@ -15,6 +15,7 @@ Notas:
 - `CI=true` evita modo interativo/watch e mantém a execução determinística.
 - Testes com `skipIf(!HARNESS_TEST_DATABASE_URL)` são pulados sem PostgreSQL local. Corrija e diga explicitamente que ficaram skips; em CI eles rodam contra PostgreSQL 17.
 - `bun run test:e2e` e `bun run audit:visual` rodam Playwright fora do `bun test` (o `bunfig.toml` ignora `e2e/`).
+- `bun run test:real-stack` sobe PostgreSQL 17 real (banco temporário criado a partir de `HARNESS_TEST_DATABASE_URL`, que precisa de permissão `CREATEDB`), manager real, build real do cliente, mock OpenCode e stub de `kubectl`; roda a suíte `bun:test` de integração e o Playwright real-stack (desktop + mobile) e grava o relatório em `test-results/real-stack/report.html`. O CI executa em todo PR no job `real-stack-e2e` junto com `test:e2e`.
 - Para escopo rápido durante o desenvolvimento: `bun test test/agents-md.test.ts` (ou outro arquivo), mas o fechamento exige a suíte inteira.
 
 ## 2. Auditoria visual e acessibilidade

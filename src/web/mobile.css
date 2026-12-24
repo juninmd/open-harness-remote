@@ -112,4 +112,7 @@ kbd { font-family: var(--mono); font-size: var(--text-meta); padding: 1px 5px; b
   .diff-body { font-size: var(--text-meta); }
   .diff-comment { grid-template-columns: minmax(0, 1fr); padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
   .diff-comment .button { width: 100%; }
+  .palette-backdrop { padding: 5vh 0.65rem 0.65rem; }
+  .palette { max-height: calc(100dvh - 6vh - 0.65rem); border-radius: 0.85rem; }
+  .palette-list button.palette-session { gap: 0.45rem; }
 }

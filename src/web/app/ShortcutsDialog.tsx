@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { Icon } from "./Icon";
 import { SHORTCUTS } from "./shortcuts";
 
-/** Accessible shortcut help: `?`, palette entry and Escape close it. */
+/** Accessible shortcut help: `?`, Cmd/Ctrl+/, palette entry and Escape close it. */
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -32,7 +32,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
         <header className="shortcuts-head">
           <div>
             <h2 id="shortcuts-title">Atalhos de teclado</h2>
-            <p className="muted">Funcionam no workspace remoto neste aparelho.</p>
+            <p className="muted">Funcionam no workspace remoto neste aparelho. Use Ctrl/⌘+K para buscar sessões e ações, ou Ctrl/⌘+/ e ? para abrir esta ajuda.</p>
           </div>
           <button ref={closeButton} type="button" className="icon-button" aria-label="Fechar atalhos" onClick={onClose}>
             <Icon name="x" />
@@ -45,7 +45,10 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
               <dl className="shortcuts-list">
                 {group.items.map(item => (
                   <div key={item.label}>
-                    <dt>{item.label}</dt>
+                    <dt>
+                      {item.label}
+                      {item.hint && <span className="shortcuts-hint">{item.hint}</span>}
+                    </dt>
                     <dd>
                       {item.keys.map((key, index) => (
                         <span key={key}>

@@ -1,15 +1,15 @@
 export type ShortcutGroup = {
   title: string;
-  items: { label: string; keys: string[] }[];
+  items: { label: string; keys: string[]; hint?: string }[];
 };
 
-/** Keyboard help shown by `?` and by the command palette. */
+/** Keyboard help shown by `?`, Cmd/Ctrl+/ and the command palette. */
 export const SHORTCUTS: ShortcutGroup[] = [
   {
     title: "Geral",
     items: [
-      { label: "Paleta de comandos", keys: ["Ctrl/⌘", "K"] },
-      { label: "Mostrar atalhos", keys: ["?"] },
+      { label: "Paleta de comandos", hint: "Busca sessões e ações", keys: ["Ctrl/⌘", "K"] },
+      { label: "Mostrar atalhos", hint: "Ou aperte ? fora de campos de texto", keys: ["Ctrl/⌘", "/"] },
       { label: "Fechar paleta ou diálogo", keys: ["Esc"] },
     ],
   },

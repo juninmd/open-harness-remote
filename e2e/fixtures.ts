@@ -3,6 +3,8 @@ import type { PendingQuestion } from "../src/shared/questions";
 import type { AgentMemory } from "../src/server/memories";
 import type { Routine } from "../src/server/routines";
 import { ROUTINE_TEMPLATES, type RoutineTemplate } from "../src/server/routine-templates";
+import { ARTIFACT_RESPONSE_CSP } from "../src/shared/artifacts";
+import { buildArtifactSrcdoc } from "../src/shared/artifact-srcdoc";
 
 export type MockSession = {
   id: string;
@@ -712,6 +714,26 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
       const id = artifactListRoute[1]!;
       if (id !== SESSION_ID && id !== STOPPED_SESSION_ID) return json({ error: "Sessão não encontrada." }, 404);
       return json({ artifacts: state.artifacts.filter(item => item.session_id === id).map(artifactSummary) });
+    }
+    const artifactRenderRoute = /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)\/versions\/([^/]+)\/render$/.exec(path);
+    if (artifactRenderRoute && method === "GET") {
+      const [, id, slug, rawVersion] = artifactRenderRoute;
+      if (id !== SESSION_ID && id !== STOPPED_SESSION_ID) return json({ error: "Sessão não encontrada." }, 404);
+      const artifact = state.artifacts.find(item => item.session_id === id && item.slug === slug);
+      if (!artifact) return json({ error: "Artefato não encontrado." }, 404);
+      const selected = artifact.versions.find(item => item.version === Number(rawVersion));
+      if (!selected) return json({ error: "Artefato não encontrado." }, 404);
+      return route.fulfill({
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Security-Policy": ARTIFACT_RESPONSE_CSP,
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+        },
+        body: buildArtifactSrcdoc(artifact.kind, selected.content, artifact.title),
+      });
     }
     const artifactDetailRoute = /^\/api\/sessions\/([^/]+)\/artifacts\/([^/]+)$/.exec(path);
     if (artifactDetailRoute && method === "GET") {

@@ -25,7 +25,7 @@ import { parseTurnInput, PgTurnStore, SessionTurns } from "./session-turns";
 import { isTerminalMode, isTerminalSize, terminalSockets, type SessionSocket } from "./terminal";
 import { PushService, SessionWatcher, parseSubscriptionInput } from "./push";
 import { PullRequestProcessor, PullRequestRequests, callbackToken, handleInternalPullRequest } from "./pr-requests";
-import { ArtifactStore, artifactContentSecurityPolicy, artifactContentType, handleInternalArtifact, isValidArtifactSlug, parseArtifactVersion } from "./artifacts";
+import { ArtifactStore, artifactContentSecurityPolicy, buildArtifactSrcdoc, handleInternalArtifact, isValidArtifactSlug, parseArtifactVersion } from "./artifacts";
 import { parsePullRequestInput, pullRequestOpener } from "./pull-request-flow";
 import { ValidationStore } from "./validation-store";
 import { listGoModels } from "./go-models";
@@ -921,8 +921,10 @@ Bun.serve<SessionSocket>({
         const session = await sessions.get(id!, owner);
         const detail = await artifacts.detail(session.id, owner, slug, version);
         if (!detail) throw new SessionError(404, "Artefato não encontrado.");
-        return new Response(detail.content, { headers: {
-          "Content-Type": artifactContentType(detail.artifact.kind),
+        // A URL-loaded document owns its response CSP; srcdoc would inherit the manager's script-src 'self'.
+        const document = buildArtifactSrcdoc(detail.artifact.kind, detail.content, detail.artifact.title);
+        return new Response(document, { headers: {
+          "Content-Type": "text/html; charset=utf-8",
           "Content-Security-Policy": artifactContentSecurityPolicy(detail.artifact.kind),
           "X-Content-Type-Options": "nosniff",
           "Cache-Control": "no-store",

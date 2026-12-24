@@ -2,6 +2,7 @@ import { SQL } from "bun";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { callbackToken } from "../src/server/pr-requests";
 import { ARTIFACT_RESPONSE_CSP } from "../src/shared/artifacts";
+import { buildArtifactSrcdoc } from "../src/shared/artifact-srcdoc";
 
 const testUrl = process.env.HARNESS_TEST_DATABASE_URL;
 
@@ -133,12 +134,22 @@ describe.skipIf(!testUrl)("artifact HTTP boundary", () => {
 
     const render = await get(`/api/sessions/${ownSession}/artifacts/demo/versions/2/render`);
     expect(render.status).toBe(200);
-    expect(render.headers.get("Content-Type")).toContain("text/html");
+    expect(render.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
     expect(render.headers.get("Content-Security-Policy")).toBe(ARTIFACT_RESPONSE_CSP);
     expect(render.headers.get("Content-Security-Policy")).toContain("connect-src 'none'");
     expect(render.headers.get("Content-Security-Policy")).not.toContain("allow-same-origin");
     expect(render.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(render.headers.get("Referrer-Policy")).toBe("no-referrer");
-    expect(await render.text()).toBe("<h1>v2</h1>");
+    const renderBody = await render.text();
+    expect(renderBody).toBe(buildArtifactSrcdoc("html", "<h1>v2</h1>", "Demo v2"));
+    expect(renderBody).toContain('http-equiv="Content-Security-Policy"');
+
+    const markdownRender = await get(`/api/sessions/${archivedSession}/artifacts/spec/versions/1/render`);
+    expect(markdownRender.status).toBe(200);
+    expect(markdownRender.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(markdownRender.headers.get("Content-Security-Policy")).toBe(ARTIFACT_RESPONSE_CSP);
+    const markdownBody = await markdownRender.text();
+    expect(markdownBody).toContain("<h1>Spec</h1>");
+    expect(markdownBody).toContain('class="kind-markdown"');
   });
 });

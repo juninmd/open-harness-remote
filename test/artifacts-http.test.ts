@@ -62,7 +62,7 @@ describe.skipIf(!testUrl)("artifact HTTP boundary", () => {
 
   const get = (path: string, headers: Record<string, string> = {}) =>
     fetch(origin + path, { headers: { Authorization: `Bearer ${token}`, ...headers } });
-  const internal = (sessionId: string, body: unknown, authToken: string | undefined = callbackToken(secret, sessionId)) =>
+  const internal = (sessionId: string, body: unknown, authToken: string | null = callbackToken(secret, sessionId)) =>
     fetch(`${origin}/internal/sessions/${sessionId}/artifacts`, {
       method: "POST",
       headers: {
@@ -83,7 +83,7 @@ describe.skipIf(!testUrl)("artifact HTTP boundary", () => {
 
   test("validates the internal HMAC and running state", async () => {
     const body = { slug: "demo", title: "Demo", kind: "html", content: "<h1>v1</h1>" };
-    expect((await internal(ownSession, body, undefined)).status).toBe(401);
+    expect((await internal(ownSession, body, null)).status).toBe(401);
     expect((await internal(ownSession, body, "invalid-token")).status).toBe(401);
     expect((await internal(archivedSession, body)).status).toBe(409);
     expect((await internal(ownSession, { ...body, kind: "exe" })).status).toBe(400);

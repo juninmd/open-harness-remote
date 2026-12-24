@@ -187,6 +187,14 @@ describe("internal artifact handler", () => {
     const run = { id: uuid, owner_id: "github:1", state: "running" };
     expect((await handleInternalArtifact(request(valid, null), secret, async () => run, artifacts)).status).toBe(401);
     expect((await handleInternalArtifact(request(valid, "wrong"), secret, async () => run, artifacts)).status).toBe(401);
+    for (const header of ["", "Bearer", "Bearer ", "Basic abc", `bearer ${callbackToken(secret, uuid)}`]) {
+      const raw = new Request(`http://manager.test/internal/sessions/${uuid}/artifacts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: header },
+        body: JSON.stringify(valid),
+      });
+      expect((await handleInternalArtifact(raw, secret, async () => run, artifacts)).status).toBe(401);
+    }
     expect((await handleInternalArtifact(request(valid, callbackToken("another-secret-with-32-bytes-xx", uuid)), secret, async () => run, artifacts)).status).toBe(401);
     expect((await handleInternalArtifact(request(valid), "short", async () => run, artifacts)).status).toBe(404);
     expect((await handleInternalArtifact(request({}, callbackToken(secret, uuid), "GET"), secret, async () => run, artifacts)).status).toBe(405);

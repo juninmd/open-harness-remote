@@ -155,7 +155,13 @@ export interface LaneIssueProvider {
     change: { add: string[]; remove: string[] },
   ): Promise<void>;
   ensureRepositoryLabels(owner: string, repositoryUrl: string, labels: LabelSpec[]): Promise<void>;
+  /** The state of a session's PR/MR, so a merged one counts as done and a closed one as blocked, as on the board. */
+  pullRequestStatus?(owner: string, repositoryUrl: string, number: number): Promise<{ state: PullRequestState }>;
 }
+
+type PullRequestState = "open" | "closed" | "merged";
+/** An open or closed PR is looked at again after this long; a merged one is final. */
+const PR_STATE_TTL_MS = 5 * 60_000;
 
 export interface LaneSyncDeps {
   store: LaneStore;
@@ -187,13 +193,18 @@ function repositoryName(url: string): string {
 }
 
 /** A session with an issue label set that is not currently executing keeps its own lane. */
-function localLaneOfSession(session: LaneSession): LaneStatus | null {
+function localLaneOfSession(session: LaneSession, prState?: PullRequestState | null): LaneStatus | null {
   if (session.state === "archived" || session.state === "archiving") return null;
   if (session.state === "starting" || session.state === "running" || session.state === "stopping") {
     return "in_progress";
   }
   if (isLaneStatus(session.board_lane)) return session.board_lane;
-  return laneOfSession(session);
+  return laneOfSession(session, prState);
+}
+
+/** Only a stopped card with a PR and no stored lane follows the PR's state; asking for any other is wasted. */
+function needsPullRequestState(session: LaneSession): boolean {
+  return session.state === "stopped" && !isLaneStatus(session.board_lane) && Boolean(session.github_pr_number);
 }
 
 /**
@@ -213,6 +224,7 @@ export class LaneSyncService {
   private readonly cooldown = new Map<string, number>();
   private readonly ensured = new Set<string>();
   private readonly debounce = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly prStates = new Map<string, { state: PullRequestState; at: number }>();
 
   constructor(private readonly deps: LaneSyncDeps) {}
 
@@ -371,6 +383,22 @@ export class LaneSyncService {
     return next;
   }
 
+  /** The PR's state, cached (a merged PR for good), or null when it can't be read: the card then counts as in review. */
+  private async pullRequestState(owner: string, repository: string, number: number): Promise<PullRequestState | null> {
+    const lookup = this.deps.issues.pullRequestStatus;
+    if (!lookup) return null;
+    const key = `${owner}:${repository}#${number}`;
+    const cached = this.prStates.get(key);
+    if (cached && (cached.state === "merged" || Date.now() - cached.at < PR_STATE_TTL_MS)) return cached.state;
+    try {
+      const { state } = await lookup.call(this.deps.issues, owner, repository, number);
+      this.prStates.set(key, { state, at: Date.now() });
+      return state;
+    } catch {
+      return cached?.state ?? null;
+    }
+  }
+
   async syncOwner(owner: string): Promise<LaneSyncStatus> {
     await this.enqueue(owner, async () => {
       const stored = await this.deps.store.read(owner);
@@ -441,7 +469,10 @@ export class LaneSyncService {
         if (number === null || session.state === "archived" || session.state === "archiving") continue;
         result.linked++;
         const issue = byNumber.get(number);
-        const local = localLaneOfSession(session);
+        const prState = needsPullRequestState(session)
+          ? await this.pullRequestState(owner, repository, session.github_pr_number!)
+          : null;
+        const local = localLaneOfSession(session, prState);
         const synced = isLaneStatus(session.issue_lane) ? session.issue_lane : null;
         // An issue outside the fetched window did not change: treat it as agreeing.
         const remote = issue ? laneFromIssue(issue, map) : synced;

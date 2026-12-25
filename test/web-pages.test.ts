@@ -65,6 +65,13 @@ const pages = {
   Board: { sources: ["pages/Board.tsx", "pages/board"], ids: ["board-columns", "board-search", "board-refresh", "board-status"] },
   Inbox: { sources: ["pages/Inbox.tsx", "pages/inboxView.ts"], ids: ["inbox-list", "inbox-status", "inbox-refresh", "inbox-empty", "inbox-search", "inbox-filters", "inbox-show-dismissed"] },
   Mobile: { sources: ["pages/Mobile.tsx", "pages/mobile"], ids: ["mobile-status", "mobile-approvals", "mobile-questions", "mobile-sessions"] },
+  Environment: {
+    sources: ["pages/Environment.tsx"],
+    ids: [
+      "environment-form", "env-save", "env-status", "env-vars-settings", "env-vars-list", "env-add-var",
+      "egress-settings", "egress-list", "egress-add-rule", "egress-policy-preview", "egress-copy-policy",
+    ],
+  },
   Terminal: { sources: ["pages/Terminal.tsx", "pages/terminal"], ids: ["terminal-back", "terminal-title", "terminal-status", "terminal-reconnect", "terminal"] },
 } as const;
 
@@ -113,7 +120,7 @@ describe("web client", () => {
 
   test("every routed page exists", async () => {
     const app = await read("App.tsx");
-    for (const route of ["/", "/session", "/settings", "/pull-requests", "/board", "/inbox", "/terminal", "/mobile"]) {
+    for (const route of ["/", "/session", "/settings", "/environment", "/pull-requests", "/board", "/inbox", "/terminal", "/mobile"]) {
       expect(app).toContain(`"${route}"`);
     }
   });
@@ -121,7 +128,7 @@ describe("web client", () => {
   test("pages load lazily and xterm stays out of the entry chunk", async () => {
     const app = await read("App.tsx");
     expect(app).not.toMatch(/import \{[^}]*\} from "\.\/pages\//);
-    expect(app.match(/import\("\.\/pages\//g)?.length).toBe(8);
+    expect(app.match(/import\("\.\/pages\//g)?.length).toBe(9);
     const importers = readdirSync(new URL("./", webRoot), { recursive: true, encoding: "utf8" })
       .filter(file => /\.tsx?$/.test(file) && readFileSync(new URL(file, webRoot), "utf8").includes("@xterm/"));
     expect(importers.every(file => file.startsWith("pages/Terminal") || file.startsWith("pages/terminal/"))).toBe(true);

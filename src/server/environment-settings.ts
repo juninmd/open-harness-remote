@@ -1,4 +1,5 @@
-import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
+import { lookup as dnsLookup } from "node:dns/promises";
 import type { SQL } from "bun";
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
@@ -43,10 +44,33 @@ export interface EgressRule {
   note: string;
 }
 
+export interface EgressSyncStatus {
+  applied: boolean;
+  policyName: string;
+  appliedCidrCount: number;
+  resolvedHostCount: number;
+  pendingHostnames: string[];
+  syncedAt: string | null;
+  error?: string;
+}
+
+export interface EgressPolicyApplier {
+  apply(ownerId: string, rules: EgressRule[]): Promise<EgressSyncStatus>;
+}
+
+export type HostLookup = (hostname: string) => Promise<string[]>;
+
+export interface ResolvedEgress {
+  cidrs: Array<{ cidr: string; ports: number[]; note: string }>;
+  resolvedHostCount: number;
+  pendingHostnames: string[];
+}
+
 export interface EnvironmentSettingsView {
   envVars: EnvVarView[];
   egressAllowlist: EgressRule[];
   networkPolicyYaml: string;
+  egressSync: EgressSyncStatus;
   encryptionEnabled: boolean;
   updatedAt: string | null;
 }
@@ -245,6 +269,98 @@ export function validateEnvironmentSettingsUpdate(input: unknown): EnvironmentSe
   return update;
 }
 
+export function egressPolicyName(ownerId: string): string {
+  const hash = createHash("sha256").update(ownerId).digest("hex").slice(0, 12);
+  return `session-egress-allowlist-${hash}`;
+}
+
+export async function defaultHostLookup(hostname: string): Promise<string[]> {
+  const records = await dnsLookup(hostname, { all: true, family: 4 });
+  return records.map(record => record.address);
+}
+
+export async function resolveEgressRules(rules: EgressRule[], lookupHost: HostLookup = defaultHostLookup): Promise<ResolvedEgress> {
+  const cidrs: Array<{ cidr: string; ports: number[]; note: string }> = [];
+  const pendingHostnames: string[] = [];
+  const seen = new Set<string>();
+  let resolvedHostCount = 0;
+
+  for (const rule of rules) {
+    const ipv4 = isValidIpv4Target(rule.target);
+    if (ipv4.valid && !ipv4.blocked && ipv4.cidr) {
+      const key = `${ipv4.cidr}|${rule.ports.join(",")}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        cidrs.push({ cidr: ipv4.cidr, ports: rule.ports, note: rule.note });
+      }
+      continue;
+    }
+    if (rule.target.startsWith("*.")) {
+      pendingHostnames.push(rule.target);
+      continue;
+    }
+    try {
+      const addresses = await lookupHost(rule.target);
+      const validAddresses = addresses.filter(address => {
+        const parsed = isValidIpv4Target(address);
+        return parsed.valid && !parsed.blocked && parsed.cidr;
+      });
+      if (!validAddresses.length) {
+        pendingHostnames.push(rule.target);
+        continue;
+      }
+      resolvedHostCount += 1;
+      for (const address of validAddresses) {
+        const cidr = `${address}/32`;
+        const key = `${cidr}|${rule.ports.join(",")}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          cidrs.push({ cidr, ports: rule.ports, note: rule.note || rule.target });
+        }
+      }
+    } catch {
+      pendingHostnames.push(rule.target);
+    }
+  }
+
+  return { cidrs, resolvedHostCount, pendingHostnames };
+}
+
+export function buildEgressNetworkPolicy(
+  namespace: string,
+  policyName: string,
+  cidrs: Array<{ cidr: string; ports: number[]; note: string }>,
+) {
+  return {
+    apiVersion: "networking.k8s.io/v1",
+    kind: "NetworkPolicy",
+    metadata: {
+      name: policyName,
+      namespace: namespace || "harness-sessions",
+      labels: { "app.kubernetes.io/managed-by": "harness-remote" },
+    },
+    spec: {
+      podSelector: {},
+      policyTypes: ["Egress"],
+      egress: [
+        {
+          to: [{
+            namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "kube-system" } },
+          }],
+          ports: [
+            { protocol: "UDP", port: 53 },
+            { protocol: "TCP", port: 53 },
+          ],
+        },
+        ...cidrs.map(rule => ({
+          to: [{ ipBlock: { cidr: rule.cidr } }],
+          ...(rule.ports.length ? { ports: rule.ports.map(port => ({ protocol: "TCP", port })) } : {}),
+        })),
+      ],
+    },
+  };
+}
+
 export function renderEgressNetworkPolicy(namespace: string, rules: EgressRule[]): string {
   const safeNamespace = namespace || "harness-sessions";
   const lines = [
@@ -349,12 +465,14 @@ export class SqlEnvironmentSettingsStore implements EnvironmentSettingsStore {
 
 export class EnvironmentSettings {
   private readonly encryptionEnabled: boolean;
+  private readonly lastSync = new Map<string, EgressSyncStatus>();
 
   constructor(
     private readonly store: EnvironmentSettingsStore,
     private readonly environmentId: string,
     private readonly namespace: string,
     private readonly secret: string,
+    private readonly egressApplier?: EgressPolicyApplier,
   ) {
     this.encryptionEnabled = Buffer.byteLength(secret) >= 32;
   }
@@ -364,6 +482,55 @@ export class EnvironmentSettings {
     if (!this.encryptionEnabled) return [];
     try { return decryptEnvVars(stored.envVarsEncrypted, this.secret); }
     catch { return []; }
+  }
+
+  private defaultSyncStatus(ownerId: string, rules: EgressRule[]): EgressSyncStatus {
+    const cached = this.lastSync.get(ownerId);
+    if (cached) return cached;
+    return {
+      applied: false,
+      policyName: egressPolicyName(ownerId),
+      appliedCidrCount: 0,
+      resolvedHostCount: 0,
+      pendingHostnames: rules.filter(rule => !isValidIpv4Target(rule.target).valid).map(rule => rule.target),
+      syncedAt: null,
+    };
+  }
+
+  async syncEgress(ownerId: string, rules?: EgressRule[]): Promise<EgressSyncStatus> {
+    const targetRules = rules ?? (await this.store.read(this.environmentId, ownerId))?.egressAllowlist ?? [];
+    const policyName = egressPolicyName(ownerId);
+    if (!this.egressApplier) {
+      const status: EgressSyncStatus = {
+        applied: false,
+        policyName,
+        appliedCidrCount: 0,
+        resolvedHostCount: 0,
+        pendingHostnames: targetRules.filter(rule => !isValidIpv4Target(rule.target).valid).map(rule => rule.target),
+        syncedAt: null,
+        error: "Executor Kubernetes indisponível para aplicar NetworkPolicy automaticamente.",
+      };
+      this.lastSync.set(ownerId, status);
+      return status;
+    }
+    try {
+      const status = await this.egressApplier.apply(ownerId, targetRules);
+      this.lastSync.set(ownerId, status);
+      return status;
+    } catch (failure) {
+      const message = failure instanceof Error ? failure.message : "Falha ao aplicar NetworkPolicy no cluster.";
+      const status: EgressSyncStatus = {
+        applied: false,
+        policyName,
+        appliedCidrCount: 0,
+        resolvedHostCount: 0,
+        pendingHostnames: targetRules.filter(rule => !isValidIpv4Target(rule.target).valid).map(rule => rule.target),
+        syncedAt: new Date().toISOString(),
+        error: message,
+      };
+      this.lastSync.set(ownerId, status);
+      return status;
+    }
   }
 
   async publicView(ownerId: string): Promise<EnvironmentSettingsView> {
@@ -379,6 +546,7 @@ export class EnvironmentSettings {
       })),
       egressAllowlist,
       networkPolicyYaml: renderEgressNetworkPolicy(this.namespace, egressAllowlist),
+      egressSync: this.defaultSyncStatus(ownerId, egressAllowlist),
       encryptionEnabled: this.encryptionEnabled,
       updatedAt: stored?.updatedAt ?? null,
     };
@@ -424,6 +592,7 @@ export class EnvironmentSettings {
       envVarsEncrypted,
       egressAllowlist: nextEgress,
     });
+    const egressSync = await this.syncEgress(ownerId, nextEgress);
 
     return {
       envVars: nextVars.map(item => ({
@@ -434,6 +603,7 @@ export class EnvironmentSettings {
       })),
       egressAllowlist: nextEgress,
       networkPolicyYaml: renderEgressNetworkPolicy(this.namespace, nextEgress),
+      egressSync,
       encryptionEnabled: this.encryptionEnabled,
       updatedAt,
     };

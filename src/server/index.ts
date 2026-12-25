@@ -181,10 +181,17 @@ if (process.env.HARNESS_MEMORY_INJECTION !== "0") {
 }
 await mcpCatalog.initialize();
 providerSettings.mcp = { policy: mcpPolicy, items: () => mcpCatalog.list() };
-const environmentSettings = new EnvironmentSettings(new SqlEnvironmentSettingsStore(db), namespace, namespace, process.env.HARNESS_AUTH_SECRET ?? "");
+const environmentSettings = new EnvironmentSettings(
+  new SqlEnvironmentSettingsStore(db),
+  namespace,
+  namespace,
+  process.env.HARNESS_AUTH_SECRET ?? "",
+  { apply: (ownerId, rules) => executor.syncEgressPolicy(ownerId, rules) },
+);
 const sessions = new Sessions(db, namespace, executor, async (owner, repositoryUrl, defaultBranch, workBranch) => {
   const base = await providerSettings.runnerEnvironment(owner, repositoryUrl, defaultBranch, workBranch);
   const customEnv = await environmentSettings.runtimeEnv(owner).catch(() => ({}));
+  void environmentSettings.syncEgress(owner).catch(() => {});
   if (!base && !Object.keys(customEnv).length) return undefined;
   return { ...(base ?? {}), env: { ...customEnv, ...(base?.env ?? {}) } };
 }, async session => {

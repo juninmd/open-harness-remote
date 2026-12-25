@@ -1,7 +1,9 @@
 # Reviewed false positives: a mock LLM key, the local minikube database, an empty registry
-# credential ({"auths":{}}) and two public OAuth endpoint URLs.
+# credential ({"auths":{}}), two public OAuth endpoint URLs and the checkbox state
+# (`event.target.checked`) of the "Secreta" toggle.
 3332142cb2321e7b4b407cdc80347be8a1c75ea5:deploy/homologate.ts:juninmd-litellm-api-key:45
 3332142cb2321e7b4b407cdc80347be8a1c75ea5:deploy/minikube.yaml:juninmd-db-uri-credentials:232
 3332142cb2321e7b4b407cdc80347be8a1c75ea5:deploy/minikube.yaml:kubernetes-secret-yaml:80
 3332142cb2321e7b4b407cdc80347be8a1c75ea5:src/server/auth.ts:juninmd-env-secret-assignment:7
 3332142cb2321e7b4b407cdc80347be8a1c75ea5:src/server/auth.ts:juninmd-env-secret-assignment:13
+fa4a0b797c204ff1276d0e3d72c1c18e1e4a7ca8:src/web/pages/Environment.tsx:juninmd-env-secret-assignment:248

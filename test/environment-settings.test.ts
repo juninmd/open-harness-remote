@@ -79,6 +79,12 @@ describe("environment settings encryption and service", () => {
     expect(decryptEnvVars(encoded, SECRET)).toEqual(items);
   });
 
+  test("rejects a stored value whose authentication tag was shortened", () => {
+    const [version, iv, tag, data] = encryptEnvVars([{ name: "API_TOKEN", value: "super-secret", secret: true }], SECRET).split(":");
+    const shortTag = Buffer.from(tag!, "base64").subarray(0, 4).toString("base64");
+    expect(() => decryptEnvVars([version, iv, shortTag, data].join(":"), SECRET)).toThrow();
+  });
+
   test("never exposes secret values in publicView and preserves existing secrets on blank update", async () => {
     const appliedCalls: EgressRule[][] = [];
     const applier = {

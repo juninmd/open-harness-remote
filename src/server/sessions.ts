@@ -170,7 +170,8 @@ export class Sessions {
     });
   }
 
-  async change(id: string, action: "stop" | "resume", owner = "local") {
+  /** `automatic`: PR automation, not a person, is resuming. It must not mark the session as kept by its owner. */
+  async change(id: string, action: "stop" | "resume", owner = "local", automatic = false) {
     return this.db.begin(async tx => {
       const [environment] = await tx<{ capacity: number }[]>`
         SELECT capacity FROM harness_environments WHERE id = ${this.environment} FOR UPDATE`;
@@ -196,7 +197,8 @@ export class Sessions {
       }
       const state = action === "stop" ? "stopping" : "starting";
       const [updated] = action === "resume"
-        ? await tx<Session[]>`UPDATE harness_sessions SET state = ${state}, last_error = NULL, failure_code = NULL, last_activity_at = now(), last_resumed_at = now(), board_lane = NULL
+        ? await tx<Session[]>`UPDATE harness_sessions SET state = ${state}, last_error = NULL, failure_code = NULL, last_activity_at = now(),
+            last_resumed_at = CASE WHEN ${automatic} THEN last_resumed_at ELSE now() END, board_lane = NULL
             WHERE id = ${id} RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane`
         : await tx<Session[]>`UPDATE harness_sessions SET state = ${state}, last_error = NULL, failure_code = NULL, last_activity_at = now()
         WHERE id = ${id} RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane`;

@@ -43,7 +43,7 @@ Controle sessões do [OpenCode](https://opencode.ai) que rodam em pods Kubernete
   <img src="docs/img/desktop-providers.png" alt="Providers: tema, modo de permissão e instruções globais" width="49%">
 </p>
 
-<p align="center"><sub>Prints da interface atual (24/12/2026), na pilha de testes do repositório: PostgreSQL e gerenciador reais, com cluster e OpenCode simulados.</sub></p>
+<p align="center"><sub>Prints de 24/12/2026, antes da tela Ambiente, na pilha de testes do repositório: PostgreSQL e gerenciador reais, com cluster e OpenCode simulados.</sub></p>
 
 <details>
 <summary>TUI e prévia web, que precisam de um pod de verdade</summary>
@@ -159,7 +159,7 @@ bun run build
 bun run test:real-stack   # integração real-stack + Playwright E2E; relatório em test-results/real-stack/report.html
 ```
 
-Os testes de PostgreSQL usam `HARNESS_TEST_DATABASE_URL` para um banco isolado e criam/removem seus próprios registros. Nunca aponte esse valor para um banco com dados de produção. A suíte também cobre o renderizador Markdown seguro e a integridade estática das oito páginas web; o estado mais recente está em [homologation.md](./docs/homologation.md). O job `real-stack-e2e` do CI roda a suíte real-stack e o Playwright em todo PR.
+Os testes de PostgreSQL usam `HARNESS_TEST_DATABASE_URL` para um banco isolado e criam/removem seus próprios registros. Nunca aponte esse valor para um banco com dados de produção. A suíte também cobre o renderizador Markdown seguro e a integridade estática das nove páginas web; o estado mais recente está em [homologation.md](./docs/homologation.md). O job `real-stack-e2e` do CI roda a suíte real-stack e o Playwright em todo PR.
 
 ## Documentação
 

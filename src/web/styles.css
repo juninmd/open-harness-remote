@@ -1661,7 +1661,7 @@ select {
 .permission-option.tone-danger .permission-option-icon { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
 .permission-option-copy { display: grid; gap: 0.15rem; flex: 1; min-width: 0; }
 .permission-option-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
-.permission-option-head strong { font-size: var(--fs-body-sm, 0.9rem); font-weight: var(--fw-semibold); color: var(--text); }
+.permission-option-head strong { font-size: var(--fs-small); font-weight: var(--fw-semibold); color: var(--text); }
 .permission-option-copy small { color: var(--text-muted); font-size: var(--fs-caption); line-height: 1.35; }
 .permission-option-check { flex: none; margin-top: 0.25rem; color: var(--accent); }
 .permission-option.tone-danger .permission-option-check { color: var(--danger); }

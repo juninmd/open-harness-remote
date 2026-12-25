@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Badge, Button, Dialog } from "@juninmd/sonido";
 import { Icon } from "../../app/Icon";
-import { Link } from "../../app/navigation";
+import { Link } from "../../app/router";
 import { PERMISSION_MODES, permissionModeMeta, type PermissionMode } from "../../app/permission-modes";
 
 type Props = {

@@ -50,10 +50,10 @@ type Props = {
   onSent: () => Promise<void>;
   model: string;
   onPickModel: (model: string) => void;
-  permissionMode: PermissionMode;
+  permissionMode?: PermissionMode;
   autoPermissionModel?: string;
   permissionSaving?: boolean;
-  onPickPermissionMode: (mode: PermissionMode) => void | Promise<void>;
+  onPickPermissionMode?: (mode: PermissionMode) => void | Promise<void>;
   /** The executor is still starting: the prompt is queued and sent once it runs. */
   queueing: boolean;
   onQueued: (text: string) => void;
@@ -69,7 +69,7 @@ export type ComposerHandle = {
 };
 
 export const Composer = forwardRef<ComposerHandle, Props>(function Composer({
-  sessionId, hidden, suggestions, onError, onSent, model, onPickModel, permissionMode, autoPermissionModel, permissionSaving, onPickPermissionMode, queueing, onQueued, working, canAttach, onInterrupt,
+  sessionId, hidden, suggestions, onError, onSent, model, onPickModel, permissionMode, autoPermissionModel, permissionSaving, onPickPermissionMode = () => undefined, queueing, onQueued, working, canAttach, onInterrupt,
 }, ref) {
   const [draft, setDraftState] = useState(() => loadDraft(sessionId));
   const [history, setHistory] = useState<string[]>(() => promptHistory.load());
@@ -570,10 +570,10 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({
             <div className="composer-chips">
               <ModelChip value={model} onSelect={onPickModel} />
               <PermissionChip
-                value={permissionMode}
+                value={permissionMode ?? "default"}
                 autoModel={autoPermissionModel}
                 saving={permissionSaving}
-                onSelect={onPickPermissionMode}
+                onSelect={onPickPermissionMode ?? (() => undefined)}
               />
             </div>
             <div className="composer-hints">Enter envia · Shift+Enter quebra linha · ↑/↓ histórico · Alt+S stash</div>

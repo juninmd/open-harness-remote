@@ -6,3 +6,9 @@ misconfigurations:
   - id: DS-0002
     paths: ["deploy/runner.Dockerfile"]
     statement: Agents install packages and build inside their own disposable pod, so the runner image keeps root.
+  - id: KSV-0056
+    paths: ["deploy/kubernetes.yaml"]
+    statement: The manager creates and deletes per-session NetworkPolicies for egress control, limited to the sessions namespace.
+
+
+

@@ -570,10 +570,10 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({
             <div className="composer-chips">
               <ModelChip value={model} onSelect={onPickModel} />
               <PermissionChip
-                value={permissionMode}
+                value={permissionMode ?? "manual"}
                 autoModel={autoPermissionModel}
                 saving={permissionSaving}
-                onSelect={onPickPermissionMode}
+                onSelect={onPickPermissionMode ?? (() => undefined)}
               />
             </div>
             <div className="composer-hints">Enter envia · Shift+Enter quebra linha · ↑/↓ histórico · Alt+S stash</div>

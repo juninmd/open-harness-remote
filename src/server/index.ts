@@ -17,6 +17,7 @@ import { GithubApp } from "./github-app";
 import { Kubernetes } from "./kubernetes";
 import { OpenCode } from "./opencode";
 import { ProviderConfigurationError, ProviderRequestError, ProviderSettings, ProviderSettingsInputError, validateProviderUpdate } from "./providers";
+import { EnvironmentSettings, EnvironmentSettingsInputError, SqlEnvironmentSettingsStore, validateEnvironmentSettingsUpdate } from "./environment-settings";
 import { SKILL_TOPICS, marketplaceHttpError, mergeSkillResults, parseMcpCatalog, parsePluginCatalog, parseSkillCatalog, type McpCatalogEntry, type PluginCatalogEntry, type SkillCatalogEntry } from "./catalogs";
 import { SessionError, Sessions } from "./sessions";
 import { answerProblem, parseQuestionAnswers } from "../shared/questions";
@@ -180,7 +181,20 @@ if (process.env.HARNESS_MEMORY_INJECTION !== "0") {
 }
 await mcpCatalog.initialize();
 providerSettings.mcp = { policy: mcpPolicy, items: () => mcpCatalog.list() };
-const sessions = new Sessions(db, namespace, executor, providerSettings.runnerEnvironment.bind(providerSettings), async session => {
+const environmentSettings = new EnvironmentSettings(
+  new SqlEnvironmentSettingsStore(db),
+  namespace,
+  namespace,
+  process.env.HARNESS_AUTH_SECRET ?? "",
+  { apply: (ownerId, rules) => executor.syncEgressPolicy(ownerId, rules) },
+);
+const sessions = new Sessions(db, namespace, executor, async (owner, repositoryUrl, defaultBranch, workBranch) => {
+  const base = await providerSettings.runnerEnvironment(owner, repositoryUrl, defaultBranch, workBranch);
+  const customEnv = await environmentSettings.runtimeEnv(owner).catch(() => ({}));
+  void environmentSettings.syncEgress(owner).catch(() => {});
+  if (!base && !Object.keys(customEnv).length) return undefined;
+  return { ...(base ?? {}), env: { ...customEnv, ...(base?.env ?? {}) } };
+}, async session => {
   // Capture the transcript while the executor pod still exists (stop/archive).
   // The DB state is already stopping/archiving, so present the session as
   // running to the bridge; the executor re-validates pod readiness/uid.
@@ -1051,6 +1065,19 @@ Bun.serve<SessionSocket>({
         if (!(await laneSync.getSettings(owner)).enabled) throw new SessionError(409, "Ative o sync de labels primeiro.");
         return Response.json(await laneSync.syncOwner(owner), { headers: { "Cache-Control": "no-store" } });
       }
+      if (request.method === "GET" && url.pathname === "/api/environment-settings") {
+        return Response.json(await environmentSettings.publicView(owner), { headers: { "Cache-Control": "no-store" } });
+      }
+      if (request.method === "PUT" && url.pathname === "/api/environment-settings") {
+        const update = validateEnvironmentSettingsUpdate(await request.json().catch(() => null));
+        const saved = await environmentSettings.update(owner, update);
+        void audit.record(owner, "environment.update", namespace, {
+          envCount: saved.envVars.length,
+          secretCount: saved.envVars.filter(item => item.secret).length,
+          egressCount: saved.egressAllowlist.length,
+        });
+        return Response.json(saved, { headers: { "Cache-Control": "no-store" } });
+      }
       const sessionPatch = /^\/api\/sessions\/([^/]+)$/.exec(url.pathname);
       if (request.method === "PATCH" && sessionPatch && uuid.test(sessionPatch[1])) {
         const body: unknown = await request.json().catch(() => null);
@@ -1710,6 +1737,7 @@ Bun.serve<SessionSocket>({
       if (error instanceof SessionError) return Response.json({ error: redactSecrets(error.message) }, { status: error.status });
       if (error instanceof LaneConfigError) return Response.json({ error: redactSecrets(error.message) }, { status: 400 });
       if (error instanceof ProviderSettingsInputError) return Response.json({ error: redactSecrets(error.message) }, { status: 400 });
+      if (error instanceof EnvironmentSettingsInputError) return Response.json({ error: redactSecrets(error.message) }, { status: 400 });
       if (error instanceof ProviderRequestError) return Response.json({ error: redactSecrets(error.message) }, { status: 502 });
       if (error instanceof ProviderConfigurationError) return Response.json({ error: redactSecrets(error.message) }, { status: 503 });
       console.error("Session API failed.", redactSecrets(error instanceof Error ? error.message : "erro desconhecido"));

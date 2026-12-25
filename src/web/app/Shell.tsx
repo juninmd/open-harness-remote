@@ -8,7 +8,7 @@ import { Link, useLocation } from "./router";
 import { SidebarSessions } from "./SidebarSessions";
 import { SoundToggle } from "./SoundToggle";
 
-export type NavKey = "sessions" | "board" | "inbox" | "pull-requests" | "settings" | "mobile";
+export type NavKey = "sessions" | "board" | "inbox" | "pull-requests" | "settings" | "environment" | "mobile";
 
 const GROUPS: { label: string; items: { key: NavKey; label: string; href: string; icon: IconName }[] }[] = [
   {
@@ -24,6 +24,7 @@ const GROUPS: { label: string; items: { key: NavKey; label: string; href: string
     label: "Sistema",
     items: [
       { key: "settings", label: "Providers", href: "/settings", icon: "settings" },
+      { key: "environment", label: "Ambiente", href: "/environment", icon: "server" },
       { key: "mobile", label: "Companion mobile", href: "/mobile", icon: "phone" },
     ],
   },

@@ -14,6 +14,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { POD_HOOK_GUARD_DIR, hookGuardEnv } from "./hook-guard";
 import { isValidationRunResult, parseValidationPodLogs, type ValidationRunResult } from "./validation";
+import { buildEgressNetworkPolicy, defaultHostLookup, egressPolicyName, resolveEgressRules, type EgressRule, type EgressSyncStatus, type HostLookup } from "./environment-settings";
 
 type ContainerState = {
   waiting?: { reason?: string; message?: string };
@@ -1157,5 +1158,56 @@ export class Kubernetes implements Executor {
       stdout: "pipe",
       stderr: "ignore",
     });
+  }
+
+  /** Reconciles the managed egress NetworkPolicy for an owner automatically (creates, replaces or deletes). */
+  async syncEgressPolicy(
+    ownerId: string,
+    rules: EgressRule[],
+    lookupHost: HostLookup = defaultHostLookup,
+  ): Promise<EgressSyncStatus> {
+    const policyName = egressPolicyName(ownerId);
+    const resolved = await resolveEgressRules(rules, lookupHost);
+    const syncedAt = new Date().toISOString();
+
+    if (!resolved.cidrs.length) {
+      await this.kubectl(["delete", "networkpolicy", policyName, "--ignore-not-found"]);
+      return {
+        applied: true,
+        policyName,
+        appliedCidrCount: 0,
+        resolvedHostCount: resolved.resolvedHostCount,
+        pendingHostnames: resolved.pendingHostnames,
+        syncedAt,
+      };
+    }
+
+    const existingRaw = await this.kubectl(["get", "networkpolicy", policyName, "--ignore-not-found", "-o", "json"]);
+    const manifest = buildEgressNetworkPolicy(this.namespace, policyName, resolved.cidrs);
+
+    if (!existingRaw) {
+      await this.kubectl(["create", "-f", "-"], manifest);
+    } else {
+      const existing = JSON.parse(existingRaw) as Resource & { metadata: Resource["metadata"] & { resourceVersion?: string } };
+      if (existing.metadata.labels?.["app.kubernetes.io/managed-by"] !== "harness-remote") {
+        throw new Error(`NetworkPolicy "${policyName}" já existe e não é gerenciada pelo Harness Remote.`);
+      }
+      await this.kubectl(["replace", "-f", "-"], {
+        ...manifest,
+        metadata: {
+          ...manifest.metadata,
+          resourceVersion: existing.metadata.resourceVersion,
+        },
+      });
+    }
+
+    return {
+      applied: true,
+      policyName,
+      appliedCidrCount: resolved.cidrs.length,
+      resolvedHostCount: resolved.resolvedHostCount,
+      pendingHostnames: resolved.pendingHostnames,
+      syncedAt,
+    };
   }
 }

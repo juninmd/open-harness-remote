@@ -34,6 +34,14 @@ test("tela de configurações do ambiente lista, adiciona e salva variáveis e e
       "      ports:",
       "        - { protocol: TCP, port: 443 }",
     ].join("\n"),
+    egressSync: {
+      applied: true,
+      policyName: "session-egress-allowlist-1234567890ab",
+      appliedCidrCount: 2,
+      resolvedHostCount: 1,
+      pendingHostnames: [],
+      syncedAt: "2026-12-24T19:00:00.000Z",
+    },
     encryptionEnabled: true,
     updatedAt: "2026-12-24T19:00:00.000Z",
   };
@@ -44,6 +52,11 @@ test("tela de configurações do ambiente lista, adiciona e salva variáveis e e
         envVars: Array<{ name: string; value?: string; secret?: boolean; keepExisting?: boolean }>;
         egressAllowlist: Array<{ target: string; ports?: string; note?: string }>;
       };
+      const nextRules = body.egressAllowlist.map(rule => ({
+        target: rule.target,
+        ports: (rule.ports ?? "").split(",").map(s => Number(s.trim())).filter(n => Number.isInteger(n) && n > 0),
+        note: rule.note ?? "",
+      }));
       state = {
         ...state,
         envVars: body.envVars.map(item => ({
@@ -52,11 +65,13 @@ test("tela de configurações do ambiente lista, adiciona e salva variáveis e e
           secret: Boolean(item.secret),
           configured: true,
         })),
-        egressAllowlist: body.egressAllowlist.map(rule => ({
-          target: rule.target,
-          ports: (rule.ports ?? "").split(",").map(s => Number(s.trim())).filter(n => Number.isInteger(n) && n > 0),
-          note: rule.note ?? "",
-        })),
+        egressAllowlist: nextRules,
+        egressSync: {
+          ...state.egressSync,
+          applied: true,
+          appliedCidrCount: nextRules.length,
+          resolvedHostCount: nextRules.filter(rule => !/^\d/.test(rule.target)).length,
+        },
       };
     }
     await route.fulfill({ json: state });
@@ -66,7 +81,7 @@ test("tela de configurações do ambiente lista, adiciona e salva variáveis e e
   await page.goto("/environment");
   await expect(page.locator("#environment-form")).toBeVisible();
   await expect(page.locator("#env-vars-list")).toContainText("Configurada");
-  await expect(page.locator("#egress-list")).toBeVisible();
+  await expect(page.locator("#egress-sync-status")).toContainText("Sincronização automática ativa no cluster");
   await page.screenshot({ path: join(OUT, "desktop-environment.png"), fullPage: true });
 
   await page.click("#env-add-var");

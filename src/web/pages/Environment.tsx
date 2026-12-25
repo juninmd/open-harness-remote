@@ -278,7 +278,8 @@ export function Environment() {
                 <h2 id="egress-heading">Endereços liberados para egress</h2>
                 <p>
                   Defina hostnames (<code>api.example.com</code>, <code>*.example.com</code>), IPs ou CIDRs permitidos para saída de rede.
-                  Por segurança, <code>0.0.0.0/0</code> e o intervalo de metadados (<code>169.254.0.0/16</code>) são bloqueados.
+                  As regras são aplicadas <strong>automaticamente</strong> no Kubernetes ao salvar (hostnames exatos são resolvidos via DNS).
+                  Por segurança, <code>0.0.0.0/0</code> e <code>169.254.0.0/16</code> são bloqueados.
                 </p>
               </div>
               <button id="egress-add-rule" type="button" className="button ghost small" onClick={addEgressRule}>
@@ -347,21 +348,48 @@ export function Environment() {
               ))}
             </div>
 
-            <div id="egress-policy-preview" className="env-policy-box">
-              <div className="env-policy-head">
+            <div
+              id="egress-sync-status"
+              className={`env-sync-card${view?.egressSync.error ? " is-error" : view?.egressSync.applied ? " is-ok" : ""}`}
+              role="status"
+            >
+              <div className="env-sync-head">
+                <Icon name={view?.egressSync.error ? "alert-triangle" : view?.egressSync.applied ? "check" : "refresh-cw"} />
                 <div>
-                  <strong>NetworkPolicy de referência</strong>
+                  <strong>
+                    {view?.egressSync.error
+                      ? "Falha ao sincronizar NetworkPolicy automaticamente"
+                      : view?.egressSync.applied
+                        ? "Sincronização automática ativa no cluster"
+                        : "A política será aplicada automaticamente ao salvar"}
+                  </strong>
                   <p>
-                    O Kubernetes nativo aplica regras por IP/CIDR. Regras por hostname ou wildcard exigem CNI com suporte a FQDN (Cilium/Calico) ou proxy de egress.
+                    {view?.egressSync.error
+                      ? view.egressSync.error
+                      : view?.egressSync.applied
+                        ? `Policy ${view.egressSync.policyName} · ${plural(view.egressSync.appliedCidrCount, "regra IP/CIDR ativa", "regras IP/CIDR ativas")}${view.egressSync.resolvedHostCount ? ` (${plural(view.egressSync.resolvedHostCount, "host resolvido via DNS", "hosts resolvidos via DNS")})` : ""}${view.egressSync.syncedAt ? ` · ${new Date(view.egressSync.syncedAt).toLocaleTimeString("pt-BR")}` : ""}.`
+                        : "Ao salvar, o gerenciador resolve hostnames exatos via DNS e aplica a NetworkPolicy no Kubernetes automaticamente."}
                   </p>
+                  {Boolean(view?.egressSync.pendingHostnames.length) && (
+                    <p className="env-sync-warn">
+                      Hostnames pendentes (exigem CNI com suporte a FQDN ou resolução DNS válida):{" "}
+                      <code>{view!.egressSync.pendingHostnames.join(", ")}</code>
+                    </p>
+                  )}
                 </div>
-                <button id="egress-copy-policy" type="button" className="button ghost small" disabled={!view} onClick={() => void copyPolicy()}>
+              </div>
+            </div>
+
+            <details id="egress-policy-preview" className="env-policy-box env-policy-details">
+              <summary className="env-policy-summary">
+                <span>Inspecionar manifest técnico (NetworkPolicy)</span>
+                <button id="egress-copy-policy" type="button" className="button ghost small" disabled={!view} onClick={event => { event.preventDefault(); void copyPolicy(); }}>
                   <Icon name={copied ? "check" : "copy"} />
                   <span>{copied ? "Copiado" : "Copiar YAML"}</span>
                 </button>
-              </div>
+              </summary>
               <pre className="env-policy-code"><code>{view?.networkPolicyYaml ?? "Carregando…"}</code></pre>
-            </div>
+            </details>
           </section>
         </form>
       </div>

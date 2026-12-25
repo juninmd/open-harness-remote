@@ -69,7 +69,7 @@ const pages = {
     sources: ["pages/Environment.tsx"],
     ids: [
       "environment-form", "env-save", "env-status", "env-vars-settings", "env-vars-list", "env-add-var",
-      "egress-settings", "egress-list", "egress-add-rule", "egress-policy-preview", "egress-copy-policy",
+      "egress-settings", "egress-list", "egress-add-rule", "egress-sync-status", "egress-policy-preview", "egress-copy-policy",
     ],
   },
   Terminal: { sources: ["pages/Terminal.tsx", "pages/terminal"], ids: ["terminal-back", "terminal-title", "terminal-status", "terminal-reconnect", "terminal"] },

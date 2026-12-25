@@ -1195,6 +1195,21 @@ button.session-context[aria-expanded="true"] { border-color: color-mix(in srgb, 
 .env-empty strong { display: block; margin-bottom: 3px; color: var(--text); font-size: var(--fs-small); font-weight: var(--fw-semibold); }
 .env-empty p { margin: 0; font-size: var(--fs-caption); line-height: var(--lh-body); }
 .env-summary { margin: 0; color: var(--text-faint); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
+.env-sync-card { padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--bg) 55%, var(--surface)); }
+.env-sync-card.is-ok { border-color: color-mix(in srgb, var(--live) 38%, var(--border)); background: color-mix(in srgb, var(--live) 7%, var(--surface)); }
+.env-sync-card.is-error { border-color: color-mix(in srgb, var(--danger) 42%, var(--border)); background: color-mix(in srgb, var(--danger) 8%, var(--surface)); }
+.env-sync-head { display: flex; align-items: flex-start; gap: 10px; }
+.env-sync-head > .icon { width: 1.05rem; height: 1.05rem; flex: none; margin-top: 2px; color: var(--text-muted); }
+.env-sync-card.is-ok .env-sync-head > .icon { color: var(--live); }
+.env-sync-card.is-error .env-sync-head > .icon { color: var(--danger); }
+.env-sync-head > div { display: grid; gap: 3px; min-width: 0; }
+.env-sync-head strong { color: var(--text); font-size: var(--fs-small); font-weight: var(--fw-semibold); }
+.env-sync-head p { margin: 0; color: var(--text-muted); font-size: var(--fs-caption); line-height: var(--lh-small); overflow-wrap: anywhere; }
+.env-sync-warn { color: var(--warn); }
+.env-sync-warn code { padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--code-bg); color: var(--text-secondary); font-family: var(--mono); font-size: var(--fs-mono); }
+.env-policy-details { gap: 10px; }
+.env-policy-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; list-style: none; color: var(--text-secondary); font-size: var(--fs-caption); font-weight: var(--fw-medium); }
+.env-policy-summary::-webkit-details-marker { display: none; }
 .env-policy-box { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--code-bg); }
 .env-policy-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .env-policy-head > div { display: grid; gap: 4px; flex: 1 1 18rem; min-width: 0; }

@@ -47,6 +47,7 @@ import { PrDialog } from "./sessions/PrDialog";
 import { stateMetaLabel, type Tone, type ViewName } from "./session/types";
 import { usePendingTask } from "./session/usePendingTask";
 import { useSessionModel } from "./session/useSessionModel";
+import { usePermissionMode } from "./session/usePermissionMode";
 import { usePullRequest } from "./session/usePullRequest";
 import { useContextUsage, useSessionPolling } from "./session/useSessionPolling";
 import { PullRequestNotice } from "./session/PullRequestNotice";
@@ -179,6 +180,7 @@ export function Session() {
   const [queued, setQueued] = useState("");
   useEffect(() => { setQueued(peekTask(id)?.prompt ?? ""); }, [id]);
   const picker = useSessionModel(id, running, model, showError);
+  const permissionsMode = usePermissionMode(Boolean(id) && !archived, showError);
   usePendingTask(id, running, chosen => { setQueued(""); if (chosen) setModel(chosen); void refresh(); void refreshContext(); void refreshTurns(); }, showError);
   const pullRequest = usePullRequest(session, rows, setSession, showError);
   const agentPr = useAgentPullRequest(session, () => { void reload(); void refresh(); void refreshTurns(); });
@@ -538,6 +540,7 @@ export function Session() {
         session={session}
         sessionId={id}
         model={model}
+        permissionMode={permissionsMode.mode}
         context={usage}
         diffCount={diffCount}
         todos={compactLayout ? [] : todos}

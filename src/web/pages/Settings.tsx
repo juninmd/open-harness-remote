@@ -62,13 +62,6 @@ const NAV: ({ group: string } | { href: string; label: string })[] = [
 ];
 const SECTION_IDS = NAV.flatMap(item => ("href" in item ? [item.href] : []));
 
-const PERMISSION_MODES = [
-  { value: "default", label: "Padrão do OpenCode" },
-  { value: "ask", label: "Pedir aprovação para comandos e edições" },
-  { value: "readonly", label: "Somente leitura (edições negadas)" },
-  { value: "full", label: "Acesso total (sem aprovações)" },
-  { value: "auto", label: "Modo automático (classificador)" },
-];
 const GITLAB_COM = "https://gitlab.com";
 const THEME_OPTIONS: [ThemePreference, string][] = [["dark", "Escura"], ["light", "Clara"], ["midnight", "Meia-noite"], ["forest", "Floresta"], ["auto", "Sistema (automático)"]];
 

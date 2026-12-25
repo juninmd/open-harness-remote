@@ -3,6 +3,8 @@ import { Icon } from "../../app/Icon";
 import { api, errorMessage, postJson } from "../../app/api";
 import { peekTask, stashTask } from "../../app/pending-task";
 import { ModelChip } from "./ModelChip";
+import { PermissionChip } from "./PermissionChip";
+import type { PermissionMode } from "../../app/permission-modes";
 import { suggestSkills } from "./skill-suggestions";
 import { useVoiceInput } from "./useVoiceInput";
 import { caretAtEdge, loadDraft, promptHistory, recordPrompt, saveDraft, stepHistory } from "./composerHistory";
@@ -48,6 +50,10 @@ type Props = {
   onSent: () => Promise<void>;
   model: string;
   onPickModel: (model: string) => void;
+  permissionMode: PermissionMode;
+  autoPermissionModel?: string;
+  permissionSaving?: boolean;
+  onPickPermissionMode: (mode: PermissionMode) => void | Promise<void>;
   /** The executor is still starting: the prompt is queued and sent once it runs. */
   queueing: boolean;
   onQueued: (text: string) => void;
@@ -63,7 +69,7 @@ export type ComposerHandle = {
 };
 
 export const Composer = forwardRef<ComposerHandle, Props>(function Composer({
-  sessionId, hidden, suggestions, onError, onSent, model, onPickModel, queueing, onQueued, working, canAttach, onInterrupt,
+  sessionId, hidden, suggestions, onError, onSent, model, onPickModel, permissionMode, autoPermissionModel, permissionSaving, onPickPermissionMode, queueing, onQueued, working, canAttach, onInterrupt,
 }, ref) {
   const [draft, setDraftState] = useState(() => loadDraft(sessionId));
   const [history, setHistory] = useState<string[]>(() => promptHistory.load());
@@ -561,7 +567,15 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({
           </div>
         )}
         <div className="composer-toolbar">
-            <ModelChip value={model} onSelect={onPickModel} />
+            <div className="composer-chips">
+              <ModelChip value={model} onSelect={onPickModel} />
+              <PermissionChip
+                value={permissionMode}
+                autoModel={autoPermissionModel}
+                saving={permissionSaving}
+                onSelect={onPickPermissionMode}
+              />
+            </div>
             <div className="composer-hints">Enter envia · Shift+Enter quebra linha · ↑/↓ histórico · Alt+S stash</div>
             <div className="composer-buttons">
               {images.enabled && (

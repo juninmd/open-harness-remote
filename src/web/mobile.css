@@ -96,7 +96,7 @@ kbd { font-family: var(--mono); font-size: var(--fs-mono); padding: 1px 5px; bor
 
 @media (max-width: 620px) {
   /* The composer already carries the model picker. */
-  .model-chip { display: none; }
+  .model-chip { display: none; }  .composer-stack, .composer-box, .composer-hints { min-width: 0; max-width: 100%; }
   .turn-minimap { right: 2px; }
   .turn-minimap-step, .turn-minimap-preview { display: none; }
   .turn-minimap-rail { padding: 4px 2px; }

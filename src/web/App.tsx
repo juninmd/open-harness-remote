@@ -12,6 +12,7 @@ const ROUTES: Record<string, { Page: ComponentType; title: string }> = {
   "/": { Page: lazyPage(() => import("./pages/Sessions"), "Sessions"), title: "Harness Remote" },
   "/session": { Page: lazyPage(() => import("./pages/Session"), "Session"), title: "Sessão · Harness Remote" },
   "/settings": { Page: lazyPage(() => import("./pages/Settings"), "Settings"), title: "Providers · Harness Remote" },
+  "/environment": { Page: lazyPage(() => import("./pages/Environment"), "Environment"), title: "Ambiente · Harness Remote" },
   "/pull-requests": { Page: lazyPage(() => import("./pages/PullRequests"), "PullRequests"), title: "Pull requests · Harness Remote" },
   "/board": { Page: lazyPage(() => import("./pages/Board"), "Board"), title: "Quadro · Harness Remote" },
   "/inbox": { Page: lazyPage(() => import("./pages/Inbox"), "Inbox"), title: "Inbox · Harness Remote" },

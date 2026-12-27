@@ -16,6 +16,7 @@ Este documento resume o modelo de segurança do Harness Remote e os pontos que u
 - Nunca logar, retornar em API, gravar em transcrição ou incluir em resposta de conversa/SSE/erro qualquer token, chave ou senha. Redaction cobre transcrições salvas/lidas, respostas da conversa, frames SSE, erros e logs (`src/server/utils/secret-redactor.ts`).
 - Config do OpenCode só aceita referências `{env:…}`/`{file:…}` para chaves com aparência de segredo (`validateProviderUpdate`). Listas `plugins`/`instructions` são validadas antes de salvar.
 - Tokens GitHub/GitLab, Telegram, VAPID e chaves do catálogo MCP têm escopo por conta; o catálogo MCP só aceita HTTPS sem credenciais/query/fragmento, e a chave pessoal fica ligada ao id do catálogo. Em política `curated`, só entram embutidos e URLs aprovadas; servidores não podem referenciar `{env:HARNESS_MCP_TOKEN_*}` por conta própria.
+- Segredo pedido pelo agente (`request_secret`): o pedido leva só nome e motivo, nunca o valor. A pessoa responde em um formulário próprio; o valor é cifrado por conta, chega ao pod por stdin e entra na redaction. O processo do agente passa a ter a variável no ambiente, então só entregue o que ele pode usar. Valores com menos de 8 caracteres não são cobertos pela redaction.
 - Tokens de prévia web são assinados e de curta duração, servidos em subdomínio isolado; cookies/Authorization do Harness não são repassados ao pod no VS Code.
 - Nada de domínio, conta, segredo ou URL de servidor fixo no código/manifestos: tudo vem do ambiente; manifests e docs usam `example.com`.
 
@@ -30,6 +31,7 @@ Este documento resume o modelo de segurança do Harness Remote e os pontos que u
 ## Isolamento e auditoria
 
 - **Rede:** `NetworkPolicy` em `deploy/kubernetes.yaml` bloqueia entrada nos pods de sessão e saída para faixas privadas, IPs de nós e metadados de nuvem; saída permitida só para DNS, callback do manager e internet pública (IPv6 bloqueado). Endurecimento padrão: seccomp `RuntimeDefault`, `allowPrivilegeEscalation: false`, remoção de `NET_RAW`, `enableServiceLinks: false`; `RuntimeClass` opcional (gVisor/Kata).
+- **Teste de MCP:** roda no pod da sessão. O manager nunca acessa um endereço digitado pela pessoa.
 - **Auditoria:** log de auditoria registra logins bem-sucedidos, criação/parada/retomada/arquivamento de sessões, PRs abertos pela interface, revogações e alterações do catálogo MCP (`admin.mcp-catalog.upsert|delete`). Retenção por `HARNESS_AUDIT_RETENTION_DAYS` (padrão 90). A API admin só expõe contagens e linhas de auditoria, nunca conversas ou credenciais.
 - **Métricas:** `/metrics` só responde com `HARNESS_METRICS_TOKEN` (32+ bytes) via Bearer; sem token, 404. Não publicar no Ingress.
 - **Arquivos gerados/execução:** scripts de shell do executor rodam com ambiente sanitizado; `kubectl` nunca recebe string concatenada; paths de executor vêm de `opencode-config.ts`.

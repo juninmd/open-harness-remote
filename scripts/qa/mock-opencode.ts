@@ -119,6 +119,9 @@ const server = Bun.serve({
         { name: "plan", description: "Planeja sem editar", mode: "primary", builtin: true },
       ] });
     }
+    if (path === "/api/mcp" && method === "GET") {
+      return json({ data: [{ name: "harness", status: { status: "connected" } }] });
+    }
     if (path === "/api/skill" && method === "GET") {
       return json({ data: [
         { id: "qa/frontend-design", name: "frontend-design", description: "Design de interfaces React e acessibilidade" },

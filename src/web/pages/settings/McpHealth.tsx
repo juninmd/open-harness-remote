@@ -65,7 +65,7 @@ export function McpHealthCheck({ servers, builtin }: { servers: string; builtin:
                   <strong>{server.name}</strong>
                   <small className="catalog-meta"><span className={`routine-status${tone}`}>{label}</span></small>
                   {hint && <small>{hint}</small>}
-                  {server.detail && <small><code>{server.detail}</code></small>}
+                  {server.detail && <small className="catalog-meta">{server.detail}</small>}
                 </div>
               </article>
             );

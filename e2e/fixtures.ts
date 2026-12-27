@@ -623,6 +623,13 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
       state.secretRequests = state.secretRequests.filter(item => item.id !== secretRequests[2]);
       return json({ state: (body as { dismiss?: boolean } | undefined)?.dismiss ? "dismissed" : "saved", delivered: true });
     }
+    if (path === "/api/settings/mcp/test" && method === "POST") {
+      return json({ session: { id: SESSION_ID, title: "Revisar o checkout" }, servers: [
+        { name: "context7", health: "connected", detail: "" },
+        { name: "github", health: "auth", detail: "Version negotiation failed: the server requires authorization (HTTP 401)" },
+        { name: "interno", health: "unreachable", detail: "Version negotiation probe failed: getaddrinfo ENOTFOUND mcp.example.com" },
+      ] });
+    }
     if (path === "/api/routines/runs" && method === "GET") return json({ runs: state.routineRuns });
     if (path === "/api/routines" && method === "GET") return json(state.routines);
     if (path === "/api/routines" && method === "POST") {

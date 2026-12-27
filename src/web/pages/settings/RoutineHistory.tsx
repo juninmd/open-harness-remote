@@ -32,7 +32,7 @@ export function RoutineHistory({ runs }: { runs: RoutineRun[] }) {
           </div>
           {run.sessionId && (
             <div className="catalog-actions">
-              <Link className="button ghost small" href={`/session?id=${encodeURIComponent(run.sessionId)}`} aria-label={`Abrir a sessão de ${run.routineTitle}`}>Abrir sessão</Link>
+              <Link className="button ghost small" href={`/session?id=${encodeURIComponent(run.sessionId)}`} aria-label={`Abrir sessão de ${run.routineTitle}`}>Abrir sessão</Link>
             </div>
           )}
         </article>

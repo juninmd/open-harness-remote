@@ -83,7 +83,7 @@ Só HTTPS, sem credenciais, query ou fragmento na URL. No modo `curated` os embu
 
 ## Métricas
 
-`HARNESS_METRICS_TOKEN` (32+ bytes) liga `GET /metrics` em formato Prometheus, protegido por `Authorization: Bearer`. Sem o token a rota responde 404. Não a publique no Ingress; faça o scrape pelo Service interno. Séries: `harness_sessions{state}`, `harness_capacity_slots`, `harness_occupied_slots`, `harness_process_uptime_seconds`. Sugestão de alerta: `harness_occupied_slots / harness_capacity_slots > 0.9` por 15 minutos.
+`HARNESS_METRICS_TOKEN` (32+ bytes) liga `GET /metrics` em formato Prometheus, protegido por `Authorization: Bearer`. Sem o token a rota responde 404. Não a publique no Ingress; faça o scrape pelo Service interno. Séries: `harness_sessions{state}`, `harness_capacity_slots`, `harness_occupied_slots`, `harness_routines_paused`, `harness_routine_runs{status}`, `harness_process_uptime_seconds`. Sugestão de alerta: `harness_occupied_slots / harness_capacity_slots > 0.9` por 15 minutos.
 
 ## Checklist de implantação
 

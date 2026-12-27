@@ -43,7 +43,7 @@ Controle sessões do [OpenCode](https://opencode.ai) que rodam em pods Kubernete
   <img src="docs/img/desktop-providers.png" alt="Providers: tema, modo de permissão e instruções globais" width="49%">
 </p>
 
-<p align="center"><sub>Prints de 24/12/2026, antes da tela Ambiente, na pilha de testes do repositório: PostgreSQL e gerenciador reais, com cluster e OpenCode simulados.</sub></p>
+<p align="center"><sub>Prints de 24/12/2026, antes da tela Ambiente, do seletor de permissão na conversa e do limite diário de tokens, na pilha de testes do repositório: PostgreSQL e gerenciador reais, com cluster e OpenCode simulados.</sub></p>
 
 <details>
 <summary>TUI e prévia web, que precisam de um pod de verdade</summary>

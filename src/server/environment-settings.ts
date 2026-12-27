@@ -119,7 +119,7 @@ export function decryptEnvVars(encoded: string, secret: string): StoredEnvVar[] 
   const parts = encoded.split(":");
   if (parts.length !== 4 || parts[0] !== "v1") throw new Error("Formato de variáveis criptografadas inválido.");
   const [, ivB64, tagB64, dataB64] = parts;
-  const decipher = createDecipheriv("aes-256-gcm", cipherKey(secret), Buffer.from(ivB64!, "base64"));
+  const decipher = createDecipheriv("aes-256-gcm", cipherKey(secret), Buffer.from(ivB64!, "base64"), { authTagLength: 16 });
   decipher.setAuthTag(Buffer.from(tagB64!, "base64"));
   const json = Buffer.concat([decipher.update(Buffer.from(dataB64!, "base64")), decipher.final()]).toString("utf8");
   const parsed: unknown = JSON.parse(json);

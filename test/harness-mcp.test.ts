@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPullRequest, handle, publishArtifact } from "../deploy/harness-mcp";
+import { createPullRequest, handle, publishArtifact, requestSecret } from "../deploy/harness-mcp";
 
 const env = { HARNESS_SESSION_ID: "11111111-2222-4333-8444-555555555555", HARNESS_CALLBACK_URL: "http://manager.test/", HARNESS_CALLBACK_TOKEN: "tok", HARNESS_WORK_BRANCH: "harness/11111111", HARNESS_DEFAULT_BRANCH: "main" };
 type Reply = { code: number; out: string };
@@ -51,13 +51,31 @@ describe("create_pull_request tool", () => {
   });
 });
 
+describe("request_secret tool", () => {
+  test("asks by name and reason, and forwards nothing else the agent may pass", async () => {
+    const seen: { request?: Request } = {};
+    const result = await requestSecret({ name: "API_KEY", reason: "Ler pedidos", value: "vazou" }, env, manager(202, {}, seen));
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0]!.text).toContain("$API_KEY");
+    expect(seen.request!.url).toBe("http://manager.test/internal/sessions/11111111-2222-4333-8444-555555555555/secret-request");
+    expect(await seen.request!.json()).toEqual({ name: "API_KEY", reason: "Ler pedidos" });
+  });
+
+  test("refuses bad input and passes on the manager's reason", async () => {
+    expect((await requestSecret({ name: "1BAD", reason: "x" }, env)).isError).toBe(true);
+    expect((await requestSecret({ name: "API_KEY", reason: " " }, env)).isError).toBe(true);
+    expect((await requestSecret({ name: "API_KEY", reason: "x" }, { ...env, HARNESS_CALLBACK_URL: undefined })).content[0]!.text).toContain("not available");
+    expect((await requestSecret({ name: "PATH", reason: "x" }, env, manager(400, { error: "A variável \"PATH\" é reservada" }))).content[0]!.text).toContain("reservada");
+  });
+});
+
 describe("MCP protocol", () => {
   const call = (message: object) => handle(message as Record<string, unknown>, env, gitWith(clean), manager(202));
 
-  test("answers initialize and lists both tools with JSON schemas", async () => {
+  test("answers initialize and lists the tools with JSON schemas", async () => {
     expect((await call({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } }) as { result: { protocolVersion: string } }).result.protocolVersion).toBe("2025-03-26");
     const listed = await call({ jsonrpc: "2.0", id: 2, method: "tools/list" }) as { result: { tools: { name: string; inputSchema: { required: string[]; properties: Record<string, unknown> } }[] } };
-    expect(listed.result.tools.map(tool => tool.name)).toEqual(["create_pull_request", "publish_artifact"]);
+    expect(listed.result.tools.map(tool => tool.name)).toEqual(["create_pull_request", "publish_artifact", "request_secret"]);
     expect(listed.result.tools[0]!.inputSchema.required).toEqual(["title"]);
     const artifactTool = listed.result.tools[1]!;
     expect(artifactTool.inputSchema.required).toEqual(["slug", "kind"]);

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { PendingQuestion } from "../src/shared/questions";
 import type { AgentMemory } from "../src/server/memories";
+import type { SecretRequestView } from "../src/server/secret-requests";
 import type { RoutineRun } from "../src/server/routine-runs";
 import type { Routine } from "../src/server/routines";
 import { ROUTINE_TEMPLATES, type RoutineTemplate } from "../src/server/routine-templates";
@@ -68,6 +69,7 @@ export type MockApiState = {
   tokenBudget: { dailyTokens: number | null; warnPercent: number; timeZone: string; extraPercent: number; usedTokens: number; resetsAt: string };
   routines: Routine[];
   routineRuns: RoutineRun[];
+  secretRequests: SecretRequestView[];
   routineTemplates: RoutineTemplate[];
   artifacts: MockArtifact[];
   appTheme?: "auto" | "dark" | "light" | "midnight" | "forest";
@@ -387,6 +389,7 @@ Veja também a [documentação de sessões](https://example.com/docs/session).
         updatedAt: new Date(now - 45 * 60_000).toISOString(),
       },
     ],
+    secretRequests: [],
     routineRuns: [
       { id: "61000000-0000-4000-8000-000000000001", routineId: "88888888-8888-4888-8888-888888888888", routineTitle: "Triagem de testes instáveis", sessionId: SESSION_ID, status: "running", error: null, tokens: 182_400, startedAt: new Date(now - 45 * 60_000).toISOString(), finishedAt: null },
       { id: "61000000-0000-4000-8000-000000000002", routineId: "66666666-6666-4666-8666-666666666666", routineTitle: "Higiene de dependências e segurança", sessionId: SESSION_ID, status: "completed", error: null, tokens: 941_200, startedAt: new Date(now - 2 * 3_600_000).toISOString(), finishedAt: new Date(now - 96 * 60_000).toISOString() },
@@ -614,6 +617,12 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
     }
 
     if (path === "/api/routines/templates" && method === "GET") return json({ templates: state.routineTemplates });
+    const secretRequests = /^\/api\/sessions\/([^/]+)\/secret-requests(?:\/([^/]+))?$/.exec(path);
+    if (secretRequests && method === "GET") return json({ requests: secretRequests[1] === SESSION_ID ? state.secretRequests : [] });
+    if (secretRequests?.[2] && method === "POST") {
+      state.secretRequests = state.secretRequests.filter(item => item.id !== secretRequests[2]);
+      return json({ state: (body as { dismiss?: boolean } | undefined)?.dismiss ? "dismissed" : "saved", delivered: true });
+    }
     if (path === "/api/routines/runs" && method === "GET") return json({ runs: state.routineRuns });
     if (path === "/api/routines" && method === "GET") return json(state.routines);
     if (path === "/api/routines" && method === "POST") {

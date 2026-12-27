@@ -1,23 +1,9 @@
 import type { SQL } from "bun";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { callbackSession } from "./internal-callback";
 import type { PushPayload, SessionSnapshot } from "./push";
 import { parsePullRequestInput, type PullRequestInput } from "./pull-request-flow";
 import { SessionError, type Session } from "./sessions";
 import { redactSecrets } from "./utils/secret-redactor";
-
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-/** The pod proves which session it is with an HMAC only the manager can derive; it unlocks nothing but this one request. */
-export function callbackToken(secret: string, sessionId: string) {
-  return createHmac("sha256", secret).update(`harness-remote/pr-callback/v1:${sessionId}`).digest("base64url");
-}
-
-export function verifyCallbackToken(secret: string, sessionId: string, token: string | undefined) {
-  if (!token) return false;
-  const expected = Buffer.from(callbackToken(secret, sessionId));
-  const received = Buffer.from(token);
-  return expected.length === received.length && timingSafeEqual(expected, received);
-}
 
 export type PullRequestRequestView = { state: "pending" | "failed"; title: string; error: string | null; requested_at: string };
 export type Pending = { session_id: string; owner_id: string; title: string; body: string; session_state: Session["state"]; pod_uid: string | null; github_pr_url: string | null };
@@ -75,12 +61,8 @@ export class PullRequestRequests {
 
 /** Endpoint the in-pod MCP tool calls. Disabled (404) when no 32-byte secret exists to sign tokens with. */
 export async function handleInternalPullRequest(request: Request, secret: string, requests: Pick<PullRequestRequests, "request">): Promise<Response> {
-  const match = /^\/internal\/sessions\/([^/]+)\/pull-request$/.exec(new URL(request.url).pathname);
-  if (Buffer.byteLength(secret) < 32 || !match) return new Response("Not found", { status: 404 });
-  if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
-  const id = match[1]!;
-  const token = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
-  if (!uuid.test(id) || !verifyCallbackToken(secret, id, token)) return Response.json({ error: "Credencial inválida." }, { status: 401 });
+  const id = callbackSession(request, secret, "pull-request");
+  if (id instanceof Response) return id;
   try {
     await requests.request(id, parsePullRequestInput(await request.json().catch(() => null)));
     return Response.json({ status: "queued" }, { status: 202, headers: { "Cache-Control": "no-store" } });

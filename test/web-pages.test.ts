@@ -26,7 +26,7 @@ const pages = {
     sources: ["pages/Session.tsx", "pages/session"],
     ids: [
       "title", "state", "state-text", "session-meta", "context-meter", "context-progress", "context-label", "messages",
-      "chat-lane", "approvals", "questions", "todo-panel", "composer", "prompt", "completions", "send", "voice", "voice-status", "interrupt", "panes",
+      "chat-lane", "approvals", "secret-requests", "questions", "todo-panel", "composer", "prompt", "completions", "send", "voice", "voice-status", "interrupt", "panes",
       "terminal-frame", "preview-port", "preview-form", "load-preview", "preview-frame", "open-preview", "view-toggle",
       "inspector", "inspector-toggle", "inspector-close", "inspector-fields", "inspector-model", "model-chip", "design-mode",
       "design-status", "design-overlay", "diff-comment-form", "diff-comment", "send-diff-comment", "diff-pane",

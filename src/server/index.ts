@@ -25,7 +25,7 @@ import { MemoryError, Memories, SqlMemoryStore } from "./memories";
 import { parseTurnInput, PgTurnStore, SessionTurns } from "./session-turns";
 import { isTerminalMode, isTerminalSize, terminalSockets, type SessionSocket } from "./terminal";
 import { PushService, SessionWatcher, parseSubscriptionInput } from "./push";
-import { PullRequestProcessor, PullRequestRequests, callbackToken, handleInternalPullRequest } from "./pr-requests";
+import { PullRequestProcessor, PullRequestRequests, handleInternalPullRequest } from "./pr-requests";
 import { ArtifactStore, artifactContentSecurityPolicy, buildArtifactSrcdoc, handleInternalArtifact, isValidArtifactSlug, parseArtifactVersion } from "./artifacts";
 import { parsePullRequestInput, pullRequestOpener } from "./pull-request-flow";
 import { ValidationStore } from "./validation-store";
@@ -50,6 +50,8 @@ import { ClosedPullRequests, pollablePullRequests, publishRefusal } from "./clos
 import { ConflictResolver } from "./conflict-resolver";
 import { Routines, parseRoutineCreate, parseRoutinePatch, type Routine } from "./routines";
 import { ROUTINE_TEMPLATES } from "./routine-templates";
+import { callbackToken } from "./internal-callback";
+import { handleInternalSecretRequest, parseSecretAnswer, SecretRequests, SecretRequestStore } from "./secret-requests";
 import { RoutineRuns } from "./routine-runs";
 import { RoutineSupervisor } from "./routine-supervisor";
 import { RoutineRunner } from "./routine-runner";
@@ -444,6 +446,7 @@ if (reactionsEnv) {
 }
 
 const automationStore = new AutomationStore(db, namespace);
+const secretRequestStore = new SecretRequestStore(db, namespace);
 const routines = new Routines(db, namespace);
 const goals = new Goals(db);
 // Merged or closed PRs stop being polled by the PR automation and the conflict check.
@@ -487,8 +490,18 @@ const sessionAutomation = new SessionAutomation({
     }
   },
   notify: (owner, payload) => push.sendToOwner(owner, payload),
+  waitingForPerson: id => secretRequestStore.hasPending(id),
   finished: (id, end) => routineSupervisor.finish(id, end),
 }, positiveInterval("HARNESS_AUTOMATION_INTERVAL_MS", 5_000));
+
+const secretRequests = new SecretRequests({
+  store: secretRequestStore,
+  settings: environmentSettings,
+  getSession: (id, owner) => sessions.get(id, owner),
+  deliver: (session, variables) => executor.setConversationEnvironment(session.id, session.pod_uid!, variables),
+  prompt: (id, owner, text) => automationStore.enqueuePrompt(id, owner, text),
+  notify: (owner, payload) => push.sendToOwner(owner, payload),
+});
 
 const routineRuns = new RoutineRuns(db, namespace, boundedInteger("HARNESS_ROUTINE_MAX_FAILURES", 3, 1, 100));
 const routineSupervisor: RoutineSupervisor = new RoutineSupervisor({
@@ -798,6 +811,7 @@ Bun.serve<SessionSocket>({
           return row ?? null;
         }, artifacts);
       }
+      if (/^\/internal\/sessions\/[^/]+\/secret-request$/.test(url.pathname)) return handleInternalSecretRequest(request, authSecret, secretRequests);
       return handleInternalPullRequest(request, authSecret, pullRequestRequests);
     }
     const previewHost = previewHostPattern?.exec(url.hostname);
@@ -1578,6 +1592,20 @@ Bun.serve<SessionSocket>({
           permissionId: permission[2], reply: fields.reply,
         });
         return response;
+      }
+      const secretRequestRoute = /^\/api\/sessions\/([^/]+)\/secret-requests(?:\/([^/]+))?$/.exec(url.pathname);
+      if (secretRequestRoute && uuid.test(secretRequestRoute[1]!)) {
+        const [, id, requestId] = secretRequestRoute as unknown as [string, string, string | undefined];
+        if (request.method === "GET" && !requestId) {
+          return Response.json({ requests: await secretRequests.list(id, owner) }, { headers: { "Cache-Control": "no-store" } });
+        }
+        if (request.method === "POST" && requestId && uuid.test(requestId)) {
+          const answer = parseSecretAnswer(await request.json().catch(() => null));
+          const result = await secretRequests.answer(id, owner, requestId, answer);
+          await sessions.recordActivity(id, owner);
+          void audit.record(owner, "session.secret-request", id, { name: result.name, state: result.state });
+          return Response.json(result, { headers: { "Cache-Control": "no-store" } });
+        }
       }
       const questionAction = /^\/api\/sessions\/([^/]+)\/questions\/([^/]+)\/(reply|reject)$/.exec(url.pathname);
       if (request.method === "POST" && questionAction && uuid.test(questionAction[1])) {

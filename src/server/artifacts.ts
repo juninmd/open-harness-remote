@@ -1,4 +1,4 @@
-import { verifyCallbackToken } from "./pr-requests";
+import { callbackSession } from "./internal-callback";
 import { SessionError } from "./sessions";
 import { redactSecrets } from "./utils/secret-redactor";
 import type { ArtifactStore } from "./artifacts-store";
@@ -7,8 +7,6 @@ export * from "../shared/artifacts";
 export * from "../shared/artifact-srcdoc";
 export * from "./artifacts-core";
 export * from "./artifacts-store";
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export type InternalSessionRecord = { id: string; owner_id: string; state: string };
 export type SessionResolver = (id: string) => Promise<InternalSessionRecord | null>;
@@ -20,14 +18,8 @@ export async function handleInternalArtifact(
   resolveSession: SessionResolver,
   artifacts: Pick<ArtifactStore, "publish">,
 ): Promise<Response> {
-  const match = /^\/internal\/sessions\/([^/]+)\/artifacts$/.exec(new URL(request.url).pathname);
-  if (Buffer.byteLength(secret) < 32 || !match) return new Response("Not found", { status: 404 });
-  if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
-  const id = match[1]!;
-  const token = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
-  if (!UUID.test(id) || !verifyCallbackToken(secret, id, token)) {
-    return Response.json({ error: "Credencial inválida." }, { status: 401, headers: { "Cache-Control": "no-store" } });
-  }
+  const id = callbackSession(request, secret, "artifacts");
+  if (id instanceof Response) return id;
   try {
     const body: unknown = await request.json().catch(() => null);
     const session = await resolveSession(id);

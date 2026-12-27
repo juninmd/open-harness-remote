@@ -201,6 +201,8 @@ export interface SessionAutomationDeps {
   sendPrompt(session: Session, text: string): Promise<unknown>;
   publish(session: Session, job: PublishJob): Promise<void>;
   notify(owner: string, payload: PushPayload): Promise<unknown>;
+  /** True while the agent waits for something only a person can give; the session is not stopped meanwhile. */
+  waitingForPerson?(sessionId: string): Promise<boolean>;
   /** Told how the automation ended, before its jobs are cleared. Returns true when a reported error needs no warning. */
   finished?(sessionId: string, end: AutomationEnd): Promise<boolean>;
 }
@@ -368,7 +370,7 @@ export class SessionAutomation {
           let snapshot: { working: boolean; permissionIds: string[] } | undefined;
           try { snapshot = await this.deps.peek(session); } catch { snapshot = undefined; }
           if (!snapshot) { this.quiet.delete(job.sessionId); continue; }
-          const isQuiet = !snapshot.working && snapshot.permissionIds.length === 0;
+          const isQuiet = !snapshot.working && snapshot.permissionIds.length === 0 && !await this.deps.waitingForPerson?.(job.sessionId);
           const count = isQuiet ? (this.quiet.get(job.sessionId) ?? 0) + 1 : 0;
           if (count >= 2) {
             this.quiet.delete(job.sessionId);

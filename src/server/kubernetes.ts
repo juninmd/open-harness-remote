@@ -50,6 +50,22 @@ const baselineInitCommand = [
 ].join(" ");
 const podHookGuardEnv = Object.entries(hookGuardEnv({}, POD_HOOK_GUARD_DIR)).map(([name, value]) => ({ name, value }));
 
+const CONVERSATION_ENVIRONMENT_SCRIPT = `
+const { readFileSync } = require("node:fs");
+const inherited = Object.fromEntries(readFileSync("/proc/self/environ", "utf8").split("\\0").filter(Boolean)
+  .map(entry => [entry.slice(0, entry.indexOf("=")), entry.slice(entry.indexOf("=") + 1)])
+  .filter(([name]) => !["PWD", "OLDPWD", "SHLVL", "_"].includes(name)));
+const variables = { ...inherited, ...await Bun.stdin.json() };
+const password = readFileSync("/run/harness-auth/server-password", "utf8").trim();
+const response = await fetch(process.argv.at(-1), {
+  method: "PUT",
+  headers: { Authorization: "Basic " + btoa("opencode:" + password), "Content-Type": "application/json" },
+  body: JSON.stringify({ variables }),
+  signal: AbortSignal.timeout(10000),
+});
+console.log(response.status);
+`;
+
 /** What the publishing pod answers when the branch has nothing new. */
 export const NO_COMMITS_MESSAGE = "Commit the session changes before opening a pull request.";
 
@@ -1071,6 +1087,21 @@ export class Kubernetes implements Executor {
       throw new Error("The session executor changed while saving the image");
     }
     return relative;
+  }
+
+  /**
+   * Adds variables to the shell commands of a running conversation. OpenCode replaces the whole environment, so the
+   * script starts from the container's own (`/proc/self/environ`, which a workspace `.env` cannot change). Values
+   * travel only through stdin.
+   */
+  async setConversationEnvironment(id: string, uid: string, variables: Record<string, string>): Promise<void> {
+    const pod = await this.getPod(id);
+    if (!pod?.ready || pod.terminating || pod.uid !== uid) throw new Error("The session executor has changed");
+    const output = await this.kubectl([
+      "exec", "-i", this.name(id), "-c", "opencode", "--", "sh", "-c", 'cd / && exec bun -e "$1" "$2"', "harness-environment",
+      CONVERSATION_ENVIRONMENT_SCRIPT, `http://127.0.0.1:4096/api/session/${conversationId(id)}/environment`,
+    ], JSON.stringify(variables));
+    if (output.trim() !== "204") throw new Error(`OpenCode refused the environment (HTTP ${output.trim().slice(0, 3) || "unknown"})`);
   }
 
   /** Ports the workspace is listening on, read from the pod's socket tables (shared by every container). */

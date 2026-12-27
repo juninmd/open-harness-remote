@@ -101,7 +101,7 @@ test.describe("real-stack settings: routines, CI metrics/goals, memories, themes
     await page.locator("#save").click();
     await expect(page.locator("#save")).toBeEnabled({ timeout: 8_000 });
 
-    await chooseCombobox(page, "permission-mode", "Modo automático");
+    await chooseCombobox(page, "permission-mode", "Automático (classificador)");
     await expect(page.locator("#auto-mode-settings")).toBeVisible();
     await expect(page.locator("#auto-mode-help")).toContainText("fail-closed");
     await expect(page.locator("#auto-permission-model")).toBeVisible();

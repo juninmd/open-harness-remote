@@ -177,7 +177,7 @@ describe("planner and LLM helpers", () => {
       calls.push(init ?? {});
       return Response.json({ choices: [{ message: { content: "result" } }] });
     }) as unknown as typeof fetch;
-    const llm = createOpenAiCompatibleLlm({ baseUrl: "https://llm.example.test/v1/", apiKey: "secret", model: "gpt", request: fake });
+    const llm = createOpenAiCompatibleLlm({ baseUrl: "https://llm.example.test/v1/", headers: { Authorization: "Bearer secret" }, model: "gpt", request: fake });
     expect(await llm("hello", "system")).toBe("result");
     expect(new Headers(calls[0]!.headers).get("Authorization")).toBe("Bearer secret");
     expect(JSON.parse(String(calls[0]!.body))).toMatchObject({
@@ -185,12 +185,12 @@ describe("planner and LLM helpers", () => {
       messages: [{ role: "system", content: "system" }, { role: "user", content: "hello" }],
     });
     const failing = createOpenAiCompatibleLlm({
-      baseUrl: "https://llm.example.test", apiKey: "k", model: "m",
+      baseUrl: "https://llm.example.test", headers: {}, model: "m",
       request: (async () => new Response("", { status: 500 })) as unknown as typeof fetch,
     });
     expect(await failing("x")).toBeUndefined();
     const offline = createOpenAiCompatibleLlm({
-      baseUrl: "https://llm.example.test", apiKey: "k", model: "m",
+      baseUrl: "https://llm.example.test", headers: {}, model: "m",
       request: (async () => { throw new Error("offline"); }) as unknown as typeof fetch,
     });
     expect(await offline("x")).toBeUndefined();

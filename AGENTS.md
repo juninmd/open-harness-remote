@@ -43,6 +43,8 @@ Done = `check` clean, tests green, `build:web` green. Tests marked `skipIf(!HARN
 | Agent PR/MR delivery and automation | `src/server/pull-request-flow.ts` + `docs/automation.md` |
 | Per-turn checkpoints, rewind, diff review | `src/web/pages/session/DiffPane.tsx` + `migrations/016_session_turns.sql` |
 | Session artifacts, versions, sandboxed viewer, MCP publish tool | `src/server/artifacts.ts`, `src/web/pages/session/ArtifactPane.tsx`, `deploy/harness-mcp.ts`, `migrations/024_session_artifacts.sql` + `test/artifacts.test.ts` |
+| PR automation: CI logs, AI review, retry state | `src/server/pr-automation.ts`, `src/server/ci-failure.ts`, `src/server/pr-review-ai.ts`, `src/server/pr-automation-state.ts` + `test/pr-automation.test.ts` |
+| Daily token limit that pauses automatic work | `src/server/token-budget.ts`, `src/web/pages/settings/TokenBudget.tsx` + `test/token-budget.test.ts` |
 | Security headers, rate limits, deletion-safe logging | `src/server/security/headers.ts` + `src/server/security/rate-limit.ts` |
 | App router, lazy pages, polling, selects | `src/web/App.tsx`, `src/web/app/ChoiceSelect.tsx` |
 | Styles, layers, Sonido bindings, PWA shell | `src/web/styles.css`, `src/web/sonido-styles.ts`, `src/web/index.html`, `src/web/public/sw.js` |

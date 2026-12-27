@@ -1,4 +1,4 @@
-import { clientCredentialsToken, requestHeaders } from "./custom-providers";
+import { resolveModelEndpoint } from "./model-endpoint";
 import type { ProviderProfile } from "./providers";
 import type { PermissionClassifier } from "./permission-policy";
 
@@ -58,49 +58,7 @@ export async function classifierForProfile(
   request: typeof fetch = fetch,
 ): Promise<{ model: string; classifier: PermissionClassifier } | undefined> {
   const reference = profile.autoPermissionModel?.trim() || profile.defaultModel?.trim();
-  if (!reference) return undefined;
-  const slash = reference.indexOf("/");
-  if (slash < 1 || slash === reference.length - 1) return undefined;
-  const providerId = reference.slice(0, slash);
-  const modelId = reference.slice(slash + 1);
-  if (providerId === "litellm") {
-    if (!profile.litellmBaseUrl || !profile.litellmApiKey) return undefined;
-    return {
-      model: reference,
-      classifier: createHttpPermissionClassifier({
-        baseUrl: profile.litellmBaseUrl,
-        apiKey: profile.litellmApiKey,
-        model: modelId,
-        request,
-      }),
-    };
-  }
-  if (providerId === "opencode-go") {
-    if (!profile.goApiKey) return undefined;
-    return {
-      model: reference,
-      classifier: createHttpPermissionClassifier({
-        baseUrl: "https://opencode.ai/inference/go",
-        apiKey: profile.goApiKey,
-        model: modelId,
-        request,
-      }),
-    };
-  }
-  const provider = (profile.customProviders ?? []).find(item => item.id === providerId && item.enabled);
-  if (!provider || (provider.auth.type !== "none" && !provider.secret)) return undefined;
-  let secret = provider.secret;
-  if (provider.auth.type === "oauth2" && secret) {
-    try { secret = await clientCredentialsToken(provider.auth, secret, request); }
-    catch { return undefined; }
-  }
-  return {
-    model: reference,
-    classifier: createHttpPermissionClassifier({
-      baseUrl: provider.baseUrl,
-      model: modelId,
-      headers: requestHeaders(provider, secret),
-      request,
-    }),
-  };
+  const endpoint = await resolveModelEndpoint(profile, reference, request);
+  if (!reference || !endpoint) return undefined;
+  return { model: reference, classifier: createHttpPermissionClassifier({ ...endpoint, request }) };
 }

@@ -103,21 +103,20 @@ test.skipIf(!testUrl)("pr.review and pr.approval audit rows keep structured deta
     const audit = new Audit(db, 30);
     const service = new PrReviewService({
       audit,
+      llmFor: async () => async () => '{"summary":"ok","findings":[]}',
       defaults: { autoApprove: true, allowedPaths: ["src/**"], maxLines: 100 },
     });
-    const outcome = await service.review({
-      target: prTarget,
-      headSha: "a".repeat(40),
-      diff: cleanDiff,
-      validationStatus: "passed",
-    });
-    expect(outcome.policy?.approved).toBe(true);
+    const review = await service.analyze({ target: prTarget, headSha: "a".repeat(40), diff: async () => cleanDiff });
+    const input = { target: prTarget, review: review!, validationStatus: "passed" };
+    const decision = service.decide(input);
+    expect(decision.approved).toBe(true);
+    await service.publish({ ...input, decision });
     const rows = await db<{ action: string; kind: string; detail: Record<string, unknown> }[]>`
       SELECT action, jsonb_typeof(detail) AS kind, detail FROM harness_audit_log
       WHERE owner_id = ${owner} ORDER BY id`;
     expect(rows.map(row => row.action)).toEqual(["pr.review", "pr.approval"]);
     expect(rows.every(row => row.kind === "object")).toBe(true);
-    expect(rows[0]!.detail).toMatchObject({ sessionId: prTarget.id, headSha: "a".repeat(40), verdict: "approve", blockers: 0 });
+    expect(rows[0]!.detail).toMatchObject({ sessionId: prTarget.id, headSha: "a".repeat(40), findings: 0, blockers: 0 });
     expect(rows[1]!.detail).toMatchObject({ decision: "approve", approved: true, autoApprove: true, validationStatus: "passed" });
     const list = await audit.list(10);
     const approval = list.entries.find(entry => entry.owner_id === owner && entry.action === "pr.approval");

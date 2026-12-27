@@ -83,3 +83,57 @@ test.skipIf(!testUrl)("an imported issue follows its run to review instead of sn
     await db.close();
   }
 }, 15000);
+
+test.skipIf(!testUrl)("a card whose PR was merged moves the issue to done, as on the board, and stops asking", async () => {
+  const db = new SQL(testUrl!);
+  const environment = `lanes-pr-${crypto.randomUUID()}`;
+  const owner = `github:${crypto.randomUUID()}`;
+  const sessions = new Sessions(db, environment, executor);
+  const repo = "https://github.com/o/r.git";
+  const issue = { id: "1", number: 7, title: "Corrigir login", body: null, state: "open" as const, labels: ["status:in-progress"],
+    url: "https://github.com/o/r/issues/7", createdAt: "", updatedAt: "" };
+  let prState: "open" | "closed" | "merged" = "open";
+  let lookups = 0;
+  const lanes = new LaneSyncService({
+    store: { read: async () => ({ enabled: true, labels: {}, ignored: {} }), save: async () => {}, enabledOwners: async () => [owner] },
+    sessions: {
+      list: who => sessions.list(who),
+      setIssueLane: (id, who, lane) => sessions.setIssueLane(id, who, lane),
+      setBoardLane: (id, who, lane, onlyIfStopped) => sessions.setBoardLane(id, who, lane, onlyIfStopped),
+      importIssue: (who, input) => sessions.importIssue(who, input),
+    },
+    issues: {
+      repositoryIssueSource: async () => "github",
+      listRepositoryIssues: async () => [issue],
+      updateRepositoryIssueLabels: async (_o, _r, _n, change) => {
+        issue.labels = [...issue.labels.filter(label => !change.remove.includes(label)), ...change.add];
+      },
+      ensureRepositoryLabels: async () => {},
+      pullRequestStatus: async () => { lookups++; return { state: prState }; },
+    },
+  });
+  try {
+    await migrate(db);
+    await sessions.initialize(5);
+    const session = await sessions.create(crypto.randomUUID(), "Corrigir login", owner, { url: repo, defaultBranch: "main" });
+    // Just after a run that opened a PR: the issue still says in progress.
+    await db`UPDATE harness_sessions SET issue_url = ${issue.url}, issue_lane = 'in_progress', state = 'stopped', github_pr_number = 12,
+      github_pr_url = 'https://github.com/o/r/pull/12' WHERE id = ${session.id}`;
+    await lanes.syncOwner(owner);
+    expect(issue.labels).toEqual(["status:review"]);
+
+    // The PR is merged on GitHub: the board shows done, and now the issue does too.
+    prState = "merged";
+    await lanes.syncOwner(owner); // cached "open" for a few minutes
+    (lanes as unknown as { prStates: Map<string, unknown> }).prStates.clear();
+    await lanes.syncOwner(owner);
+    expect(issue.labels).toEqual(["status:done"]);
+    const before = lookups;
+    await lanes.syncOwner(owner);
+    expect(lookups).toBe(before);
+  } finally {
+    await db`DELETE FROM harness_sessions WHERE environment_id = ${environment}`;
+    await db`DELETE FROM harness_environments WHERE id = ${environment}`.catch(() => {});
+    await db.close();
+  }
+}, 15000);

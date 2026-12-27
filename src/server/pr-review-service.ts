@@ -1,103 +1,96 @@
 import type { Audit } from "./audit";
-import { evaluateApprovalPolicy, PrReviewEngine } from "./pr-review-core";
+import type { LlmFn } from "./llm";
+import { reviewWithAi } from "./pr-review-ai";
+import { evaluateApprovalPolicy } from "./pr-review-core";
 import { formatReviewBody, type PrReviewPublisher, type ReviewTarget } from "./pr-review-adapters";
 import type { ApprovalPolicyDecision, PrReviewResult, ReviewPolicyOptions, ValidationStatus } from "./pr-review-core";
 
-export interface PrReviewRunner {
-  review(input: ReviewPullRequestInput): Promise<PrReviewOutcome>;
-}
-
-export interface ReviewPullRequestInput {
+export interface ReviewDecisionInput {
   target: ReviewTarget;
-  headSha: string;
-  diff: string;
-  validationStatus?: ValidationStatus;
+  review: PrReviewResult;
+  validationStatus: ValidationStatus;
   policy?: ReviewPolicyOptions;
 }
 
-export interface PrReviewOutcome {
-  duplicate: boolean;
-  headSha: string;
-  review?: PrReviewResult;
-  policy?: ApprovalPolicyDecision;
-  published?: boolean;
+export interface PrReviewRunner {
+  /** Undefined when the account has no model for reviews. Throws when the review could not be completed. */
+  analyze(input: { target: ReviewTarget; headSha: string; diff: () => Promise<string> }): Promise<PrReviewResult | undefined>;
+  /** Applies the approval gates; cheap enough to repeat whenever the CI status changes. */
+  decide(input: ReviewDecisionInput): ApprovalPolicyDecision;
+  /** False when the provider did not accept the review. */
+  publish(input: ReviewDecisionInput & { decision: ApprovalPolicyDecision }): Promise<boolean>;
 }
 
 export interface PrReviewServiceOptions {
-  engine?: PrReviewEngine;
+  llmFor(owner: string): Promise<LlmFn | undefined>;
   publisher?: PrReviewPublisher;
   audit?: Pick<Audit, "record">;
   defaults?: ReviewPolicyOptions;
 }
 
-/** Runs the review engine, approval policy, publication adapters and audit trail as one unit. */
-export class PrReviewService implements PrReviewRunner {
-  private readonly engine: PrReviewEngine;
+const auditTarget = (target: ReviewTarget) => target.prUrl || `${target.repositoryUrl}#${target.prNumber}`;
 
-  constructor(private readonly options: PrReviewServiceOptions = {}) {
-    this.engine = options.engine ?? new PrReviewEngine();
+/** AI review, approval policy, publication adapters and audit trail. The caller remembers what was already reviewed. */
+export class PrReviewService implements PrReviewRunner {
+  constructor(private readonly options: PrReviewServiceOptions) {}
+
+  async analyze(input: { target: ReviewTarget; headSha: string; diff: () => Promise<string> }): Promise<PrReviewResult | undefined> {
+    const llm = await this.options.llmFor(input.target.owner);
+    if (!llm) return undefined;
+    const review = await reviewWithAi({ headSha: input.headSha, title: input.target.title ?? "", diff: await input.diff() }, llm);
+    const count = (severity: string) => review.findings.filter(finding => finding.severity === severity).length;
+    await this.options.audit?.record(input.target.owner, "pr.review", auditTarget(input.target), {
+      sessionId: input.target.id,
+      headSha: input.headSha,
+      findings: review.findings.length,
+      blockers: count("blocker"),
+      warnings: count("warning"),
+      suggestions: count("suggestion"),
+      discarded: review.discarded,
+      changedFiles: review.changedFiles.length,
+      unreviewedFiles: review.unreviewedFiles.length,
+      diffLines: review.diffLines,
+    });
+    return review;
   }
 
-  reset(targetId: string): void { this.engine.forget(targetId); }
+  private policy(input: ReviewDecisionInput): ReviewPolicyOptions {
+    const defaults = this.options.defaults;
+    return {
+      autoApprove: input.policy?.autoApprove ?? defaults?.autoApprove ?? false,
+      allowedPaths: input.policy?.allowedPaths ?? defaults?.allowedPaths,
+      blockedPaths: input.policy?.blockedPaths ?? defaults?.blockedPaths,
+      maxLines: input.policy?.maxLines ?? defaults?.maxLines,
+    };
+  }
 
-  async review(input: ReviewPullRequestInput): Promise<PrReviewOutcome> {
-    const key = input.target.id || input.target.prUrl;
-    const run = this.engine.review({ key, headSha: input.headSha, diff: input.diff });
-    if (run.duplicate || !run.result) {
-      return { duplicate: true, headSha: input.headSha, review: run.result };
-    }
-    const review = run.result;
-    const validationStatus = input.validationStatus ?? "pending";
-    const autoApprove = input.policy?.autoApprove ?? this.options.defaults?.autoApprove ?? false;
-    const policy = evaluateApprovalPolicy({
-      autoApprove,
-      validationStatus,
-      allowedPaths: input.policy?.allowedPaths ?? this.options.defaults?.allowedPaths,
-      blockedPaths: input.policy?.blockedPaths ?? this.options.defaults?.blockedPaths,
-      maxLines: input.policy?.maxLines ?? this.options.defaults?.maxLines,
+  decide(input: ReviewDecisionInput): ApprovalPolicyDecision {
+    const { findings, changedFiles, unreviewedFiles, diffLines } = input.review;
+    return evaluateApprovalPolicy({
+      ...this.policy(input), validationStatus: input.validationStatus, findings, changedFiles, unreviewedFiles, diffLines,
+    });
+  }
+
+  async publish(input: ReviewDecisionInput & { decision: ApprovalPolicyDecision }): Promise<boolean> {
+    const { target, review, decision, validationStatus } = input;
+    const posted = await this.options.publisher?.post({
+      target,
+      headSha: review.headSha,
+      verdict: decision.decision,
+      body: formatReviewBody(review, decision, validationStatus),
       findings: review.findings,
-      changedFiles: review.changedFiles,
-      diffLines: review.diffLines,
-    });
-    const body = formatReviewBody(review, policy, validationStatus);
-    const target = input.target;
-    const auditTarget = target.prUrl || `${target.repositoryUrl}#${target.prNumber}`;
-    await this.options.audit?.record(target.owner, "pr.review", auditTarget, {
+    }).catch(() => null);
+    const published = Boolean(posted);
+    await this.options.audit?.record(target.owner, "pr.approval", auditTarget(target), {
       sessionId: target.id,
-      headSha: input.headSha,
-      verdict: policy.decision,
-      engineVerdict: review.verdict,
-      findings: review.findings.length,
-      blockers: review.findings.filter(finding => finding.severity === "blocker").length,
-      warnings: review.findings.filter(finding => finding.severity === "warning").length,
-      suggestions: review.findings.filter(finding => finding.severity === "suggestion").length,
-      changedFiles: review.changedFiles.length,
-      diffLines: review.diffLines,
-    });
-    await this.options.audit?.record(target.owner, "pr.approval", auditTarget, {
-      sessionId: target.id,
-      headSha: input.headSha,
-      decision: policy.decision,
-      approved: policy.approved,
-      autoApprove,
+      headSha: review.headSha,
+      decision: decision.decision,
+      approved: decision.approved,
+      autoApprove: this.policy(input).autoApprove,
       validationStatus,
-      reasons: policy.reasons,
+      reasons: decision.reasons,
+      published,
     });
-    let published = false;
-    if (this.options.publisher) {
-      try {
-        const result = await this.options.publisher.post({
-          target,
-          headSha: input.headSha,
-          verdict: policy.decision,
-          body,
-          findings: review.findings,
-        });
-        published = result !== null && result !== undefined;
-      } catch {
-        published = false;
-      }
-    }
-    return { duplicate: false, headSha: input.headSha, review, policy, published };
+    return published;
   }
 }

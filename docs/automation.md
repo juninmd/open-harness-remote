@@ -6,15 +6,21 @@ Tudo roda no manager e reutiliza a infraestrutura de sessão (pod + PVC): o agen
 
 Sessões com `github_pr_url` e `github_pr_number` são observadas periodicamente quando as credenciais GitHub/GitLab da conta estão configuradas:
 
-- **CI vermelho:** o manager lê os jobs/etapas que falharam do GitHub Actions (ou o pipeline do GitLab) e envia um prompt de correção para a mesma sessão. O agente só commita; o manager publica a branch.
-- **Revisão (`changes_requested`):** comentários de revisão são agrupados por fingerprint; o mesmo conjunto não é processado duas vezes, e comentários novos geram um novo prompt.
+- **CI vermelho:** o manager lista **todos** os workflows do commit, baixa o log dos jobs que falharam (GitHub Actions ou GitLab), separa a etapa que falhou e as linhas de erro com contexto, remove credenciais e envia o trecho para a mesma sessão. O agente só commita; o manager publica a branch. Sem permissão de Actions no token, usa as anotações dos checks. O token do GitHub precisa de Actions: read para os logs.
+- **CI bloqueado por cobrança ou cota:** quando o provedor recusa iniciar o job (anotação do GitHub Actions em um job sem etapas, ou `ci_quota_exceeded` no GitLab), o dono recebe um aviso por commit e nenhuma sessão é retomada nem tentativa é gasta. A validação fica `blocked`, que nunca conta como aprovada. O GitHub não tem código para esse caso; a detecção depende do texto da anotação, e um texto desconhecido segue como falha comum.
+- **Revisão (`changes_requested`):** o texto geral de cada pedido de mudança em vigor e os comentários nas linhas são agrupados por fingerprint; o mesmo conjunto não é processado duas vezes, e comentários novos geram um novo prompt. Só entram autores com papel no repositório (`OWNER`, `MEMBER`, `COLLABORATOR`), GitHub Apps instalados e, no GitLab, membros com acesso Developer ou maior: em repositório público qualquer pessoa pode comentar, e esse texto vira prompt. Um pedido sem texto aproveitável avisa o dono.
 - **Spec compliance / critérios de aceite:** guarde os critérios da sessão com
   `PUT /api/sessions/:id/acceptance-criteria` `{"criteria":"- [ ] login funciona\n- [ ] testes passam"}`.
-  O diff do PR é verificado por um LLM configurado na conta (LiteLLM/OpenAI-compatible). Sem LLM, a verificação falha de modo seguro e informa o motivo. Critérios não cumpridos voltam ao agente com o motivo e a tabela de evidências anexada.
+  O diff do PR é verificado pelo modelo da conta (veja "Modelo usado" abaixo). Sem LLM, a verificação falha de modo seguro e informa o motivo. Critérios não cumpridos voltam ao agente com o motivo e a tabela de evidências anexada.
 - **Aprovação:** notifica o usuário uma vez por commit aprovado.
-- **Revisão automática de código:** cada `headSha` é revisado uma única vez; o diff gera achados estruturados (`blocker`, `warning`, `suggestion`) publicados como review no GitHub ou nota/aprovação no GitLab, com decisão registrada na auditoria (`pr.review` e `pr.approval`). A aprovação automática é opt-in (`HARNESS_PR_AUTO_APPROVE=1`, desligada por padrão) e só ocorre com validação determinística `passed`, zero blockers, diff dentro de `maxLines` e arquivos permitidos — caminhos sensíveis (`.github/workflows/**`, `migrations/**`, `Dockerfile`, `deploy/**`) exigem entrada explícita em `allowedPaths`; qualquer outro caso degrada para `comment` ou `request_changes` com o motivo.
+- **Revisão automática de código:** o modelo da conta lê o diff de cada `headSha` uma única vez e devolve achados (`blocker`, `warning`, `suggestion`); não há regras fixas no código. Cada achado precisa citar o trecho exato: o que não está no diff é descartado, e a linha publicada vem de onde o trecho foi encontrado. Os bloqueantes passam por uma segunda leitura que tenta refutá-los. O resultado é publicado como review no GitHub (ou comentário, quando o GitHub recusa um veredito do próprio autor) ou nota/aprovação no GitLab, e registrado na auditoria (`pr.review` e `pr.approval`). Sem modelo configurado nada é publicado; uma revisão que falha é repetida até 3 vezes e nunca vira aprovação.
+- **Aprovação automática:** é opt-in (`HARNESS_PR_AUTO_APPROVE=1`, desligada por padrão) e só ocorre com CI `passed`, zero blockers, todos os arquivos lidos, diff dentro de `maxLines` e arquivos permitidos — caminhos sensíveis (`.github/workflows/**`, `migrations/**`, `Dockerfile`, `deploy/**`) exigem entrada explícita em `allowedPaths`; qualquer outro caso degrada para `comment` ou `request_changes` com o motivo. Se o CI ainda estiver rodando na primeira revisão, a decisão é refeita quando ele termina, sem chamar o modelo de novo. O diff é tratado como dado não confiável, mas um modelo ainda pode errar: ligue só onde uma aprovação indevida seja reversível.
 - **Conflitos de merge:** PRs com conflito (GitHub `mergeable=false`/`mergeable_state=dirty`, GitLab `has_conflicts`) recebem um prompt de rebase assim que o commit/base muda; o manager publica com `git push --force-with-lease`, sem `--force`.
 - **Orçamento de tentativas e escalonamento:** cada sessão/evento tem seu contador. Ao esgotar `max_retries` (ou a janela `escalate_after`), a automação não reenvia mais: envia uma notificação push de escalonamento para o dono da sessão.
+
+O que já foi revisado, avisado e tentado fica em `harness_pr_automation_state`, então reiniciar o manager não republica revisões nem renova tentativas.
+
+**Modelo usado:** o modelo padrão da conta (LiteLLM, OpenCode Go ou provedor customizado); se ele não puder ser usado, o primeiro modelo do LiteLLM.
 
 Reações padrão (`GET /api/automation/reactions`):
 
@@ -26,6 +32,18 @@ Reações padrão (`GET /api/automation/reactions`):
 | `approved` / `agent_stuck` | notificar | — | — |
 
 Ajuste com `HARNESS_PR_REACTIONS` (JSON com os mesmos campos, por exemplo `{"ci_failed":{"action":"reinvoke","max_retries":2,"escalate_after":"20m"}}`). Desligue o loop com `HARNESS_PR_AUTOMATION=0`; o intervalo padrão é 60 s (`HARNESS_PR_AUTOMATION_INTERVAL_MS`, mínimo 500 ms).
+
+## Limite diário de tokens (`/api/token-budget`)
+
+Em Configurações → Limite de tokens cada conta define quantos tokens pode usar por dia, no próprio fuso. Ao passar do percentual de aviso (padrão 80%) o dono recebe uma notificação; em 100%, outra, e o que começa sozinho para até a meia-noite: automação de PR, conflitos de merge, rotinas e metas de CI. Rotinas e metas vencidas continuam na agenda e rodam depois. Conversas, "executar agora" e turnos em andamento não são interrompidos, portanto o uso pode passar do limite.
+
+- `GET /api/token-budget`: limite, uso de hoje, pausa e horário de reinício.
+- `PUT /api/token-budget` `{"dailyTokens":5000000,"warnPercent":80,"timeZone":"America/Sao_Paulo"}`; `dailyTokens: null` remove o limite (padrão).
+- `POST /api/token-budget/extend` `{"percent":50}`: libera mais tokens só hoje.
+
+O total soma entrada, saída, raciocínio e cache das sessões (lido do OpenCode a cada 60 s, `HARNESS_TOKEN_USAGE_INTERVAL_MS`, e ao parar a sessão) e das chamadas do manager (revisões, critérios de aceite, planos). Fica de fora o classificador de permissões. Sessões em execução só são lidas em contas com limite; ao criar um limite no meio do dia, sessões que já pararam entram se foram paradas por esta versão.
+
+Para liberar uma conta na hora, use o botão "Liberar +50% hoje" ou remova o limite. Para desfazer a versão, volte a imagem anterior: as migrações 027 e 028 só criam tabelas novas.
 
 ## Rotinas agendadas (`/api/routines`)
 

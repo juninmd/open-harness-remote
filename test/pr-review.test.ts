@@ -2,18 +2,16 @@ import { describe, expect, test } from "bun:test";
 import {
   DEFAULT_BLOCKED_PATHS,
   evaluateApprovalPolicy,
-  PrReviewEngine,
   PrReviewService,
-  reviewDiff,
   matchesPathPattern,
   parseUnifiedDiff,
   postGitHubPullRequestReview,
   postGitLabMergeRequestReview,
   type PrReviewPublisher,
   type ReviewFinding,
+  type ReviewPolicyOptions,
 } from "../src/server/pr-review";
 import { createPrReviewPublisher } from "../src/server/pr-automation-service";
-import { PrAutomation, type AutomationSession, type PullRequestSnapshot } from "../src/server/pr-automation";
 
 const target = {
   id: "11111111-2222-4333-8444-555555555555",
@@ -58,65 +56,37 @@ index 1111111..2222222 100644
       { line: 3, text: 'console.log("debug");' },
       { line: 4, text: "const anyValue: any = 3;" },
     ]);
-
-    const review = reviewDiff("a".repeat(40), diff);
-    expect(review.changedFiles).toEqual(["src/a.ts"]);
-    expect(review.diffLines).toBe(4);
-    expect(review.verdict).toBe("comment");
-    expect(review.findings).toEqual([
-      { severity: "suggestion", path: "src/a.ts", line: 3, message: expect.stringContaining("debug logging") },
-      { severity: "warning", path: "src/a.ts", line: 4, message: expect.stringContaining("`any`") },
-    ]);
   });
 
-  test("flags conflict markers and committed secrets as blockers with request_changes", () => {
-    const conflict = reviewDiff("a".repeat(40), `diff --git a/x.ts b/x.ts
---- a/x.ts
-+++ b/x.ts
-@@ -1 +1,2 @@
-+<<<<<<< HEAD
+  test("numbers every hunk of a file on its own", () => {
+    const parsed = parseUnifiedDiff(`diff --git a/a.ts b/a.ts
+--- a/a.ts
++++ b/a.ts
+@@ -1,2 +1,3 @@
+ one
++two
+ three
+@@ -40,2 +41,3 @@ function later() {
+ forty
+--- removed sql comment
++forty-two
 `);
-    expect(conflict.findings[0]).toMatchObject({ severity: "blocker", path: "x.ts", line: 1 });
-    expect(conflict.verdict).toBe("request_changes");
-
-    const secret = reviewDiff("a".repeat(40), `diff --git a/cfg.ts b/cfg.ts
---- a/cfg.ts
-+++ b/cfg.ts
-@@ -1 +1,2 @@
-+const apiKey = "super-secret-token-12345";
-`);
-    expect(secret.findings[0]).toMatchObject({ severity: "blocker", path: "cfg.ts", line: 1 });
-    expect(secret.findings[0]!.message).toContain("secret");
-    expect(secret.verdict).toBe("request_changes");
+    expect(parsed.files[0]!.added).toEqual([{ line: 2, text: "two" }, { line: 42, text: "forty-two" }]);
+    expect(parsed.files[0]!.path).toBe("a.ts");
+    expect(parsed.deletedLines).toBe(1);
   });
 
-  test("clean diffs approve without findings and skill/example patterns stay scoped", () => {
-    const review = reviewDiff("b".repeat(40), cleanDiff);
-    expect(review.findings).toEqual([]);
-    expect(review.verdict).toBe("approve");
-    expect(review.summary).toBe("No findings.");
+  test("decodes quoted paths, so an accent cannot hide a protected directory", () => {
+    const parsed = parseUnifiedDiff('diff --git "a/migrations/caf\\303\\251.sql" "b/migrations/caf\\303\\251.sql"\n--- "a/migrations/caf\\303\\251.sql"\n+++ "b/migrations/caf\\303\\251.sql"\n@@ -0,0 +1 @@\n+DROP TABLE a;\n');
+    expect(parsed.changedFiles).toEqual(["migrations/café.sql"]);
+  });
+
+  test("matches path patterns", () => {
     expect(matchesPathPattern("src/a.ts", "src/**")).toBe(true);
     expect(matchesPathPattern("src/nested/a.ts", "src/**")).toBe(true);
     expect(matchesPathPattern("Dockerfile", "**/Dockerfile")).toBe(true);
     expect(matchesPathPattern("foo/Dockerfile", "**/Dockerfile")).toBe(true);
     expect(matchesPathPattern("src/a.ts", "docs/**")).toBe(false);
-  });
-});
-
-describe("headSha review deduplication", () => {
-  test("same headSha is reviewed once; a new headSha triggers a fresh review", () => {
-    const engine = new PrReviewEngine();
-    const first = engine.review({ key: "session-1", headSha: "a".repeat(40), diff: cleanDiff });
-    expect(first.duplicate).toBe(false);
-    expect(first.result?.verdict).toBe("approve");
-
-    const duplicate = engine.review({ key: "session-1", headSha: "a".repeat(40), diff: cleanDiff });
-    expect(duplicate.duplicate).toBe(true);
-    expect(duplicate.result).toEqual(first.result);
-
-    const next = engine.review({ key: "session-1", headSha: "b".repeat(40), diff: cleanDiff });
-    expect(next.duplicate).toBe(false);
-    expect(next.headSha).toBe("b".repeat(40));
   });
 });
 
@@ -195,6 +165,10 @@ describe("evaluateApprovalPolicy", () => {
     expect(big.approved).toBe(false);
     expect(big.decision).toBe("comment");
     expect(big.reasons.join(" ")).toContain("exceeds maxLines 100");
+
+    const unread = evaluateApprovalPolicy({ ...base, unreviewedFiles: ["src/logo.png"] });
+    expect(unread.approved).toBe(false);
+    expect(unread.reasons.join(" ")).toContain("src/logo.png");
   });
 });
 
@@ -209,54 +183,39 @@ describe("PrReviewService publication and audit trail", () => {
       },
     };
     const service = new PrReviewService({
+      llmFor: async () => async () => '{"summary":"Adds a constant.","findings":[]}',
       publisher,
       audit: { record: async (owner, action, auditTarget, detail) => { records.push({ owner, action, target: auditTarget, detail }); } },
       defaults: { autoApprove: true, allowedPaths: ["src/**"], maxLines: 100 },
     });
-    return { service, records, publications };
+    const run = async (policy?: ReviewPolicyOptions) => {
+      const review = await service.analyze({ target, headSha: "a".repeat(40), diff: async () => cleanDiff });
+      const input = { target, review: review!, validationStatus: "passed", policy };
+      const decision = service.decide(input);
+      return { decision, published: await service.publish({ ...input, decision }) };
+    };
+    return { run, records, publications };
   }
 
-  test("publishes once per headSha and audits both review and approval decisions", async () => {
+  test("publishes the approval and audits both review and decision", async () => {
     const h = harness();
-    const outcome = await h.service.review({
-      target,
-      headSha: "a".repeat(40),
-      diff: cleanDiff,
-      validationStatus: "passed",
-    });
-    expect(outcome.duplicate).toBe(false);
-    expect(outcome.policy).toEqual({ decision: "approve", approved: true, reasons: ["All approval policy gates passed."] });
+    const outcome = await h.run();
+    expect(outcome.decision).toEqual({ decision: "approve", approved: true, reasons: ["All approval policy gates passed."] });
     expect(outcome.published).toBe(true);
     expect(h.publications).toHaveLength(1);
     expect(h.publications[0]).toMatchObject({ verdict: "approve", headSha: "a".repeat(40), target: { prNumber: 7 } });
     expect(h.publications[0]!.body).toContain("**Verdict:** approve");
+    expect(h.publications[0]!.body).toContain("Adds a constant.");
     expect(h.records.map(record => record.action)).toEqual(["pr.review", "pr.approval"]);
     expect(h.records[0]).toMatchObject({ owner: "github:1", action: "pr.review", target: target.prUrl });
-    expect(h.records[0]!.detail).toMatchObject({ headSha: "a".repeat(40), verdict: "approve", blockers: 0, diffLines: 1 });
-    expect(h.records[1]!.detail).toMatchObject({ decision: "approve", approved: true, autoApprove: true, validationStatus: "passed" });
-
-    const duplicate = await h.service.review({
-      target,
-      headSha: "a".repeat(40),
-      diff: cleanDiff,
-      validationStatus: "passed",
-    });
-    expect(duplicate.duplicate).toBe(true);
-    expect(h.publications).toHaveLength(1);
-    expect(h.records).toHaveLength(2);
+    expect(h.records[0]!.detail).toMatchObject({ headSha: "a".repeat(40), blockers: 0, diffLines: 1 });
+    expect(h.records[1]!.detail).toMatchObject({ decision: "approve", approved: true, autoApprove: true, validationStatus: "passed", published: true });
   });
 
   test("publishes a refusal as a comment and audits the policy reasons", async () => {
     const h = harness();
-    const outcome = await h.service.review({
-      target,
-      headSha: "c".repeat(40),
-      diff: cleanDiff,
-      validationStatus: "passed",
-      policy: { autoApprove: false },
-    });
-    expect(outcome.policy?.approved).toBe(false);
-    expect(outcome.policy?.decision).toBe("comment");
+    const outcome = await h.run({ autoApprove: false });
+    expect(outcome.decision).toMatchObject({ decision: "comment", approved: false });
     expect(h.publications[0]!.verdict).toBe("comment");
     expect(h.publications[0]!.body).toContain("Auto-approval is not enabled");
     expect(h.records[1]!.detail).toMatchObject({ decision: "comment", approved: false, autoApprove: false });
@@ -333,92 +292,23 @@ describe("GitHub/GitLab review adapters", () => {
     expect(await publisher.post({ ...publication, target: gitlabTarget })).toEqual({ id: "7" });
     expect(routed[1]).toContain("/projects/group%2Fproject/merge_requests/5/notes");
   });
-});
 
-describe("PrAutomation integration", () => {
-  test("runs automated review once per head without disturbing existing flows", async () => {
-    const reviews: string[] = [];
-    const session: AutomationSession = {
-      id: target.id,
-      owner: target.owner,
-      title: "Fix checkout",
-      prUrl: target.prUrl,
-      prNumber: 7,
-      branchName: target.branchName,
-      repositoryUrl: target.repositoryUrl,
-      description: "",
-      state: "stopped",
+  test("falls back to a comment when GitHub refuses a verdict on the author's own pull request", async () => {
+    const sent: { event: string; body: string; comments?: unknown[] }[] = [];
+    const strict = (allowComments: boolean) => (async (_input: string | URL | Request, init?: RequestInit) => {
+      const payload = JSON.parse(String(init?.body));
+      sent.push(payload);
+      return payload.event !== "COMMENT" || (payload.comments && !allowComments)
+        ? new Response("", { status: 422 }) : Response.json({ id: 1 });
+    }) as unknown as typeof fetch;
+    const input = {
+      repo: "o/r", prNumber: 7, token: "tok", headSha: "a".repeat(40), verdict: "request_changes" as const, body: "review",
+      findings: [{ severity: "blocker" as const, path: "a.ts", line: 4, message: "bad" }],
     };
-    let headSha = "a".repeat(40);
-    const snapshots: PullRequestSnapshot[] = [];
-    for (let index = 0; index < 3; index++) {
-      snapshots.push({
-        headSha,
-        ci: { status: "success", id: "run", logs: "" },
-        review: null,
-      });
-    }
-    snapshots.push({ ...snapshots[0]!, headSha: "b".repeat(40) });
-    const launches: string[] = [];
-    const automation = new PrAutomation({
-      listSessions: async () => [session],
-      gateway: {
-        async snapshot() { return snapshots.length > 1 ? snapshots.shift()! : snapshots[0] ?? null; },
-        async diff() { return cleanDiff; },
-      },
-      isBusy: () => false,
-      relaunch: async (_session, prompt) => { launches.push(prompt); },
-      notify: async () => {},
-      reviewer: { review: async input => { reviews.push(input.headSha); return { duplicate: false, headSha: input.headSha }; } },
-      reviewConfig: () => ({ policy: { autoApprove: true, allowedPaths: ["src/**"] } }),
-    });
-    await automation.tick();
-    await automation.tick();
-    await automation.tick();
-    await automation.tick();
-    expect(reviews).toEqual(["a".repeat(40), "b".repeat(40)]);
-    expect(launches).toHaveLength(0);
-    headSha = "c".repeat(40);
-  });
-
-  test("review errors are contained and do not break CI recovery", async () => {
-    const session: AutomationSession = {
-      id: target.id,
-      owner: target.owner,
-      title: "Fix checkout",
-      prUrl: target.prUrl,
-      prNumber: 7,
-      branchName: target.branchName,
-      repositoryUrl: target.repositoryUrl,
-      description: "",
-      state: "stopped",
-    };
-    const launches: string[] = [];
-    const automation = new PrAutomation({
-      listSessions: async () => [session],
-      gateway: {
-        async snapshot() {
-          return {
-            headSha: "a".repeat(40),
-            ci: { status: "failure" as const, id: "run-1", logs: "failed step" },
-            review: null,
-          };
-        },
-        async diff() { return cleanDiff; },
-      },
-      isBusy: () => false,
-      relaunch: async (_session, prompt) => { launches.push(prompt); },
-      notify: async () => {},
-      reviewer: { review: async () => { throw new Error("review outage"); } },
-    });
-    const originalWarn = console.warn;
-    console.warn = () => {};
-    try {
-      await automation.tick();
-    } finally {
-      console.warn = originalWarn;
-    }
-    expect(launches).toHaveLength(1);
-    expect(launches[0]).toContain("failed step");
+    expect(await postGitHubPullRequestReview({ ...input, request: strict(true) })).toEqual({ id: "1" });
+    expect(sent.map(item => item.event)).toEqual(["REQUEST_CHANGES", "COMMENT"]);
+    expect(sent[1]!.comments).toHaveLength(1);
+    expect(await postGitHubPullRequestReview({ ...input, request: strict(false) })).toEqual({ id: "1" });
+    expect(sent.at(-1)!.comments).toBeUndefined();
   });
 });

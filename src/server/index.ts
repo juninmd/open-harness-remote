@@ -41,6 +41,8 @@ import { VsCodeProxy } from "./vscode-proxy";
 import { GzipCache } from "./static-gzip";
 import { MAX_REQUEST_BODY_BYTES, parseImageAttachment } from "./attachments";
 import { AutomationStore, SessionAutomation } from "./session-automation";
+import { applyMigrations } from "./migrations";
+import { SqlPrAutomationStateStore } from "./pr-automation-state";
 import { PrAutomation } from "./pr-automation";
 import { PrReviewService } from "./pr-review";
 import { ClosedPullRequests, pollablePullRequests, publishRefusal } from "./closed-pull-requests";
@@ -156,12 +158,7 @@ if (!loopback && !developmentNoAuth && (!auth.required || publicUrl.protocol !==
 if (developmentNoAuth) console.warn("HARNESS_DEV_NO_AUTH=1: local development mode is enabled.");
 if (auth.tokenEnabled) console.warn("HARNESS_API_TOKEN: API-token authentication is enabled for homologation only; production must use OAuth without this variable.");
 
-await db.begin(async tx => {
-  await tx`SELECT pg_advisory_xact_lock(814321926)`;
-  for (const migration of ["001_initial.sql", "002_auth.sql", "003_archive.sql", "004_provider_settings.sql", "005_session_repositories.sql", "006_session_pull_requests.sql", "007_session_activity_retention.sql", "008_session_transcripts.sql", "009_session_resume_retention.sql", "010_push.sql", "011_pull_request_requests.sql", "012_audit_log.sql", "013_mcp_catalog.sql", "014_session_failure_code.sql", "015_session_validation.sql", "016_session_turns.sql", "018_automation_routines.sql", "019_repository_defaults.sql", "020_board_lanes.sql", "021_prompt_templates.sql", "022_agent_memories.sql", "023_ci_metrics_goals.sql", "024_session_artifacts.sql", "025_audit_detail_jsonb_fix.sql"]) {
-    await tx.unsafe(await Bun.file(new URL(`../../migrations/${migration}`, import.meta.url)).text()).simple();
-  }
-});
+await applyMigrations(db);
 // Pods reach the manager at HARNESS_INTERNAL_URL (cluster DNS) to ask for a pull request through the agent tool.
 const internalUrl = process.env.HARNESS_INTERNAL_URL?.trim().replace(/\/+$/, "");
 if (internalUrl && !/^https?:\/\/[^/\s]+$/.test(internalUrl)) throw new Error("HARNESS_INTERNAL_URL must be an http(s) origin without a path.");
@@ -506,6 +503,7 @@ const prCandidateRows = async () => {
 
 const automationLlm = createAutomationLlmGetter(providerSettings);
 const prReviewService = new PrReviewService({
+  llmFor: automationLlm,
   publisher: createPrReviewPublisher(providerSettings),
   audit,
 });
@@ -523,6 +521,7 @@ const prAutomation = new PrAutomation({
     },
   ),
   isBusy: async session => session.state !== "stopped" || await automationStore.hasPending(session.id),
+  state: new SqlPrAutomationStateStore(db),
   relaunch: async (session, prompt) => {
     const current = await sessions.get(session.id, session.owner);
     await sessionAutomation.launch(current, session.owner, prompt, { mode: "update" });

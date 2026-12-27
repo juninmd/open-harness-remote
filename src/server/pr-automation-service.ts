@@ -1,6 +1,8 @@
-import { extractGitHubCiLogs, parseGitHubSlug, pollGitHubCiForSha, type CiRunObserver } from "./ci-monitor";
+import { githubCiFailure, gitlabCiFailure } from "./ci-failure";
+import { listGitHubCiRuns, parseGitHubSlug, type CiRunObserver } from "./ci-monitor";
 import { fetchGitHubPrConflict, type ConflictCheck, type ConflictSession } from "./conflict-resolver";
 import { createOpenAiCompatibleLlm, type LlmFn } from "./llm";
+import { resolveModelEndpoint } from "./model-endpoint";
 import type { PullRequestState } from "./closed-pull-requests";
 import type { ProviderSettings } from "./providers";
 import type { AutomationSession, PrAutomationGateway, PullRequestSnapshot } from "./pr-automation";
@@ -11,8 +13,8 @@ import {
 } from "./pr-review";
 import {
   fetchPrDiff,
-  fetchReviewComments,
   fetchReviewDecision,
+  fetchReviewFeedback,
   type ReviewComment,
   type ReviewDecision,
 } from "./review-monitor";
@@ -31,31 +33,27 @@ function gitlabProjectPath(baseUrl: string, repositoryUrl: string): string | und
   return parts.length >= 2 && parts.every(part => /^[A-Za-z0-9_.-]{1,255}$/.test(part) && part !== "." && part !== "..") ? path : undefined;
 }
 
-/** Builds a per-owner LiteLLM completion function from the encrypted provider profile; undefined when not configured. */
+/** Builds the completion function of an account from its default model, or its first LiteLLM model; undefined when it has none. */
 export function createAutomationLlmGetter(
   providers: Pick<ProviderSettings, "readFresh">,
   request: typeof fetch = fetch,
+  onUsage?: (owner: string, tokens: number) => void,
 ): (owner: string) => Promise<LlmFn | undefined> {
   return async owner => {
     try {
       const profile = await providers.readFresh(owner);
-      if (!profile.litellmBaseUrl || !profile.litellmApiKey) return undefined;
-      const model = profile.defaultModel?.startsWith("litellm/")
-        ? profile.defaultModel.slice("litellm/".length)
-        : profile.litellmModels[0];
-      if (!model) return undefined;
-      return createOpenAiCompatibleLlm({
-        baseUrl: profile.litellmBaseUrl,
-        apiKey: profile.litellmApiKey,
-        model,
-        request,
-      });
+      const fallback = profile.litellmModels[0];
+      const endpoint = await resolveModelEndpoint(profile, profile.defaultModel, request)
+        ?? await resolveModelEndpoint(profile, fallback && `litellm/${fallback}`, request);
+      if (!endpoint) return undefined;
+      return createOpenAiCompatibleLlm({ ...endpoint, request, onUsage: tokens => onUsage?.(owner, tokens) });
     } catch {
       return undefined;
     }
   };
 }
 
+type GitLabChange = { old_path?: string; new_path?: string; diff?: string; too_large?: boolean; collapsed?: boolean };
 type StateObserver = (session: AutomationSession, state: PullRequestState) => void;
 
 async function githubSnapshot(
@@ -77,27 +75,46 @@ async function githubSnapshot(
     if (status.state !== "open") return null;
     let ci: PullRequestSnapshot["ci"] = null;
     if (status.checks === "failure") {
-      const run = await pollGitHubCiForSha(slug, status.headSha, token, request, onCiRun);
-      const logs = run?.status === "failure"
-        ? await extractGitHubCiLogs(slug, run.id, token, request)
-        : "CI failed; no failed job details available.";
-      ci = { status: "failure", id: run?.id || status.headSha, logs };
+      const runs = await listGitHubCiRuns(slug, status.headSha, token, request, onCiRun);
+      ci = { status: "failure", id: runs.failureId || status.headSha, failedRuns: runs.failed };
     } else if (status.checks === "success") {
-      const run = await pollGitHubCiForSha(slug, status.headSha, token, request, onCiRun);
-      ci = { status: "success", id: run?.id || status.headSha, logs: "" };
+      await listGitHubCiRuns(slug, status.headSha, token, request, onCiRun);
+      ci = { status: "success", id: status.headSha };
     } else if (status.checks === "pending" || status.checks === "none" || status.checks === "unavailable") {
-      ci = { status: status.checks, id: status.headSha, logs: "" };
+      ci = { status: status.checks, id: status.headSha };
     }
     let review: PullRequestSnapshot["review"] = null;
     const decision: ReviewDecision = await fetchReviewDecision(slug, session.prNumber, token, request);
-    const comments: ReviewComment[] = decision === "changes_requested"
-      ? await fetchReviewComments(slug, session.prNumber, token, request)
-      : [];
-    if (decision !== "review_pending" || comments.length > 0) review = { decision, comments };
+    if (decision === "approved") review = { decision, comments: [] };
+    if (decision === "changes_requested") {
+      const comments = await fetchReviewFeedback(slug, session.prNumber, token, request);
+      if (comments) review = { decision, comments };
+    }
     return { headSha: status.headSha, ci, review };
   } catch {
     return null;
   }
+}
+
+/** GitLab lets anyone comment on a public project; only members with Developer access or more can direct the agent. */
+function gitlabMembership(project: string, token: string, request: typeof fetch) {
+  const known = new Map<number, Promise<boolean>>();
+  return (note: Record<string, unknown>): Promise<boolean> => {
+    const id = note.author && typeof note.author === "object" ? Number((note.author as Record<string, unknown>).id) : Number.NaN;
+    if (!Number.isSafeInteger(id)) return Promise.resolve(false);
+    let answer = known.get(id);
+    if (!answer) {
+      answer = request(`${project}/members/all/${id}`, {
+        headers: { "PRIVATE-TOKEN": token, Accept: "application/json" }, signal: AbortSignal.timeout(8000), redirect: "error",
+      }).then(async response => {
+        if (response.status === 404) return false;
+        if (!response.ok) throw new Error(`GitLab members: HTTP ${response.status}`);
+        return Number((await response.json() as Record<string, unknown>).access_level) >= 30;
+      });
+      known.set(id, answer);
+    }
+    return answer;
+  };
 }
 
 async function gitlabSnapshot(
@@ -116,10 +133,10 @@ async function gitlabSnapshot(
     observe?.(session, status.state);
     if (status.state !== "open") return null;
     const ci: PullRequestSnapshot["ci"] = status.checks === "failure"
-      ? { status: "failure", id: status.headSha, logs: `Pipeline failed in merge request !${session.prNumber}.` }
+      ? { status: "failure", id: status.headSha }
       : status.checks === "unavailable" || status.checks === "none"
         ? null
-        : { status: status.checks, id: status.headSha, logs: "" };
+        : { status: status.checks, id: status.headSha };
     // GitLab has no single review decision equivalent; check unresolved blocking discussions conservatively.
     let review: PullRequestSnapshot["review"] = null;
     try {
@@ -131,10 +148,12 @@ async function gitlabSnapshot(
         const discussions = await response.json().catch(() => null) as Record<string, unknown>[] | null;
         if (Array.isArray(discussions)) {
           const comments: ReviewComment[] = [];
+          const isMember = gitlabMembership(`${base}/api/v4/projects/${encodeURIComponent(projectPath)}`, profile.gitlabToken, request);
           for (const discussion of discussions) {
             const notes = Array.isArray(discussion.notes) ? discussion.notes as Record<string, unknown>[] : [];
             for (const note of notes) {
               if (note.system === true || note.resolvable !== true || note.resolved === true) continue;
+              if (!await isMember(note)) continue;
               const author = note.author && typeof note.author === "object" ? note.author as Record<string, unknown> : {};
               const position = note.position && typeof note.position === "object" ? note.position as Record<string, unknown> : {};
               comments.push({
@@ -172,28 +191,40 @@ export function createPrAutomationGateway(
       return gitlabSnapshot(providers, session, request, observe);
     },
     async diff(session) {
-      try {
-        const profile = await providers.readFresh(session.owner);
-        if (/^https:\/\/github\.com\//i.test(session.repositoryUrl)) {
-          if (!profile.githubToken) return "";
-          return await fetchPrDiff(parseGitHubSlug(session.repositoryUrl) ?? session.repositoryUrl, session.prNumber, profile.githubToken, request);
-        }
-        if (!profile.gitlabToken) return "";
-        const base = profile.gitlabBaseUrl ?? "https://gitlab.com";
-        const projectPath = gitlabProjectPath(base, session.repositoryUrl);
-        if (!projectPath) return "";
-        const response = await request(
-          `${base}/api/v4/projects/${encodeURIComponent(projectPath)}/merge_requests/${session.prNumber}/changes`,
-          { headers: { "PRIVATE-TOKEN": profile.gitlabToken, Accept: "application/json" }, signal: AbortSignal.timeout(8000), redirect: "error" },
-        );
-        if (!response.ok) return "";
-        const payload = await response.json().catch(() => null) as { changes?: { old_path?: string; new_path?: string; diff?: string }[] } | null;
-        return (payload?.changes ?? []).map(change =>
-          `diff --git a/${change.old_path ?? change.new_path ?? ""} b/${change.new_path ?? change.old_path ?? ""}\n${change.diff ?? ""}`,
-        ).join("\n");
-      } catch {
-        return "";
+      const profile = await providers.readFresh(session.owner);
+      if (/^https:\/\/github\.com\//i.test(session.repositoryUrl)) {
+        if (!profile.githubToken) throw new Error("no GitHub credential");
+        return fetchPrDiff(session.repositoryUrl, session.prNumber, profile.githubToken, request);
       }
+      const base = profile.gitlabBaseUrl ?? "https://gitlab.com";
+      const projectPath = gitlabProjectPath(base, session.repositoryUrl);
+      if (!profile.gitlabToken || !projectPath) throw new Error("no GitLab credential for this repository");
+      const response = await request(
+        `${base}/api/v4/projects/${encodeURIComponent(projectPath)}/merge_requests/${session.prNumber}/changes`,
+        { headers: { "PRIVATE-TOKEN": profile.gitlabToken, Accept: "application/json" }, signal: AbortSignal.timeout(30_000), redirect: "error" },
+      );
+      if (!response.ok) throw new Error(`GitLab diff: HTTP ${response.status}`);
+      const payload = await response.json() as { overflow?: boolean; changes?: GitLabChange[] };
+      if (payload.overflow) throw new Error("GitLab truncated the diff");
+      return (payload.changes ?? []).map(change => {
+        const before = change.old_path ?? change.new_path ?? "";
+        const after = change.new_path ?? change.old_path ?? "";
+        // GitLab leaves the text out of large files; marking them keeps the review from calling them clean.
+        const text = change.diff || (change.too_large || change.collapsed ? `Binary files a/${before} and b/${after} differ` : "");
+        return `diff --git a/${before} b/${after}\n${text}`;
+      }).join("\n");
+    },
+    async ciFailure(session, snapshot) {
+      const profile = await providers.readFresh(session.owner);
+      if (/^https:\/\/github\.com\//i.test(session.repositoryUrl)) {
+        const slug = parseGitHubSlug(session.repositoryUrl);
+        if (!slug || !profile.githubToken || !snapshot.headSha) return { kind: "unreadable", text: "" };
+        return githubCiFailure(slug, snapshot.headSha, snapshot.ci?.failedRuns ?? [], profile.githubToken, request);
+      }
+      const base = profile.gitlabBaseUrl ?? "https://gitlab.com";
+      const projectPath = gitlabProjectPath(base, session.repositoryUrl);
+      if (!projectPath || !profile.gitlabToken) return { kind: "unreadable", text: "" };
+      return gitlabCiFailure(base, projectPath, session.prNumber, profile.gitlabToken, request);
     },
   };
 }

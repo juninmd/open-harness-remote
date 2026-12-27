@@ -1,6 +1,7 @@
 import { SQL } from "bun";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Audit } from "../../src/server/audit";
+import type { ReviewPolicyOptions } from "../../src/server/pr-review-core";
 import { PrReviewService } from "../../src/server/pr-review-service";
 import { postGitHubPullRequestReview, postGitLabMergeRequestReview } from "../../src/server/pr-review-adapters";
 import { detailOf, state } from "./helpers";
@@ -39,6 +40,15 @@ index 111..222 100644
  const x=1;
 ${Array.from({ length: 600 }, (_, i) => `+const line${i} = ${i};`).join("\n")}`;
 
+// Stands in for the account's model: it reports what it is told to, quoting the diff.
+const secretFindings = JSON.stringify({ summary: "Two problems.", findings: [
+  { severity: "blocker", path: "src/config.ts", line: 2, evidence: 'const token = "fixture-placeholder-value";', message: "Credential in the code." },
+  { severity: "blocker", path: "src/config.ts", line: 3, evidence: 'eval("console.log(1)");', message: "Runs text as code." },
+  { severity: "blocker", path: "src/config.ts", line: 9, evidence: "this code does not exist", message: "Invented." },
+] });
+const model = async (prompt: string, system?: string) => system?.includes("double-check") ? '{"verdicts":[]}'
+  : prompt.includes("fixture-placeholder-value") ? secretFindings : '{"summary":"Clean.","findings":[]}';
+
 const PR_NUMBER = 4242;
 const target = {
   id: "11111111-2222-4333-8444-555555555555",
@@ -53,7 +63,14 @@ describeReal("real-stack PR auto-review: policy gates, GitHub/GitLab adapters an
   let db: SQL;
   let audit: Audit;
   let mock: ReturnType<typeof Bun.serve>;
-  let service: PrReviewService;
+  let run: (input: { target: typeof target; headSha: string; diff: string; validationStatus: string; policy: ReviewPolicyOptions }) => ReturnType<typeof execute>;
+  async function execute(service: PrReviewService, input: Parameters<typeof run>[0]) {
+    const review = (await service.analyze({ target: input.target, headSha: input.headSha, diff: async () => input.diff }))!;
+    const request = { target: input.target, review, validationStatus: input.validationStatus, policy: input.policy };
+    const policy = service.decide(request);
+    await service.publish({ ...request, decision: policy });
+    return { review, policy };
+  }
   let rewrite: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   const received: Array<{ path: string; auth: string; body: any }> = [];
 
@@ -98,7 +115,8 @@ describeReal("real-stack PR auto-review: policy gates, GitHub/GitLab adapters an
         });
       },
     };
-    service = new PrReviewService({ publisher, audit });
+    const service = new PrReviewService({ publisher, audit, llmFor: async () => model });
+    run = input => execute(service, input);
   });
 
   afterAll(async () => {
@@ -107,131 +125,101 @@ describeReal("real-stack PR auto-review: policy gates, GitHub/GitLab adapters an
   });
 
   test("policy: auto-approval is disabled by default and posts a COMMENT review with policy", async () => {
-    const out = await service.review({
+    const out = await run({
       target: { ...target, id: "qa-opt-in" },
       headSha: "1".repeat(40),
       diff: safeDiff,
       validationStatus: "passed",
       policy: { autoApprove: false },
     });
-    expect(out.policy?.approved).toBe(false);
-    expect(out.review?.verdict).toBe("approve");
-    expect(out.policy?.reasons.some(reason => reason.includes("not enabled"))).toBe(true);
+    expect(out.policy.approved).toBe(false);
+    expect(out.review.findings).toEqual([]);
+    expect(out.policy.reasons.some(reason => reason.includes("not enabled"))).toBe(true);
     expect(received.at(-1)?.body?.event).toBe("COMMENT");
     expect(received.at(-1)?.body?.body).toContain("Approval policy");
     expect(received.at(-1)?.auth).toBe("Bearer mock-provider-token");
   });
 
   test("policy: autoApprove=true is blocked while validation is pending", async () => {
-    const pending = await service.review({
+    const pending = await run({
       target: { ...target, id: "qa-validation-pending" },
       headSha: "2".repeat(40),
       diff: safeDiff,
       validationStatus: "pending",
       policy: { autoApprove: true },
     });
-    expect(pending.policy?.approved).toBe(false);
-    expect(pending.policy?.reasons.some(reason => reason.includes("validation"))).toBe(true);
+    expect(pending.policy.approved).toBe(false);
+    expect(pending.policy.reasons.some(reason => reason.includes("validation"))).toBe(true);
     expect(received.at(-1)?.body?.event).toBe("COMMENT");
   });
 
   test("policy: failed validation requests changes and blocks approval", async () => {
-    const failed = await service.review({
+    const failed = await run({
       target: { ...target, id: "qa-validation-failed" },
       headSha: "2".repeat(40),
       diff: safeDiff,
       validationStatus: "failed",
       policy: { autoApprove: true },
     });
-    expect(failed.policy?.approved).toBe(false);
-    expect(failed.policy?.decision).toBe("request_changes");
+    expect(failed.policy.approved).toBe(false);
+    expect(failed.policy.decision).toBe("request_changes");
     expect(received.at(-1)?.body?.event).toBe("REQUEST_CHANGES");
   });
 
   test("policy: safe diff + passed validation + explicit opt-in approves", async () => {
-    const passed = await service.review({
+    const passed = await run({
       target: { ...target, id: "qa-validation-passed" },
       headSha: "3".repeat(40),
       diff: safeDiff,
       validationStatus: "passed",
       policy: { autoApprove: true },
     });
-    expect(passed.policy?.approved).toBe(true);
-    expect(passed.policy?.decision).toBe("approve");
+    expect(passed.policy.approved).toBe(true);
+    expect(passed.policy.decision).toBe("approve");
     expect(received.at(-1)?.body?.event).toBe("APPROVE");
     expect(received.at(-1)?.body?.body).toContain("All approval policy gates passed.");
   });
 
   test("policy: deploy/ path blocks auto-approval even with validation passed", async () => {
-    const blocked = await service.review({
+    const blocked = await run({
       target: { ...target, id: "qa-blocked-path" },
       headSha: "4".repeat(40),
       diff: riskyDiff,
       validationStatus: "passed",
       policy: { autoApprove: true },
     });
-    expect(blocked.policy?.approved).toBe(false);
-    expect(blocked.policy?.reasons.some(reason => reason.includes("deploy/kubernetes.yaml"))).toBe(true);
+    expect(blocked.policy.approved).toBe(false);
+    expect(blocked.policy.reasons.some(reason => reason.includes("deploy/kubernetes.yaml"))).toBe(true);
   });
 
   test("policy: diff above maxLines blocks auto-approval", async () => {
-    const big = await service.review({
+    const big = await run({
       target: { ...target, id: "qa-big-diff" },
       headSha: "5".repeat(40),
       diff: bigDiff,
       validationStatus: "passed",
       policy: { autoApprove: true },
     });
-    expect(big.policy?.approved).toBe(false);
-    expect(big.policy?.reasons.some(reason => reason.includes("maxLines"))).toBe(true);
+    expect(big.policy.approved).toBe(false);
+    expect(big.policy.reasons.some(reason => reason.includes("maxLines"))).toBe(true);
   });
 
-  test("review engine: secret/eval blockers request changes and post inline comments", async () => {
-    const secret = await service.review({
+  test("AI review: grounded blockers request changes and post inline comments", async () => {
+    const secret = await run({
       target: { ...target, id: "qa-secret" },
       headSha: "6".repeat(40),
       diff: secretDiff,
       validationStatus: "passed",
       policy: { autoApprove: true },
     });
-    expect(secret.review?.verdict).toBe("request_changes");
-    expect(secret.policy?.approved).toBe(false);
-    expect(secret.policy?.decision).toBe("request_changes");
-    expect((secret.review?.findings.filter(finding => finding.severity === "blocker").length ?? 0)).toBeGreaterThanOrEqual(2);
+    expect(secret.policy.approved).toBe(false);
+    expect(secret.policy.decision).toBe("request_changes");
+    expect(secret.review.findings.map(finding => finding.line)).toEqual([2, 3]);
+    expect(secret.review.discarded).toBe(1);
     const posted = received.at(-1)?.body;
     expect(Array.isArray(posted?.comments)).toBe(true);
     expect(posted.comments.length).toBeGreaterThanOrEqual(2);
     expect(posted.comments.some((comment: any) => comment.side === "RIGHT" && comment.path === "src/config.ts")).toBe(true);
-  });
-
-  test("review engine: same session+head SHA is not reviewed twice, a new head SHA is reviewed again", async () => {
-    const before = received.length;
-    const first = await service.review({
-      target: { ...target, id: "qa-dedupe" },
-      headSha: "7".repeat(40),
-      diff: safeDiff,
-      validationStatus: "passed",
-      policy: { autoApprove: true },
-    });
-    const second = await service.review({
-      target: { ...target, id: "qa-dedupe" },
-      headSha: "7".repeat(40),
-      diff: safeDiff,
-      validationStatus: "passed",
-      policy: { autoApprove: true },
-    });
-    expect(first.duplicate).toBe(false);
-    expect(second.duplicate).toBe(true);
-    expect(received.length).toBe(before + 1);
-    const third = await service.review({
-      target: { ...target, id: "qa-dedupe" },
-      headSha: "8".repeat(40),
-      diff: safeDiff,
-      validationStatus: "passed",
-      policy: { autoApprove: true },
-    });
-    expect(third.duplicate).toBe(false);
-    expect(received.length).toBe(before + 2);
   });
 
   test("audit: pr.review + pr.approval rows persist structured verdict/decision/reasons in PostgreSQL", async () => {

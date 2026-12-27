@@ -381,7 +381,7 @@ export function Settings() {
                   <label htmlFor="github-token">Personal access token</label>
                   <input id="github-token" type="password" autoComplete="new-password" maxLength={4096} placeholder="Deixe em branco para manter o token salvo" value={githubToken} onChange={event => setGithubToken(event.target.value)} />
                   <label className="check-row"><input id="clear-github" type="checkbox" checked={clearGithub} onChange={event => setClearGithub(event.target.checked)} /> Remover o token salvo</label>
-                  <small>Use fine-grained PAT com acesso aos repositórios necessários e permissões Contents: read/write, Pull requests: read/write e Checks: read. O token é cifrado no PostgreSQL e montado no executor e no init container apenas quando o clone o exige.</small>
+                  <small>Use fine-grained PAT com acesso aos repositórios necessários e permissões Contents: read/write, Pull requests: read/write, Checks: read e Actions: read (logs do CI). O token é cifrado no PostgreSQL e montado no executor e no init container apenas quando o clone o exige.</small>
                 </section>
 
                 <section id="gitlab-settings" className="settings-card">

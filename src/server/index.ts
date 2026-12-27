@@ -50,6 +50,8 @@ import { ClosedPullRequests, pollablePullRequests, publishRefusal } from "./clos
 import { ConflictResolver } from "./conflict-resolver";
 import { Routines, parseRoutineCreate, parseRoutinePatch, type Routine } from "./routines";
 import { ROUTINE_TEMPLATES } from "./routine-templates";
+import { RoutineRuns } from "./routine-runs";
+import { RoutineSupervisor } from "./routine-supervisor";
 import { RoutineRunner } from "./routine-runner";
 import { parseGitHubSlug } from "./ci-monitor";
 import { CiMetrics } from "./ci-metrics";
@@ -240,13 +242,14 @@ const pullRequestRequests = new PullRequestRequests(db, namespace);
 const artifacts = new ArtifactStore(db);
 const validations = new ValidationStore(db);
 const openPullRequest = pullRequestOpener({ sessions, providers: providerSettings, executor, validations });
-new PullRequestProcessor({
+const pullRequestProcessor = new PullRequestProcessor({
   requests: pullRequestRequests,
   stop: (id, owner) => sessions.change(id, "stop", owner),
   peek: async (id, owner) => openCode.peek(await sessions.get(id, owner)),
   open: openPullRequest,
   notify: (owner, payload) => push.sendToOwner(owner, payload),
-}).start();
+  finished: (id, end) => routineSupervisor.finish(id, end),
+});
 
 let reconciling = false;
 let retaining = false;
@@ -425,6 +428,12 @@ function positiveInterval(name: string, fallback: number): number {
   return Math.floor(value);
 }
 
+function boundedInteger(name: string, fallback: number, min: number, max: number): number {
+  const value = Number(process.env[name]?.trim() || fallback);
+  if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error(`${name} must be between ${min} and ${max}.`);
+  return value;
+}
+
 let reactionOverrides: ReactionsConfig = {};
 const reactionsEnv = process.env.HARNESS_PR_REACTIONS?.trim();
 if (reactionsEnv) {
@@ -478,7 +487,32 @@ const sessionAutomation = new SessionAutomation({
     }
   },
   notify: (owner, payload) => push.sendToOwner(owner, payload),
+  finished: (id, end) => routineSupervisor.finish(id, end),
 }, positiveInterval("HARNESS_AUTOMATION_INTERVAL_MS", 5_000));
+
+const routineRuns = new RoutineRuns(db, namespace, boundedInteger("HARNESS_ROUTINE_MAX_FAILURES", 3, 1, 100));
+const routineSupervisor: RoutineSupervisor = new RoutineSupervisor({
+  runs: routineRuns,
+  createSession: routine => sessions.create(crypto.randomUUID(), routine.title, routine.ownerId, {
+    url: routine.repositoryUrl,
+    defaultBranch: routine.defaultBranch,
+  }),
+  arm: async (session, routine) => {
+    await automationStore.linkRoutine(session.id, routine.ownerId, routine.id, routine.prompt);
+    await sessionAutomation.launchRoutine(session, routine, `Rotina agendada automaticamente.\n\n${routine.prompt}`);
+  },
+  stopSession: async (id, owner) => {
+    await sessions.change(id, "stop", owner);
+    void reconcile();
+  },
+  clearJobs: async id => {
+    await automationStore.clearSessionJobs(id);
+    await pullRequestRequests.clear(id);
+  },
+  liveMessages,
+  transcript: (id, owner) => sessions.readTranscript(id, owner),
+  notify: (owner, payload) => push.sendToOwner(owner, payload),
+});
 
 const notifyAutomation = async (owner: string, sessionId: string, title: string, body: string) => {
   await push.sendToOwner(owner, {
@@ -508,17 +542,19 @@ const prCandidateRows = async () => {
   });
 };
 
+async function liveMessages(id: string, owner: string): Promise<unknown[]> {
+  const response = await openCode.handle(await sessions.get(id, owner), "history");
+  const payload = await response.json() as { data?: unknown };
+  return Array.isArray(payload.data) ? payload.data : [];
+}
+
 const tokenBudget = new TokenBudget(db, (owner, notice) => push.sendToOwner(owner, {
   kind: "completed", ...notice, tag: "token-budget", url: "/settings#token-budget-settings",
 }).catch(() => {}));
 const tokenMeter = new TokenUsageMeter({
   budget: tokenBudget,
   listRunning: () => sessions.listRunning(),
-  messages: async (id, owner) => {
-    const response = await openCode.handle(await sessions.get(id, owner), "history");
-    const payload = await response.json() as { data?: unknown };
-    return Array.isArray(payload.data) ? payload.data : [];
-  },
+  messages: liveMessages,
 }, positiveInterval("HARNESS_TOKEN_USAGE_INTERVAL_MS", 60_000));
 const automationLlm = createAutomationLlmGetter(providerSettings, fetch, (owner, tokens) => {
   void tokenBudget.recordManager(owner, tokens).catch(() => console.warn("Token usage: manager call not counted"));
@@ -592,17 +628,7 @@ const conflictResolver = new ConflictResolver({
 }, 5 * 60_000);
 
 const triggerRoutine = async (routine: Routine) => {
-  const session = await sessions.create(crypto.randomUUID(), routine.title, routine.ownerId, {
-    url: routine.repositoryUrl,
-    defaultBranch: routine.defaultBranch,
-  });
-  try {
-    await automationStore.linkRoutine(session.id, routine.ownerId, routine.id, routine.prompt);
-    await sessionAutomation.launchRoutine(session, routine, `Rotina agendada automaticamente.\n\n${routine.prompt}`);
-  } catch (failure) {
-    await sessions.change(session.id, "stop", routine.ownerId).catch(() => {});
-    throw failure;
-  }
+  const session = await routineSupervisor.launch(routine);
   void audit.record(routine.ownerId, "routine.run", session.id, { routine: routine.id });
   void reconcile();
   return session;
@@ -616,11 +642,7 @@ const routineRunner = new RoutineRunner({
   onError: (routine, failure) => {
     console.warn(`Routine ${routine.id} failed: ${failure instanceof Error ? failure.message : "unknown error"}`);
   },
-}, positiveInterval("HARNESS_ROUTINE_INTERVAL_MS", 60_000), (() => {
-  const size = Number(process.env.HARNESS_ROUTINE_QUEUE_SIZE ?? "10");
-  if (!Number.isSafeInteger(size) || size < 1 || size > 1000) throw new Error("HARNESS_ROUTINE_QUEUE_SIZE must be between 1 and 1000.");
-  return size;
-})());
+}, positiveInterval("HARNESS_ROUTINE_INTERVAL_MS", 60_000), boundedInteger("HARNESS_ROUTINE_QUEUE_SIZE", 10, 1, 1000));
 
 async function goalRepository(owner: string, repository: string) {
   const slug = parseGitHubSlug(repository);
@@ -1028,6 +1050,9 @@ Bun.serve<SessionSocket>({
       }
       if (request.method === "GET" && url.pathname === "/api/routines") {
         return Response.json(await routines.list(owner), { headers: { "Cache-Control": "no-store" } });
+      }
+      if (request.method === "GET" && url.pathname === "/api/routines/runs") {
+        return Response.json({ runs: await routineRuns.list(owner) }, { headers: { "Cache-Control": "no-store" } });
       }
       if (request.method === "GET" && url.pathname === "/api/goals") {
         return Response.json(await goals.list(owner), { headers: { "Cache-Control": "no-store" } });
@@ -1794,6 +1819,8 @@ setInterval(() => void providerSettings.checkStoredGithubTokens()
   .catch(() => console.error("GitHub token health check failed.")), 60 * 60_000);
 void retainPullRequestSessions();
 sessionAutomation.start();
+pullRequestProcessor.start();
+routineSupervisor.start();
 tokenMeter.start();
 if (process.env.HARNESS_ROUTINES !== "0") routineRunner.start();
 if (process.env.HARNESS_GOALS !== "0") goalRunner.start();

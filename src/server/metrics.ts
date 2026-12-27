@@ -65,7 +65,21 @@ export async function renderMetrics(db: SQL, environment: string) {
     ];
   }
 
+  const [runs] = await db<{ paused: number; running: number; failed: number }[]>`SELECT
+      (SELECT count(*)::int FROM harness_routines WHERE environment_id = ${environment} AND NOT enabled AND consecutive_failures > 0) AS paused,
+      (SELECT count(*)::int FROM harness_routine_runs run JOIN harness_routines routine ON routine.id = run.routine_id
+        WHERE routine.environment_id = ${environment} AND run.status = 'running') AS running,
+      (SELECT count(*)::int FROM harness_routine_runs run JOIN harness_routines routine ON routine.id = run.routine_id
+        WHERE routine.environment_id = ${environment} AND run.status = 'failed' AND run.finished_at > now() - interval '24 hours') AS failed`;
+
   return [
+    "# HELP harness_routines_paused Routines paused after repeated failures.",
+    "# TYPE harness_routines_paused gauge",
+    `harness_routines_paused ${runs!.paused}`,
+    "# HELP harness_routine_runs Routine runs in progress, and those that failed in the last 24 hours.",
+    "# TYPE harness_routine_runs gauge",
+    `harness_routine_runs{status="running"} ${runs!.running}`,
+    `harness_routine_runs{status="failed"} ${runs!.failed}`,
     "# HELP harness_sessions Sessions by state.",
     "# TYPE harness_sessions gauge",
     ...known.map(state => `harness_sessions{state="${state}"} ${counts.get(state) ?? 0}`),

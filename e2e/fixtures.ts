@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { PendingQuestion } from "../src/shared/questions";
 import type { AgentMemory } from "../src/server/memories";
+import type { RoutineRun } from "../src/server/routine-runs";
 import type { Routine } from "../src/server/routines";
 import { ROUTINE_TEMPLATES, type RoutineTemplate } from "../src/server/routine-templates";
 import { ARTIFACT_RESPONSE_CSP } from "../src/shared/artifacts";
@@ -66,6 +67,7 @@ export type MockApiState = {
   goals: MockGoal[];
   tokenBudget: { dailyTokens: number | null; warnPercent: number; timeZone: string; extraPercent: number; usedTokens: number; resetsAt: string };
   routines: Routine[];
+  routineRuns: RoutineRun[];
   routineTemplates: RoutineTemplate[];
   artifacts: MockArtifact[];
   appTheme?: "auto" | "dark" | "light" | "midnight" | "forest";
@@ -331,6 +333,10 @@ Veja também a [documentação de sessões](https://example.com/docs/session).
         priority: "medium",
         enabled: true,
         deadlineAt: null,
+        maxMinutes: 60,
+        maxTokens: null,
+        consecutiveFailures: 0,
+        disabledReason: null,
         lastRunAt: new Date(now - 2 * 3_600_000).toISOString(),
         nextRunAt: new Date(now + 24 * 3_600_000).toISOString(),
         createdAt: new Date(now - 7 * 86_400_000).toISOString(),
@@ -349,6 +355,10 @@ Veja também a [documentação de sessões](https://example.com/docs/session).
         priority: "low",
         enabled: false,
         deadlineAt: null,
+        maxMinutes: 60,
+        maxTokens: null,
+        consecutiveFailures: 3,
+        disabledReason: "Pausada após 3 falhas seguidas. Último erro: Insufficient balance",
         lastRunAt: new Date(now - 3 * 86_400_000).toISOString(),
         nextRunAt: null,
         createdAt: new Date(now - 14 * 86_400_000).toISOString(),
@@ -367,11 +377,20 @@ Veja também a [documentação de sessões](https://example.com/docs/session).
         priority: "high",
         enabled: true,
         deadlineAt: null,
+        maxMinutes: 60,
+        maxTokens: null,
+        consecutiveFailures: 0,
+        disabledReason: null,
         lastRunAt: new Date(now - 45 * 60_000).toISOString(),
         nextRunAt: new Date(now + 6 * 3_600_000).toISOString(),
         createdAt: new Date(now - 2 * 86_400_000).toISOString(),
         updatedAt: new Date(now - 45 * 60_000).toISOString(),
       },
+    ],
+    routineRuns: [
+      { id: "61000000-0000-4000-8000-000000000001", routineId: "88888888-8888-4888-8888-888888888888", routineTitle: "Triagem de testes instáveis", sessionId: SESSION_ID, status: "running", error: null, tokens: 182_400, startedAt: new Date(now - 45 * 60_000).toISOString(), finishedAt: null },
+      { id: "61000000-0000-4000-8000-000000000002", routineId: "66666666-6666-4666-8666-666666666666", routineTitle: "Higiene de dependências e segurança", sessionId: SESSION_ID, status: "completed", error: null, tokens: 941_200, startedAt: new Date(now - 2 * 3_600_000).toISOString(), finishedAt: new Date(now - 96 * 60_000).toISOString() },
+      { id: "61000000-0000-4000-8000-000000000003", routineId: "77777777-7777-4777-8777-777777777777", routineTitle: "Atualizar documentação desatualizada", sessionId: null, status: "failed", error: "Repositório indisponível.", tokens: null, startedAt: new Date(now - 3 * 86_400_000).toISOString(), finishedAt: new Date(now - 3 * 86_400_000).toISOString() },
     ],
     routineTemplates: ROUTINE_TEMPLATES.map(template => ({ ...template })),
     appTheme: "dark",
@@ -595,6 +614,7 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
     }
 
     if (path === "/api/routines/templates" && method === "GET") return json({ templates: state.routineTemplates });
+    if (path === "/api/routines/runs" && method === "GET") return json({ runs: state.routineRuns });
     if (path === "/api/routines" && method === "GET") return json(state.routines);
     if (path === "/api/routines" && method === "POST") {
       const fields = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
@@ -625,6 +645,10 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
         priority: priorities.includes(String(fields.priority)) ? fields.priority as Routine["priority"] : "none",
         enabled: fields.enabled !== false,
         deadlineAt: null,
+        maxMinutes: 60,
+        maxTokens: null,
+        consecutiveFailures: 0,
+        disabledReason: null,
         lastRunAt: null,
         nextRunAt: new Date(Date.now() + 3_600_000).toISOString(),
         createdAt: nowIso,
@@ -663,6 +687,8 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
       if (typeof fields.prompt === "string" && fields.prompt.trim()) routine.prompt = fields.prompt.trim();
       if (typeof fields.cronExpression === "string" && fields.cronExpression.trim()) routine.cronExpression = fields.cronExpression.trim();
       if (typeof fields.openPr === "boolean") routine.openPr = fields.openPr;
+      if (fields.maxMinutes !== undefined) routine.maxMinutes = fields.maxMinutes as number | null;
+      if (fields.maxTokens !== undefined) routine.maxTokens = fields.maxTokens as number | null;
       if (typeof fields.priority === "string" && ["none", "low", "medium", "high", "urgent"].includes(fields.priority)) {
         routine.priority = fields.priority as Routine["priority"];
       }

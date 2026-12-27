@@ -32,6 +32,10 @@ const routine: Routine = {
   priority: "none",
   enabled: true,
   deadlineAt: null,
+  maxMinutes: null,
+  maxTokens: null,
+  consecutiveFailures: 0,
+  disabledReason: null,
   lastRunAt: null,
   nextRunAt: null,
 };

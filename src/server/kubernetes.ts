@@ -50,6 +50,9 @@ const baselineInitCommand = [
 ].join(" ");
 const podHookGuardEnv = Object.entries(hookGuardEnv({}, POD_HOOK_GUARD_DIR)).map(([name, value]) => ({ name, value }));
 
+/** What the publishing pod answers when the branch has nothing new. */
+export const NO_COMMITS_MESSAGE = "Commit the session changes before opening a pull request.";
+
 export type WorkspaceDiffFile = {
   path: string;
   additions: number;
@@ -633,7 +636,7 @@ export class Kubernetes implements Executor {
       'test "$(git branch --show-current)" = "$HARNESS_WORK_BRANCH" || { echo "The workspace is not on the session branch." >&2; exit 41; }',
       'test -z "$(git status --porcelain --untracked-files=all)" || { echo "Commit or remove local and untracked changes before opening a pull request; the workspace will be retained." >&2; exit 43; }',
       'git rev-parse "origin/$HARNESS_DEFAULT_BRANCH^{commit}" >/dev/null 2>&1 || git fetch --depth=1 origin "$HARNESS_DEFAULT_BRANCH"',
-      'test "$(git rev-list --count "origin/$HARNESS_DEFAULT_BRANCH..HEAD")" -gt 0 || { echo "Commit the session changes before opening a pull request." >&2; exit 42; }',
+      'test "$(git rev-list --count "origin/$HARNESS_DEFAULT_BRANCH..HEAD")" -gt 0 || { echo "' + NO_COMMITS_MESSAGE + '" >&2; exit 42; }',
       options?.forceWithLease
         ? 'git fetch --quiet origin "$HARNESS_WORK_BRANCH:refs/remotes/origin/$HARNESS_WORK_BRANCH" 2>/dev/null || true; git push --force-with-lease origin "HEAD:refs/heads/$HARNESS_WORK_BRANCH"'
         : 'git push --set-upstream origin "HEAD:refs/heads/$HARNESS_WORK_BRANCH"',

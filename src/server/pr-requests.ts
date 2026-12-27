@@ -96,6 +96,8 @@ type ProcessorDeps = {
   peek: (id: string, owner: string) => Promise<SessionSnapshot>;
   open: (id: string, owner: string, input: PullRequestInput) => Promise<Session>;
   notify: (owner: string, payload: PushPayload) => Promise<unknown>;
+  /** Told once the request is over, when a routine run may be waiting for it. */
+  finished?: (sessionId: string, end: { error?: string }) => Promise<unknown>;
 };
 
 /**
@@ -123,11 +125,16 @@ export class PullRequestProcessor {
     } finally { this.busy = false; }
   }
 
+  private async finished(id: string, end: { error?: string }) {
+    try { await this.deps.finished?.(id, end); }
+    catch (failure) { console.warn(`Pull request [${id}]: end not recorded: ${failure instanceof Error ? failure.message : "failed"}`); }
+  }
+
   private async advance(item: Pending) {
     const id = item.session_id;
     const url = `/session?id=${encodeURIComponent(id)}`;
     try {
-      if (item.github_pr_url) { await this.deps.requests.clear(id); return; }
+      if (item.github_pr_url) { await this.deps.requests.clear(id); await this.finished(id, {}); return; }
       if (item.session_state === "running" && item.pod_uid) {
         const snapshot = await this.deps.peek(id, item.owner_id).catch(() => undefined);
         const quiet = snapshot ? !snapshot.working && snapshot.permissionIds.length === 0 : false;
@@ -139,11 +146,13 @@ export class PullRequestProcessor {
       if (item.session_state === "stopped" && !item.pod_uid) {
         const session = await this.deps.open(id, item.owner_id, { title: item.title, body: item.body });
         await this.deps.requests.clear(id);
+        await this.finished(id, {});
         await this.deps.notify(item.owner_id, { kind: "pull-request", title: "Pull request aberto", body: item.title, tag: `pr-${id}`, url: session.github_pr_url ?? url }).catch(() => {});
       }
     } catch (failure) {
       const message = redactSecrets(failure instanceof Error ? failure.message : "Falha desconhecida ao abrir o pull request.");
       await this.deps.requests.fail(id, message);
+      await this.finished(id, { error: message });
       await this.deps.notify(item.owner_id, { kind: "pull-request", title: "Não foi possível abrir o PR", body: message.slice(0, 140), tag: `pr-${id}`, url }).catch(() => {});
     }
   }

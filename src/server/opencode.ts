@@ -11,7 +11,7 @@ type Transport = (id: string, uid: string, path: string, body?: object, method?:
 export type EventTransport = (id: string, uid: string, signal?: AbortSignal) => Promise<ReadableStream<Uint8Array>>;
 type MessagePart = { type?: string; text?: string; [key: string]: unknown };
 type Message = {
-  info?: { id?: string; role?: string; time?: { created?: number; completed?: number }; tokens?: Record<string, unknown>; model?: Record<string, unknown> };
+  info?: { id?: string; role?: string; time?: { created?: number; completed?: number }; tokens?: Record<string, unknown>; model?: Record<string, unknown>; outcome?: string; error?: string };
   parts?: MessagePart[];
 };
 
@@ -20,27 +20,41 @@ function messagesFrom(payload: unknown): Message[] {
   const rows = Array.isArray(payload) ? payload
     : Array.isArray(envelope) ? envelope
     : envelope && typeof envelope === "object" && "messages" in envelope && Array.isArray(envelope.messages) ? envelope.messages : [];
-  return rows.flatMap((value): Message[] => {
-    if (!value || typeof value !== "object") return [];
-    const row = value as Record<string, unknown>;
-    // OpenCode 1.x message shape; keep support for existing stored session history.
-    if (row.info && typeof row.info === "object") return [{ info: row.info as Message["info"], parts: Array.isArray(row.parts) ? row.parts as MessagePart[] : [] }];
-    // OpenCode 2.x returns message fields directly and puts assistant content in `content`.
-    if (row.type !== "assistant" && row.type !== "user") return [];
-    const model = row.model && typeof row.model === "object" ? row.model as Record<string, unknown> : undefined;
-    const content = Array.isArray(row.content) ? row.content as MessagePart[]
-      : typeof row.text === "string" ? [{ type: "text", text: row.text }] : [];
-    return [{
-      info: {
-        id: typeof row.id === "string" ? row.id : undefined,
-        role: row.type,
-        time: row.time && typeof row.time === "object" ? row.time as { created?: number; completed?: number } : undefined,
-        tokens: row.tokens && typeof row.tokens === "object" ? row.tokens as Record<string, unknown> : undefined,
-        model: model ? { providerID: model.providerID, modelID: model.id ?? model.modelID } : undefined,
-      },
-      parts: content,
-    }];
-  });
+  const messages: Message[] = [];
+  for (const value of rows) {
+    const row = value && typeof value === "object" ? value as Record<string, unknown> : undefined;
+    if (row?.type === "idle") {
+      // OpenCode closes each turn with this record; its result belongs to the message that ended the turn.
+      const last = messages.at(-1);
+      const error = row.error && typeof row.error === "object" ? row.error as Record<string, unknown> : undefined;
+      if (last && typeof row.outcome === "string") {
+        last.info = { ...last.info, outcome: row.outcome, ...(typeof error?.message === "string" ? { error: error.message } : {}) };
+      }
+      continue;
+    }
+    if (row) messages.push(...messageFrom(row));
+  }
+  return messages;
+}
+
+function messageFrom(row: Record<string, unknown>): Message[] {
+  // OpenCode 1.x message shape; keep support for existing stored session history.
+  if (row.info && typeof row.info === "object") return [{ info: row.info as Message["info"], parts: Array.isArray(row.parts) ? row.parts as MessagePart[] : [] }];
+  // OpenCode 2.x returns message fields directly and puts assistant content in `content`.
+  if (row.type !== "assistant" && row.type !== "user") return [];
+  const model = row.model && typeof row.model === "object" ? row.model as Record<string, unknown> : undefined;
+  const content = Array.isArray(row.content) ? row.content as MessagePart[]
+    : typeof row.text === "string" ? [{ type: "text", text: row.text }] : [];
+  return [{
+    info: {
+      id: typeof row.id === "string" ? row.id : undefined,
+      role: row.type,
+      time: row.time && typeof row.time === "object" ? row.time as { created?: number; completed?: number } : undefined,
+      tokens: row.tokens && typeof row.tokens === "object" ? row.tokens as Record<string, unknown> : undefined,
+      model: model ? { providerID: model.providerID, modelID: model.id ?? model.modelID } : undefined,
+    },
+    parts: content,
+  }];
 }
 
 function parseUpstream(body: string): unknown {

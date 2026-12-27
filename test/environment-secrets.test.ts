@@ -119,6 +119,7 @@ test.skipIf(!testUrl)("a session whose variables cannot be decrypted stops with 
     await applyMigrations(db);
     await at(KEY).update(owner, { envVars: [{ name: "CLIENTE", value: "margarida-azul-77", secret: true }] });
     const sessions = new Sessions(db, environment, executor, async user => ({ env: await at(ROTATED_KEY).runtimeEnv(user) }) as never);
+    await sessions.initialize(5);
     const session = await sessions.create(crypto.randomUUID(), "Sem variáveis", owner);
     await sessions.reconcile();
     const stopped = await sessions.get(session.id, owner);

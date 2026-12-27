@@ -194,13 +194,13 @@ type Row = {
   updated_at: string;
 };
 
-function toMemory(row: Row): AgentMemory {
+function toMemory(row: Row, owner: string): AgentMemory {
   return {
     id: row.id,
     scope: row.scope === "repository" ? "repository" : "global",
     repository_url: row.repository_url,
-    title: redactSecrets(row.title),
-    content: redactSecrets(row.content),
+    title: redactSecrets(row.title, owner),
+    content: redactSecrets(row.content, owner),
     active: row.active,
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -213,7 +213,7 @@ export class SqlMemoryStore implements MemoryStore {
   async list(owner: string): Promise<AgentMemory[]> {
     const rows = await this.db<Row[]>`SELECT id::text AS id, scope, repository_url, title, content, active, created_at, updated_at FROM harness_agent_memories
       WHERE owner_id = ${owner} ORDER BY updated_at DESC, id DESC`;
-    return rows.map(toMemory);
+    return rows.map(row => toMemory(row, owner));
   }
 
   async create(owner: string, input: MemoryInput): Promise<AgentMemory> {
@@ -222,20 +222,20 @@ export class SqlMemoryStore implements MemoryStore {
       (owner_id, scope, repository_url, title, content, active)
       VALUES (${owner}, ${input.scope}, ${repositoryUrl}, ${redactSecrets(input.title)}, ${redactSecrets(input.content)}, ${input.active ?? true})
       RETURNING id::text AS id, scope, repository_url, title, content, active, created_at, updated_at`;
-    return toMemory(row!);
+    return toMemory(row!, owner);
   }
 
   async update(owner: string, id: string, patch: MemoryPatch): Promise<AgentMemory | undefined> {
     const [current] = await this.db<Row[]>`SELECT id::text AS id, scope, repository_url, title, content, active, created_at, updated_at FROM harness_agent_memories
       WHERE owner_id = ${owner} AND id::text = ${id}`;
     if (!current) return undefined;
-    const merged = mergeMemory(toMemory(current), patch);
+    const merged = mergeMemory(toMemory(current, owner), patch);
     const [row] = await this.db<Row[]>`UPDATE harness_agent_memories SET
         scope = ${merged.scope}, repository_url = ${merged.repository_url}, title = ${merged.title},
         content = ${merged.content}, active = ${merged.active}, updated_at = now()
       WHERE owner_id = ${owner} AND id::text = ${id}
       RETURNING id::text AS id, scope, repository_url, title, content, active, created_at, updated_at`;
-    return row ? toMemory(row) : undefined;
+    return row ? toMemory(row, owner) : undefined;
   }
 
   async remove(owner: string, id: string): Promise<boolean> {

@@ -6,6 +6,8 @@ CREATE TABLE IF NOT EXISTS harness_secret_requests (
   name text NOT NULL,
   reason text NOT NULL DEFAULT '',
   state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'saved', 'dismissed')),
+  -- Executor whose agent is waiting; after a stop nobody waits for the answer anymore.
+  asked_pod_uid text,
   -- Executor that received the value, so later changes to its environment keep it.
   pod_uid text,
   requested_at timestamptz NOT NULL DEFAULT now(),

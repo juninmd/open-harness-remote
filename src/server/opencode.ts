@@ -179,7 +179,7 @@ export class OpenCode {
       if (failure instanceof SessionError) throw failure;
       throw new SessionError(502, "Não foi possível abrir o stream de eventos da sessão.");
     }
-    return filterEvents(stream, conversationId(session.id));
+    return filterEvents(stream, conversationId(session.id), session.owner_id);
   }
 
   /**
@@ -230,7 +230,7 @@ export class OpenCode {
         }
       } catch { /* No readable forms means nothing pending. */ }
     }
-    return { working, permissionIds: handled.remaining.map(item => item.id), permissions: handled.remaining, questions };
+    return { working, permissionIds: handled.remaining.map(item => item.id), permissions: redactJson(handled.remaining, session.owner_id), questions: redactJson(questions, session.owner_id) };
   }
 
   /** Agents the running OpenCode reports (built-ins, config and `.opencode/agents`); never creates a conversation. */
@@ -450,7 +450,7 @@ export class OpenCode {
       const pending = parsePermissionRows(result.body);
       const { resolved } = await this.autoResolvePermissions(session, uid, id, pending);
       const body = resolved.size ? withoutPermissionIds(result.body, resolved) : result.body;
-      return new Response(redactSecrets(body), {
+      return new Response(redactSecrets(body, session.owner_id), {
         status: result.status,
         headers: { "Cache-Control": "no-store", "Content-Type": "application/json" },
       });
@@ -550,9 +550,9 @@ export class OpenCode {
       } }, { headers: { "Cache-Control": "no-store" } });
     }
     if (operation === "history") {
-      return Response.json({ data: redactJson(messagesFrom(parseUpstream(result.body))) }, { headers: { "Cache-Control": "no-store" } });
+      return Response.json({ data: redactJson(messagesFrom(parseUpstream(result.body)), session.owner_id) }, { headers: { "Cache-Control": "no-store" } });
     }
-    return new Response(result.status === 204 ? null : redactSecrets(result.body), {
+    return new Response(result.status === 204 ? null : redactSecrets(result.body, session.owner_id), {
       status: result.status,
       headers: { "Cache-Control": "no-store", "Content-Type": "application/json" },
     });

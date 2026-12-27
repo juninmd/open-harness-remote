@@ -182,6 +182,16 @@ describe.skipIf(!testUrl)("routine runs", () => {
     expect(w.notes.map(note => note.title)).toEqual(["Automação de PR falhou"]);
   }));
 
+  test("stopping the agent halfway is not a failure, even when what it left cannot be published", () => inWorld(async w => {
+    w.fake.messages = [user(), assistant()];
+    w.fake.publishError = "Commit or remove local and untracked changes before opening a pull request.";
+    const routine = await w.create({ openPr: true });
+    await w.supervisor.launch(routine);
+    await w.settle();
+    expect((await w.runs.list(w.owner))[0]).toMatchObject({ status: "cancelled", error: null });
+    expect(await w.fresh(routine)).toMatchObject({ consecutiveFailures: 0, enabled: true });
+  }));
+
   test("a pull request the agent asked for decides how the run ends", () => inWorld(async w => {
     const routine = await w.create({ openPr: true });
     const session = await w.supervisor.launch(routine);

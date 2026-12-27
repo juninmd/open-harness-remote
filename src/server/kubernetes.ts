@@ -57,6 +57,8 @@ const inherited = Object.fromEntries(readFileSync("/proc/self/environ", "utf8").
   .filter(([name]) => !["PWD", "OLDPWD", "SHLVL", "_"].includes(name)));
 const variables = { ...inherited, ...await Bun.stdin.json() };
 const password = readFileSync("/run/harness-auth/server-password", "utf8").trim();
+// Bun sends even loopback requests through a configured proxy; this one carries credentials.
+for (const name of Object.keys(process.env)) if (/_proxy$/i.test(name)) delete process.env[name];
 const response = await fetch(process.argv.at(-1), {
   method: "PUT",
   headers: { Authorization: "Basic " + btoa("opencode:" + password), "Content-Type": "application/json" },

@@ -26,8 +26,8 @@ export type RoutineSupervisorDeps = {
   now?: () => number;
 };
 
-const clean = (text: string) => redactSecrets(text).trim().slice(0, 500) || "Erro desconhecido.";
-const messageOf = (failure: unknown) => clean(failure instanceof Error ? failure.message : String(failure));
+const clean = (text: string, owner?: string) => redactSecrets(text, owner).trim().slice(0, 500) || "Erro desconhecido.";
+const messageOf = (failure: unknown, owner?: string) => clean(failure instanceof Error ? failure.message : String(failure), owner);
 const tokensOf = (messages: readonly unknown[]) => contextTokenBreakdown(messages as Parameters<typeof contextTokenBreakdown>[0])?.total;
 
 /** How the last turn ended, as OpenCode recorded it. No messages at all is not evidence of a failure. */
@@ -73,7 +73,7 @@ export class RoutineSupervisor {
     } catch (failure) {
       if (session) await this.deps.stopSession(session.id, routine.ownerId).catch(() => {});
       // Without a free slot the occurrence stays queued; it did not run, so it did not fail either.
-      if (!isCapacityError(failure)) await this.recordStartFailure(routine, session, messageOf(failure));
+      if (!isCapacityError(failure)) await this.recordStartFailure(routine, session, messageOf(failure, routine.ownerId));
       throw failure;
     }
   }
@@ -110,10 +110,12 @@ export class RoutineSupervisor {
     const error = end.error ?? (run.pullRequestState === "failed" ? run.pullRequestError : null) ?? undefined;
     // A maintenance routine that found nothing to change has nothing to publish.
     const nothingToPublish = error?.includes(NO_COMMITS_MESSAGE);
-    if (error && !nothingToPublish) return { status: "failed", error: clean(error) };
-    if (run.sessionError) return { status: "failed", error: clean(run.sessionError) };
+    if (run.sessionError) return { status: "failed", error: clean(run.sessionError, run.ownerId) };
     if (end.interrupted) return { status: "cancelled" };
-    return turnOutcome(await this.deps.transcript(run.sessionId!, run.ownerId));
+    const turn = turnOutcome(await this.deps.transcript(run.sessionId!, run.ownerId));
+    // Publishing what a person interrupted halfway fails too, but it is the interruption that ended the run.
+    if (!error || nothingToPublish || turn.status !== "completed") return turn;
+    return { ...turn, status: "failed", error: clean(error, run.ownerId) };
   }
 
   async tick(): Promise<void> {

@@ -6,7 +6,9 @@
  * operator opens the app on.
  *
  * Two layers: exact values of known secrets (server env and account
- * credentials) and well-known token shapes.
+ * credentials) and well-known token shapes. Values a person typed as secret
+ * variables count only for that person: applied to everyone, another account
+ * could find them by guessing, and a common word would erase their text.
  */
 
 export const REDACTED = "[REDACTED]";
@@ -46,16 +48,24 @@ export function registerSecretSource(source: SecretSource): void {
   sources.push(source);
 }
 
+type OwnerSecretSource = (owner: string) => Iterable<string>;
+const ownerSources: OwnerSecretSource[] = [];
+
+export function registerOwnerSecretSource(source: OwnerSecretSource): void {
+  ownerSources.push(source);
+}
+
 function envSecrets(env: Record<string, string | undefined> = process.env): string[] {
   return Object.entries(env)
     .filter(([name]) => SECRET_ENV.test(name) || SERVER_ONLY_ENV.test(name))
     .map(([, value]) => value ?? "");
 }
 
-let cache: { at: number; values: string[] } | null = null;
-function knownSecrets(): string[] {
+const cache = new Map<string, { at: number; values: string[] }>();
+function knownSecrets(owner = ""): string[] {
   // Settings change rarely; re-reading them for every log line would be wasteful.
-  if (cache && Date.now() - cache.at < 5_000) return cache.values;
+  const cached = cache.get(owner);
+  if (cached && Date.now() - cached.at < 5_000) return cached.values;
   const values = new Set<string>();
   const add = (value: string | null | undefined) => {
     const v = value?.trim();
@@ -65,7 +75,7 @@ function knownSecrets(): string[] {
     values.add(JSON.stringify(v).slice(1, -1));
   };
   for (const value of envSecrets()) add(value);
-  for (const source of sources) {
+  for (const source of [...sources, ...(owner ? ownerSources.map(read => () => read(owner)) : [])]) {
     try {
       for (const value of source()) add(value);
     } catch {
@@ -73,18 +83,19 @@ function knownSecrets(): string[] {
     }
   }
   // Longest first, so a secret containing another is replaced whole.
-  cache = { at: Date.now(), values: [...values].sort((a, b) => b.length - a.length) };
-  return cache.values;
+  const sorted = [...values].sort((a, b) => b.length - a.length);
+  cache.set(owner, { at: Date.now(), values: sorted });
+  return sorted;
 }
 
 export function resetSecretCache(): void {
-  cache = null;
+  cache.clear();
 }
 
-export function redactSecrets(text: string): string {
+export function redactSecrets(text: string, owner?: string | null): string {
   if (!text) return text;
   let out = text;
-  for (const secret of knownSecrets()) {
+  for (const secret of knownSecrets(owner ?? "")) {
     if (out.includes(secret)) out = out.split(secret).join(REDACTED);
   }
   for (const pattern of TOKEN_PATTERNS) {
@@ -103,12 +114,16 @@ export function redactSecrets(text: string): string {
   return out;
 }
 
+/** Protocol words the app reads back; a secret that is also a plain word must not break the transcript. */
+const STRUCTURAL_KEYS = new Set(["role", "type", "outcome", "status"]);
+const isProtocolWord = (key: string, value: unknown) => STRUCTURAL_KEYS.has(key) && typeof value === "string" && /^[a-z][a-z-]{0,19}$/.test(value);
+
 /** Redacts every string inside a JSON-like value (transcripts preserve their shape). */
-export function redactJson<T>(value: T): T {
-  if (typeof value === "string") return redactSecrets(value) as T;
-  if (Array.isArray(value)) return value.map(item => redactJson(item)) as T;
+export function redactJson<T>(value: T, owner?: string | null): T {
+  if (typeof value === "string") return redactSecrets(value, owner) as T;
+  if (Array.isArray(value)) return value.map(item => redactJson(item, owner)) as T;
   if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactJson(item)])) as T;
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, isProtocolWord(key, item) ? item : redactJson(item, owner)])) as T;
   }
   return value;
 }

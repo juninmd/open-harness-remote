@@ -31,8 +31,8 @@ const FAILURES: [McpHealth, RegExp][] = [
   ["invalid", /\bHTTP 4\d\d\b|unusable reply|unexpected content type/i],
 ];
 
-export function classifyMcp(server: McpServerStatus): McpServerHealth {
-  const detail = redactSecrets(server.error).trim().slice(0, 300);
+export function classifyMcp(server: McpServerStatus, owner?: string | null): McpServerHealth {
+  const detail = redactSecrets(server.error, owner).trim().slice(0, 300);
   if (server.status === "connected" || server.status === "disabled") return { name: server.name, health: server.status, detail: "" };
   if (server.status === "needs_auth") return { name: server.name, health: "auth", detail };
   if (server.status === "pending") return { name: server.name, health: "unreachable", detail: "Sem resposta dentro do tempo do teste." };
@@ -73,7 +73,7 @@ export async function checkMcpServers(deps: McpHealthDeps): Promise<McpHealthRep
     }
     servers = await read() ?? servers;
     for (let i = 0; i < POLLS && servers.some(server => server.status === "pending"); i++) { await sleep(POLL_MS); servers = await read() ?? servers; }
-    return { session: { id: session.id, title: session.title }, servers: servers.map(classifyMcp) };
+    return { session: { id: session.id, title: session.title }, servers: servers.map(server => classifyMcp(server, session.owner_id)) };
   }
   throw new SessionError(502, "Nenhuma sessão em execução respondeu ao teste. Tente de novo em instantes.");
 }

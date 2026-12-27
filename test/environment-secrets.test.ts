@@ -2,8 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { applyMigrations } from "../src/server/migrations";
 import {
+  encryptEnvVars,
   EnvironmentSettings,
   EnvironmentSettingsInputError,
+  EnvironmentSettingsStaleError,
   EnvironmentSettingsUnreadableError,
   SqlEnvironmentSettingsStore,
   type EnvironmentSettingsStore,
@@ -20,7 +22,7 @@ function memoryStore() {
   const rows = new Map<string, StoredEnvironmentSettings>();
   const store: EnvironmentSettingsStore = {
     async read(_environment, owner) { return rows.get(owner) ?? null; },
-    async listEncrypted() { return [...rows.values()].map(row => row.envVarsEncrypted); },
+    async listEncrypted() { return [...rows].map(([ownerId, row]) => ({ ownerId, encrypted: row.envVarsEncrypted })); },
     async save(_environment, owner, value) {
       // Yields like a real database, so interleaved writers are observable.
       await Bun.sleep(1);
@@ -42,25 +44,48 @@ describe("secret variables never reach a transcript", () => {
       { name: "CLIENTE", value: "margarida-azul-77", secret: true },
       { name: "REGIAO", value: "sao-paulo-interior", secret: false },
     ] });
-    expect(redactSecrets("CLIENTE=margarida-azul-77")).toBe(`CLIENTE=${REDACTED}`);
-    expect(redactSecrets("REGIAO=sao-paulo-interior")).toBe("REGIAO=sao-paulo-interior");
+    expect(redactSecrets("CLIENTE=margarida-azul-77", "ana")).toBe(`CLIENTE=${REDACTED}`);
+    expect(redactSecrets("REGIAO=sao-paulo-interior", "ana")).toBe("REGIAO=sao-paulo-interior");
   });
 
   test("redacts right after a manager restart, before anyone opens the settings", async () => {
-    const { store } = memoryStore();
-    const first = settings(store);
-    await first.update("bia", { envVars: [{ name: "FRASE", value: "cavalo-bateria-grampo", secret: true }] });
-    const replacement = settings(store);
-    await replacement.loadSecrets();
-    expect(replacement.knowsSecret("cavalo-bateria-grampo")).toBe(true);
+    const { rows, store } = memoryStore();
+    const envVarsEncrypted = encryptEnvVars([{ name: "FRASE", value: "cavalo-bateria-grampo", secret: true }], KEY);
+    rows.set("bia", { envVarsEncrypted, egressAllowlist: [], updatedAt: null });
+    expect(await settings(store).loadSecrets()).toBe(0);
+    expect(redactSecrets("cavalo-bateria-grampo", "bia")).toBe(REDACTED);
   });
 
   test("redacts multiline and quoted values inside serialized tool output", async () => {
     const { store } = memoryStore();
     const value = "linha-um \"aspas\"\nlinha-dois-segura";
     await settings(store).update("caio", { envVars: [{ name: "CERTIFICADO", value, secret: true }] });
-    expect(redactJson({ output: JSON.stringify({ value }) }).output).not.toContain("linha-dois-segura");
+    expect(redactJson({ output: JSON.stringify({ value }) }, "caio").output).not.toContain("linha-dois-segura");
   });
+});
+
+describe("a secret variable belongs to one account", () => {
+  test("another account cannot find it by guessing", async () => {
+    await settings(memoryStore().store).update("dora", { envVars: [{ name: "SENHA_X", value: "Verao2026!", secret: true }] });
+    expect(redactSecrets("Verao2025! Verao2026!", "eva")).toBe("Verao2025! Verao2026!");
+    expect(redactSecrets("Verao2025! Verao2026!", "dora")).toBe(`Verao2025! ${REDACTED}`);
+  });
+
+  test("a common word used as a value does not break the transcript that carries it", async () => {
+    await settings(memoryStore().store).update("davi", { envVars: [{ name: "PALAVRA", value: "assistant", secret: true }] });
+    expect(redactJson([{ info: { role: "assistant" }, text: "assistant" }], "davi")).toEqual([{ info: { role: "assistant" }, text: REDACTED }]);
+  });
+});
+
+test("a page opened before a secret was answered cannot erase it", async () => {
+  const { rows, store } = memoryStore();
+  const service = settings(store);
+  await service.update("ana", { basedOn: null, envVars: [{ name: "REGIAO", value: "sul", secret: false }] });
+  rows.get("ana")!.updatedAt = "2026-12-27T00:00:01.000Z";
+  await expect(service.update("ana", { basedOn: "2026-12-27T00:00:00.000Z", envVars: [] })).rejects.toThrow(EnvironmentSettingsStaleError);
+  expect(await service.runtimeEnv("ana")).toEqual({ REGIAO: "sul" });
+  await service.update("ana", { basedOn: "2026-12-27T00:00:01.000Z", envVars: [] });
+  expect(await service.runtimeEnv("ana")).toEqual({});
 });
 
 describe("unreadable stored variables", () => {

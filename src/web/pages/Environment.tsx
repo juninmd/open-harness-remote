@@ -110,6 +110,8 @@ export function Environment() {
     try {
       const filled = envVars.filter(row => row.name.trim() || row.value);
       const payload = {
+        // A secret answered in a session meanwhile must not be erased by this older list.
+        basedOn: view?.updatedAt ?? null,
         // Unreadable variables stay stored until the person replaces or discards them.
         envVars: view?.envVarsUnreadable && !filled.length && !discardUnreadable ? undefined : filled
           .map(row => ({

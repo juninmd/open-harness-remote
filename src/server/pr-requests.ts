@@ -132,7 +132,7 @@ export class PullRequestProcessor {
         await this.deps.notify(item.owner_id, { kind: "pull-request", title: "Pull request aberto", body: item.title, tag: `pr-${id}`, url: session.github_pr_url ?? url }).catch(() => {});
       }
     } catch (failure) {
-      const message = redactSecrets(failure instanceof Error ? failure.message : "Falha desconhecida ao abrir o pull request.");
+      const message = redactSecrets(failure instanceof Error ? failure.message : "Falha desconhecida ao abrir o pull request.", item.owner_id);
       await this.deps.requests.fail(id, message);
       await this.finished(id, { error: message });
       await this.deps.notify(item.owner_id, { kind: "pull-request", title: "Não foi possível abrir o PR", body: message.slice(0, 140), tag: `pr-${id}`, url }).catch(() => {});

@@ -11,6 +11,7 @@ const MAX_REASON = 500;
 export type SecretRequestInput = { name: string; reason: string };
 export type SecretRequestView = { id: string; name: string; reason: string; requestedAt: string; /** The account already has a variable with this name. */ replaces: boolean };
 export type SecretAnswer = { dismiss: true } | { value: string };
+export type SecretResult = { name: string; state: "saved" | "dismissed"; delivered: boolean };
 type Row = { id: string; name: string; reason: string; requested_at: string | Date };
 
 export function parseSecretRequest(body: unknown): SecretRequestInput {
@@ -23,7 +24,7 @@ export function parseSecretRequest(body: unknown): SecretRequestInput {
   }
   const reason = typeof fields.reason === "string" ? fields.reason.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim() : "";
   if (!reason || reason.length > MAX_REASON) throw new SessionError(400, `Explique em até ${MAX_REASON} caracteres para que serve o segredo.`);
-  return { name, reason: redactSecrets(reason) };
+  return { name, reason };
 }
 
 export function parseSecretAnswer(body: unknown): SecretAnswer {
@@ -40,17 +41,17 @@ export class SecretRequestStore {
   /** The owner comes from the session row, never from the caller. */
   async add(sessionId: string, input: SecretRequestInput): Promise<{ owner: string; created: boolean }> {
     return this.db.begin(async tx => {
-      const [session] = await tx<{ owner_id: string; state: Session["state"] }[]>`SELECT owner_id, state FROM harness_sessions
+      const [session] = await tx<{ owner_id: string; state: Session["state"]; pod_uid: string | null }[]>`SELECT owner_id, state, pod_uid FROM harness_sessions
         WHERE environment_id = ${this.environment} AND id = ${sessionId} FOR UPDATE`;
       if (!session) throw new SessionError(404, "Sessão não encontrada.");
       if (session.state !== "running") throw new SessionError(409, "A sessão precisa estar em execução para pedir um segredo.");
-      const pending = await tx<{ name: string }[]>`SELECT name FROM harness_secret_requests WHERE session_id = ${sessionId} AND state = 'pending'`;
-      const known = pending.some(item => item.name === input.name);
+      const pending = await tx<{ name: string; asked_pod_uid: string | null }[]>`SELECT name, asked_pod_uid FROM harness_secret_requests WHERE session_id = ${sessionId} AND state = 'pending'`;
+      const known = pending.find(item => item.name === input.name);
       if (!known && pending.length >= MAX_PENDING) throw new SessionError(409, `Já há ${MAX_PENDING} pedidos de segredo sem resposta nesta sessão.`);
-      await tx`INSERT INTO harness_secret_requests (id, session_id, owner_id, name, reason)
-        VALUES (${crypto.randomUUID()}, ${sessionId}, ${session.owner_id}, ${input.name}, ${input.reason})
-        ON CONFLICT (session_id, name) WHERE state = 'pending' DO UPDATE SET reason = EXCLUDED.reason`;
-      return { owner: session.owner_id, created: !known };
+      await tx`INSERT INTO harness_secret_requests (id, session_id, owner_id, name, reason, asked_pod_uid)
+        VALUES (${crypto.randomUUID()}, ${sessionId}, ${session.owner_id}, ${input.name}, ${redactSecrets(input.reason, session.owner_id)}, ${session.pod_uid})
+        ON CONFLICT (session_id, name) WHERE state = 'pending' DO UPDATE SET reason = EXCLUDED.reason, asked_pod_uid = EXCLUDED.asked_pod_uid`;
+      return { owner: session.owner_id, created: known?.asked_pod_uid !== session.pod_uid || !known };
     });
   }
 
@@ -59,9 +60,11 @@ export class SecretRequestStore {
       WHERE session_id = ${sessionId} AND owner_id = ${owner} AND state = 'pending' ORDER BY requested_at`;
   }
 
+  /** Whether the agent of the current executor waits for an answer. */
   async hasPending(sessionId: string): Promise<boolean> {
     const [row] = await this.db<{ pending: boolean }[]>`SELECT EXISTS (
-      SELECT 1 FROM harness_secret_requests WHERE session_id = ${sessionId} AND state = 'pending') AS pending`;
+      SELECT 1 FROM harness_secret_requests request JOIN harness_sessions session ON session.id = request.session_id
+        WHERE request.session_id = ${sessionId} AND request.state = 'pending' AND request.asked_pod_uid = session.pod_uid) AS pending`;
     return Boolean(row?.pending);
   }
 
@@ -93,6 +96,8 @@ export type SecretRequestsDeps = {
 
 /** The agent asks for a secret by name; the person types it in a form and it never enters the conversation. */
 export class SecretRequests {
+  private readonly answering = new Map<string, Promise<unknown>>();
+
   constructor(private readonly deps: SecretRequestsDeps) {}
 
   async ask(sessionId: string, input: SecretRequestInput): Promise<void> {
@@ -122,7 +127,17 @@ export class SecretRequests {
   }
 
   /** `delivered` is false when the value was saved but only reaches the agent once the session is resumed. */
-  async answer(sessionId: string, owner: string, requestId: string, answer: SecretAnswer): Promise<{ name: string; state: "saved" | "dismissed"; delivered: boolean }> {
+  answer(sessionId: string, owner: string, requestId: string, answer: SecretAnswer): Promise<SecretResult> {
+    // One at a time by session: each delivery replaces the whole environment, so it must know the previous one.
+    const work = () => this.settle(sessionId, owner, requestId, answer);
+    const run = (this.answering.get(sessionId) ?? Promise.resolve()).then(work, work);
+    const settled = run.then(() => {}, () => {});
+    this.answering.set(sessionId, settled);
+    void settled.then(() => { if (this.answering.get(sessionId) === settled) this.answering.delete(sessionId); });
+    return run;
+  }
+
+  private async settle(sessionId: string, owner: string, requestId: string, answer: SecretAnswer): Promise<SecretResult> {
     const session = await this.deps.getSession(sessionId, owner);
     const request = (await this.deps.store.pending(sessionId, owner)).find(item => item.id === requestId);
     if (!request) throw new SessionError(404, "Este pedido já foi respondido.");
@@ -151,7 +166,7 @@ export class SecretRequests {
       await this.deps.deliver(session, Object.fromEntries(Object.entries(stored).filter(([key]) => names.has(key))));
       return true;
     } catch (failure) {
-      console.warn(`Secret request [${session.id}]: not delivered to the executor: ${redactSecrets(failure instanceof Error ? failure.message : "failed")}`);
+      console.warn(`Secret request [${session.id}]: not delivered to the executor: ${redactSecrets(failure instanceof Error ? failure.message : "failed", session.owner_id)}`);
       return false;
     }
   }

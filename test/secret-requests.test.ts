@@ -73,7 +73,7 @@ describe.skipIf(!testUrl)("secret requests", () => {
     const requests = new SecretRequests({
       store, settings,
       getSession: (session, by) => sessions.get(session, by),
-      deliver: async (_session, variables) => { if (fake.broken) throw new Error("exec failed"); delivered.push(variables); },
+      deliver: async (_session, variables) => { await Bun.sleep(20); if (fake.broken) throw new Error("exec failed"); delivered.push(variables); },
       prompt: (session, by, text) => automation.enqueuePrompt(session, by, text),
       notify: async (_owner, payload) => { notes.push(payload); },
     });
@@ -107,7 +107,7 @@ describe.skipIf(!testUrl)("secret requests", () => {
     const [prompt] = await w.prompts();
     expect(prompt).toContain("$API_KEY");
     expect(prompt).not.toContain("batata");
-    expect(redactSecrets("saiu batata-frita-42")).not.toContain("batata");
+    expect(redactSecrets("saiu batata-frita-42", w.owner)).not.toContain("batata");
     await expect(w.requests.answer(w.id, w.owner, request!.id, { value: "outro" })).rejects.toMatchObject({ status: 404 });
   }));
 
@@ -118,6 +118,33 @@ describe.skipIf(!testUrl)("secret requests", () => {
       await w.requests.answer(w.id, w.owner, request!.id, { value });
     }
     expect(w.delivered.at(-1)).toEqual({ PRIMEIRO: "valor-primeiro", SEGUNDO: "valor-segundo" });
+  }));
+
+  test("two answers sent together both reach the executor, and one request is settled only once", () => inWorld(async w => {
+    await w.requests.ask(w.id, { name: "PRIMEIRO", reason: "Usar" });
+    await w.requests.ask(w.id, { name: "SEGUNDO", reason: "Usar" });
+    const [first, second] = await w.requests.list(w.id, w.owner);
+    const results = await Promise.allSettled([
+      w.requests.answer(w.id, w.owner, first!.id, { value: "valor-primeiro" }),
+      w.requests.answer(w.id, w.owner, first!.id, { dismiss: true }),
+      w.requests.answer(w.id, w.owner, second!.id, { value: "valor-segundo" }),
+    ]);
+    expect(results.map(result => result.status)).toEqual(["fulfilled", "rejected", "fulfilled"]);
+    expect(w.delivered.at(-1)).toEqual({ PRIMEIRO: "valor-primeiro", SEGUNDO: "valor-segundo" });
+    expect(await w.prompts()).toHaveLength(2);
+  }));
+
+  test("a request left behind by a stopped executor holds nothing, and asking again notifies", () => inWorld(async w => {
+    await w.requests.ask(w.id, { name: "API_KEY", reason: "Usar" });
+    await w.sessions.change(w.id, "stop", w.owner);
+    await w.sessions.reconcile(); await w.sessions.reconcile();
+    await w.sessions.change(w.id, "resume", w.owner);
+    await w.sessions.reconcile(); await w.sessions.reconcile();
+    expect(await w.store.hasPending(w.id)).toBe(false);
+    await w.requests.ask(w.id, { name: "API_KEY", reason: "Usar" });
+    expect(await w.store.hasPending(w.id)).toBe(true);
+    expect(w.notes).toHaveLength(2);
+    expect(await w.requests.list(w.id, w.owner)).toHaveLength(1);
   }));
 
   test("says so when the executor did not get the value, and when the person declined", () => inWorld(async w => {

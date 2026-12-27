@@ -17,7 +17,7 @@ import { GithubApp } from "./github-app";
 import { Kubernetes } from "./kubernetes";
 import { OpenCode } from "./opencode";
 import { ProviderConfigurationError, ProviderRequestError, ProviderSettings, ProviderSettingsInputError, validateProviderUpdate } from "./providers";
-import { EnvironmentSettings, EnvironmentSettingsInputError, EnvironmentSettingsUnreadableError, SqlEnvironmentSettingsStore, validateEnvironmentSettingsUpdate } from "./environment-settings";
+import { EnvironmentSettings, EnvironmentSettingsInputError, EnvironmentSettingsStaleError, EnvironmentSettingsUnreadableError, SqlEnvironmentSettingsStore, validateEnvironmentSettingsUpdate } from "./environment-settings";
 import { SKILL_TOPICS, marketplaceHttpError, mergeSkillResults, parseMcpCatalog, parsePluginCatalog, parseSkillCatalog, type McpCatalogEntry, type PluginCatalogEntry, type SkillCatalogEntry } from "./catalogs";
 import { SessionError, Sessions } from "./sessions";
 import { answerProblem, parseQuestionAnswers } from "../shared/questions";
@@ -1320,6 +1320,8 @@ Bun.serve<SessionSocket>({
         return Response.json(list, { headers: { "Cache-Control": "no-store" } });
       }
       if (request.method === "POST" && url.pathname === "/api/settings/mcp/test") {
+        // Slow servers are what this looks for: polling and reconnecting outlast the default 10 s idle limit.
+        server.timeout(request, 120);
         const report = await checkMcpServers({
           running: async () => (await sessions.list(owner)).sessions.filter(session => session.state === "running" && session.pod_uid),
           servers: session => openCode.mcpServers(session),
@@ -1609,6 +1611,8 @@ Bun.serve<SessionSocket>({
           return Response.json({ requests: await secretRequests.list(id, owner) }, { headers: { "Cache-Control": "no-store" } });
         }
         if (request.method === "POST" && requestId && uuid.test(requestId)) {
+          // Delivery goes through `kubectl exec`, and answers of the same session take turns.
+          server.timeout(request, 120);
           const answer = parseSecretAnswer(await request.json().catch(() => null));
           const result = await secretRequests.answer(id, owner, requestId, answer);
           await sessions.recordActivity(id, owner);
@@ -1834,7 +1838,7 @@ Bun.serve<SessionSocket>({
       if (error instanceof SessionError) return Response.json({ error: redactSecrets(error.message) }, { status: error.status });
       if (error instanceof LaneConfigError) return Response.json({ error: redactSecrets(error.message) }, { status: 400 });
       if (error instanceof ProviderSettingsInputError) return Response.json({ error: redactSecrets(error.message) }, { status: 400 });
-      if (error instanceof EnvironmentSettingsUnreadableError) return Response.json({ error: error.message }, { status: 409 });
+      if (error instanceof EnvironmentSettingsUnreadableError || error instanceof EnvironmentSettingsStaleError) return Response.json({ error: error.message }, { status: 409 });
       if (error instanceof EnvironmentSettingsInputError) return Response.json({ error: redactSecrets(error.message) }, { status: 400 });
       if (error instanceof ProviderRequestError) return Response.json({ error: redactSecrets(error.message) }, { status: 502 });
       if (error instanceof ProviderConfigurationError) return Response.json({ error: redactSecrets(error.message) }, { status: 503 });

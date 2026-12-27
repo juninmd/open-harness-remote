@@ -1401,6 +1401,11 @@ select {
 .ci-goals-form .field label { margin: 0 0 0.3rem; }
 .ci-goals-form .field input { width: 100%; min-height: 2.3rem; margin: 0; }
 .ci-goals-form .button { height: 2.3rem; margin-top: 1.32rem; white-space: nowrap; }
+.token-budget-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 0.55rem; align-items: end; margin: 0.75rem 0 0.5rem; }
+.token-budget-form .field { margin: 0; }
+.token-budget-form .button { min-height: 2.6rem; }
+.token-budget-form .field label { margin: 0 0 0.3rem; }
+.token-budget-form .field input { width: 100%; margin: 0; }
 .ci-goals-list { display: grid; gap: 0.55rem; padding: 0; margin: 0.65rem 0 0; list-style: none; }
 .ci-goal-item { display: grid; gap: 0.45rem; padding: 0.7rem 0.8rem; border: 1px solid var(--border); border-radius: 0.65rem; background: var(--bg-elevated); }
 .ci-goal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
@@ -1419,9 +1424,12 @@ select {
 .ci-goals-empty { margin: 0.6rem 0 0; color: var(--text-faint); font-size: var(--fs-caption); }
 @media (max-width: 720px) {
   .ci-goals-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ci-goals-form { grid-template-columns: minmax(0, 1fr); }
+  .ci-goals-form, .token-budget-form { grid-template-columns: minmax(0, 1fr); }
 }
 
+#token-budget-extend { justify-self: start; }
+#token-budget-limit, #token-budget-warn { margin: 0; }
+#token-budget-status { margin-top: 0.6rem; }
 .quota-meters { display: grid; gap: 0.7rem; }
 .quota-meter { display: grid; gap: 0.25rem; }
 .quota-meter-heading { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }

@@ -33,6 +33,18 @@ Reações padrão (`GET /api/automation/reactions`):
 
 Ajuste com `HARNESS_PR_REACTIONS` (JSON com os mesmos campos, por exemplo `{"ci_failed":{"action":"reinvoke","max_retries":2,"escalate_after":"20m"}}`). Desligue o loop com `HARNESS_PR_AUTOMATION=0`; o intervalo padrão é 60 s (`HARNESS_PR_AUTOMATION_INTERVAL_MS`, mínimo 500 ms).
 
+## Limite diário de tokens (`/api/token-budget`)
+
+Em Configurações → Limite de tokens cada conta define quantos tokens pode usar por dia, no próprio fuso. Ao passar do percentual de aviso (padrão 80%) o dono recebe uma notificação; em 100%, outra, e o que começa sozinho para até a meia-noite: automação de PR, conflitos de merge, rotinas e metas de CI. Rotinas e metas vencidas continuam na agenda e rodam depois. Conversas, "executar agora" e turnos em andamento não são interrompidos, portanto o uso pode passar do limite.
+
+- `GET /api/token-budget`: limite, uso de hoje, pausa e horário de reinício.
+- `PUT /api/token-budget` `{"dailyTokens":5000000,"warnPercent":80,"timeZone":"America/Sao_Paulo"}`; `dailyTokens: null` remove o limite (padrão).
+- `POST /api/token-budget/extend` `{"percent":50}`: libera mais tokens só hoje.
+
+O total soma entrada, saída, raciocínio e cache das sessões (lido do OpenCode a cada 60 s, `HARNESS_TOKEN_USAGE_INTERVAL_MS`, e ao parar a sessão) e das chamadas do manager (revisões, critérios de aceite, planos). Fica de fora o classificador de permissões. Sessões em execução só são lidas em contas com limite; ao criar um limite no meio do dia, sessões que já pararam entram se foram paradas por esta versão.
+
+Para liberar uma conta na hora, use o botão "Liberar +50% hoje" ou remova o limite. Para desfazer a versão, volte a imagem anterior: as migrações 027 e 028 só criam tabelas novas.
+
 ## Rotinas agendadas (`/api/routines`)
 
 Uma rotina é um prompt + repositório + expressão cron de **cinco campos** (minuto hora dia-do-mês mês dia-da-semana; aceita listas, intervalos, passos e nomes como `mon-fri`/`JAN-MAR`). Cada ocorrência cria uma sessão nova com a mesma infraestrutura, envia o prompt quando o executor fica ocioso e, ao final do turno, para a sessão.

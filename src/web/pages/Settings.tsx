@@ -19,6 +19,7 @@ import { LspSection } from "./settings/Lsp";
 import { LanesSection } from "./settings/Lanes";
 import { GoalsSection } from "./settings/Goals";
 import { RoutinesSection } from "./settings/Routines";
+import { TokenBudgetSection } from "./settings/TokenBudget";
 import { MemoriesSection } from "./settings/Memories";
 import { ModelChecklist } from "./settings/ModelChecklist";
 import { OpenCodeDoctor } from "./settings/OpenCodeDoctor";
@@ -46,6 +47,7 @@ const NAV: ({ group: string } | { href: string; label: string })[] = [
   { href: "lanes-settings", label: "Quadro e issues" },
   { href: "goals-settings", label: "Metas de CI" },
   { href: "routines-settings", label: "Rotinas agendadas" },
+  { href: "token-budget-settings", label: "Limite de tokens" },
   { group: "Providers" },
   { href: "github-settings", label: "GitHub" },
   { href: "gitlab-settings", label: "GitLab" },
@@ -370,6 +372,8 @@ export function Settings() {
                 <GoalsSection />
 
                 <RoutinesSection />
+
+                <TokenBudgetSection />
 
                 <section id="github-settings" className="settings-card">
                   <h2>GitHub</h2>

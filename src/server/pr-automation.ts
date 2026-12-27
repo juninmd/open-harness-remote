@@ -1,6 +1,9 @@
 import { fitSessionPrompt } from "./automation-prompt";
-import { buildCiRecoveryPrompt, type CiStatus } from "./ci-monitor";
+import type { CiFailure } from "./ci-failure";
+import { buildCiRecoveryPrompt, type CiRun, type CiStatus } from "./ci-monitor";
 import type { LlmFn } from "./llm";
+import { runAutoReview } from "./pr-auto-review";
+import { MemoryPrAutomationStateStore, type PrAutomationState, type PrAutomationStateStore } from "./pr-automation-state";
 import { type ReactionEvent, type ReactionsConfig, ReactionTracker } from "./pr-reactions";
 import {
   buildReviewFingerprint,
@@ -33,13 +36,16 @@ export type AutomationSession = {
 
 export type PullRequestSnapshot = {
   headSha?: string;
-  ci: { status: CiStatus | "none" | "unavailable"; id: string; logs: string } | null;
+  ci: { status: CiStatus | "none" | "unavailable"; id: string; failedRuns?: CiRun[] } | null;
   review: { decision: ReviewDecision; comments: ReviewComment[] } | null;
 };
 
 export interface PrAutomationGateway {
   snapshot(session: AutomationSession): Promise<PullRequestSnapshot | null>;
+  /** Throws when the diff cannot be read. */
   diff(session: AutomationSession): Promise<string>;
+  /** Reads why CI failed. Called once per failure; throws when the provider is unreachable. */
+  ciFailure(session: AutomationSession, snapshot: PullRequestSnapshot): Promise<CiFailure>;
 }
 
 export interface PrAutomationDeps {
@@ -56,21 +62,13 @@ export interface PrAutomationDeps {
     validationStatus?: ValidationStatus;
     policy?: ReviewPolicyOptions;
   } | undefined;
+  state?: PrAutomationStateStore;
   now?(): number;
 }
 
-interface Seen {
-  headSha?: string;
-  ciRun?: string;
-  review?: string;
-  approved?: boolean;
-  specChecked?: boolean;
-  autoReviewHead?: string;
-}
-
-function validationFromCi(status: CiStatus | "none" | "unavailable" | null | undefined): ValidationStatus {
+function validationFromCi(status: CiStatus | "none" | "unavailable" | null | undefined, kind?: CiFailure["kind"]): ValidationStatus {
   if (status === "success") return "passed";
-  if (status === "failure") return "failed";
+  if (status === "failure") return kind === "blocked" ? "blocked" : "failed";
   return "pending";
 }
 
@@ -81,14 +79,18 @@ function validationFromCi(status: CiStatus | "none" | "unavailable" | null | und
  */
 export class PrAutomation {
   private timer: ReturnType<typeof setInterval> | null = null;
-  private readonly seen = new Map<string, Seen>();
+  /** Sessions seen while this process runs, to notice when one leaves the automation. */
+  private readonly known = new Set<string>();
+  private readonly state: PrAutomationStateStore;
   readonly tracker = new ReactionTracker();
   private busy = false;
 
   constructor(
     private readonly deps: PrAutomationDeps,
     private readonly intervalMs = 60_000,
-  ) {}
+  ) {
+    this.state = deps.state ?? new MemoryPrAutomationStateStore();
+  }
 
   start(): void {
     if (this.timer) return;
@@ -116,22 +118,18 @@ export class PrAutomation {
           console.warn(`PR automation [${session.id}]: ${failure instanceof Error ? failure.message : "failed"}`);
         }
       }
-      for (const id of [...this.seen.keys()]) {
-        if (!live.has(id)) this.forget(id);
+      for (const id of [...this.known]) {
+        if (!live.has(id)) await this.forget(id);
       }
     } finally {
       this.busy = false;
     }
   }
 
-  private forget(sessionId: string): void {
-    this.seen.delete(sessionId);
+  private async forget(sessionId: string): Promise<void> {
+    await this.state.remove(sessionId);
+    this.known.delete(sessionId);
     this.tracker.reset(sessionId);
-  }
-
-  /** Called when a session's PR is no longer under automation, resetting its retry budget. */
-  resetSession(sessionId: string): void {
-    this.forget(sessionId);
   }
 
   private async react(
@@ -164,11 +162,28 @@ export class PrAutomation {
 
   private async check(session: AutomationSession): Promise<void> {
     if (await this.deps.isBusy(session)) return;
+    this.known.add(session.id);
+    // A read failure throws and skips this tick: an empty state would repeat everything already done.
+    const seen = await this.state.load(session.id) ?? {};
+    const before = JSON.stringify(seen);
+    this.tracker.restore(session.id, seen.attempts);
+    const save = async () => {
+      seen.attempts = this.tracker.snapshot(session.id);
+      await this.state.save(session.id, seen);
+    };
     const snapshot = await this.deps.gateway.snapshot(session);
     if (!snapshot) return;
-    const seen = this.seen.get(session.id) ?? {};
-    this.seen.set(session.id, seen);
+    try {
+      await this.evaluate(session, snapshot, seen, save);
+    } finally {
+      seen.attempts = this.tracker.snapshot(session.id);
+      if (JSON.stringify(seen) !== before) await save();
+    }
+  }
 
+  private async evaluate(
+    session: AutomationSession, snapshot: PullRequestSnapshot, seen: PrAutomationState, save: () => Promise<void>,
+  ): Promise<void> {
     if (snapshot.headSha && seen.headSha !== snapshot.headSha) {
       if (seen.headSha !== undefined) {
         seen.specChecked = false;
@@ -176,65 +191,66 @@ export class PrAutomation {
       }
       seen.headSha = snapshot.headSha;
     }
+    const ci = snapshot.ci;
+    const newFailure = ci?.status === "failure" && ci.id !== seen.ciRun;
+    const failure = newFailure ? await this.deps.gateway.ciFailure(session, snapshot) : undefined;
+    let diff: Promise<string> | undefined;
+    const readDiff = () => diff ??= this.deps.gateway.diff(session);
 
-    // 0. Automated code review (once per head; publication and approval are policy-gated)
-    if (this.deps.reviewer && snapshot.headSha && seen.autoReviewHead !== snapshot.headSha) {
-      const config = this.deps.reviewConfig?.(session);
-      if (config?.enabled !== false) {
-        try {
-          const diff = await this.deps.gateway.diff(session);
-          await this.deps.reviewer.review({
-            target: {
-              id: session.id,
-              owner: session.owner,
-              title: session.title,
-              prUrl: session.prUrl,
-              prNumber: session.prNumber,
-              branchName: session.branchName,
-              repositoryUrl: session.repositoryUrl,
-            },
-            headSha: snapshot.headSha,
-            diff,
-            validationStatus: config?.validationStatus ?? validationFromCi(snapshot.ci?.status),
-            policy: config?.policy,
-          });
-          seen.autoReviewHead = snapshot.headSha;
-        } catch (failure) {
-          console.warn(`PR review [${session.id}]: ${failure instanceof Error ? failure.message : "failed"}`);
-        }
-      }
+    // 0. Automated code review (publication and approval are policy-gated)
+    const config = this.deps.reviewConfig?.(session);
+    if (this.deps.reviewer && snapshot.headSha && config?.enabled !== false) {
+      seen.autoReview = await runAutoReview(this.deps.reviewer, seen.autoReview, {
+        session,
+        headSha: snapshot.headSha,
+        validationStatus: config?.validationStatus ?? validationFromCi(ci?.status, failure?.kind ?? seen.ciKind),
+        policy: config?.policy,
+        now: this.now(),
+        diff: readDiff,
+        save: async state => { seen.autoReview = state; await save(); },
+        onFailure: reason => this.deps.notify(
+          session, `Revisão automática não concluída: "${session.title}" (${reason})\n${session.prUrl}`, "escalation",
+        ),
+      });
     }
 
     // 1. Spec compliance (once per head/original review entry when criteria exist)
     if (!seen.specChecked && session.description?.trim()) {
-      seen.specChecked = true;
-      const llm = await this.deps.llmFor?.(session.owner);
-      const diff = await this.deps.gateway.diff(session);
-      const spec = await verifySpecCompliance(session.title, session.description, diff, llm);
-      if (spec.allResults.length > 0 && !spec.success) {
-        const unmet = spec.allResults.filter(result => !result.met);
-        await this.react(
-          session,
-          "validation_failed",
-          `${buildComplianceRecoveryPrompt(session.title, unmet)}${formatSpecCompliance(spec.allResults)}`,
-          "Critérios de aceite não cumpridos",
-        );
-        return;
+      const text = await readDiff().catch(() => undefined);
+      // Without the diff nothing can be verified; the next tick tries again.
+      if (text !== undefined) {
+        seen.specChecked = true;
+        const llm = await this.deps.llmFor?.(session.owner);
+        const spec = await verifySpecCompliance(session.title, session.description, text, llm);
+        if (spec.allResults.length > 0 && !spec.success) {
+          const unmet = spec.allResults.filter(result => !result.met);
+          await this.react(
+            session,
+            "validation_failed",
+            `${buildComplianceRecoveryPrompt(session.title, unmet)}${formatSpecCompliance(spec.allResults)}`,
+            "Critérios de aceite não cumpridos",
+          );
+          return;
+        }
       }
     }
 
     // 2. CI
-    const ci = snapshot.ci;
-    if (ci?.status === "failure" && ci.id !== seen.ciRun) {
+    if (ci && failure) {
       seen.ciRun = ci.id;
-      const logs = ci.logs.trim() || "CI failed; no failed job details available.";
-      await this.react(
-        session,
-        "ci_failed",
-        buildCiRecoveryPrompt(session.title, logs, session.branchName),
-        "CI falhou",
-      );
-      return;
+      seen.ciKind = failure.kind;
+      if (failure.kind === "code") {
+        await this.react(session, "ci_failed", buildCiRecoveryPrompt(session.title, failure.text, session.branchName), "CI falhou");
+        return;
+      }
+      // No agent can fix this, so it costs no attempt and is told once per commit.
+      if (seen.ciNoticeHead !== snapshot.headSha) {
+        seen.ciNoticeHead = snapshot.headSha;
+        const message = failure.kind === "blocked"
+          ? `CI não rodou por cobrança ou cota: "${session.title}"\n${failure.text}\nO código não foi testado. ${session.prUrl}`
+          : `CI falhou sem detalhes: "${session.title}"\nNão consegui ler os logs; confira se o job foi cancelado ou se o token não lê Actions e Checks. ${session.prUrl}`;
+        await this.deps.notify(session, message, "escalation");
+      }
     }
     if (ci?.status === "success") this.tracker.reset(session.id, "ci_failed");
 
@@ -242,16 +258,22 @@ export class PrAutomation {
     const review = snapshot.review;
     if (review) {
       if (review.decision === "changes_requested") {
-        const fingerprint = buildReviewFingerprint(review.comments);
-        if (fingerprint && fingerprint !== seen.review) {
+        const fingerprint = buildReviewFingerprint(review.comments) || `empty:${snapshot.headSha}`;
+        if (fingerprint !== seen.review) {
           seen.review = fingerprint;
           seen.approved = false;
-          await this.react(
-            session,
-            "changes_requested",
-            buildReviewRecoveryPrompt({ id: session.id, title: session.title }, review.comments, session.branchName),
-            "Mudanças solicitadas na revisão",
-          );
+          if (review.comments.length) {
+            await this.react(
+              session,
+              "changes_requested",
+              buildReviewRecoveryPrompt({ id: session.id, title: session.title }, review.comments, session.branchName),
+              "Mudanças solicitadas na revisão",
+            );
+          } else {
+            await this.deps.notify(
+              session, `Mudanças solicitadas sem comentário: "${session.title}"\nA revisão não diz o que mudar. ${session.prUrl}`, "escalation",
+            );
+          }
         }
       } else if (review.decision === "approved" && !seen.approved) {
         seen.approved = true;

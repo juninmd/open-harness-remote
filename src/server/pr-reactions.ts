@@ -99,6 +99,8 @@ interface TrackerState {
   firstAt: number;
 }
 
+export type TrackerSnapshot = Partial<Record<ReactionEvent, TrackerState>>;
+
 /** Tracks attempts per (session, event) and decides the next step. */
 export class ReactionTracker {
   private state = new Map<string, TrackerState>();
@@ -120,6 +122,21 @@ export class ReactionTracker {
       this.state.set(key, current);
     }
     return { action: reaction.action, escalate: false, attempt: current.attempts };
+  }
+
+  snapshot(sessionId: string): TrackerSnapshot {
+    return Object.fromEntries(REACTION_EVENTS.flatMap(event => {
+      const state = this.state.get(`${sessionId}:${event}`);
+      return state ? [[event, { ...state }]] : [];
+    }));
+  }
+
+  restore(sessionId: string, snapshot: TrackerSnapshot | undefined): void {
+    this.reset(sessionId);
+    for (const event of REACTION_EVENTS) {
+      const state = snapshot?.[event];
+      if (state) this.state.set(`${sessionId}:${event}`, { ...state });
+    }
   }
 
   reset(sessionId: string, event?: ReactionEvent): void {

@@ -32,6 +32,10 @@ const routine: Routine = {
   priority: "none",
   enabled: true,
   deadlineAt: null,
+  maxMinutes: null,
+  maxTokens: null,
+  consecutiveFailures: 0,
+  disabledReason: null,
   lastRunAt: null,
   nextRunAt: null,
 };
@@ -274,5 +278,17 @@ describe("SessionAutomation", () => {
     await h.automation.tick();
     expect(h.store.prompts).toHaveLength(0);
     expect(h.notes).toEqual([]);
+  });
+
+  test("a session waiting for a secret is not stopped, and stops once it is answered", async () => {
+    const h = harness();
+    let waiting = true;
+    (h.automation as unknown as { deps: { waitingForPerson(id: string): Promise<boolean> } }).deps.waitingForPerson = async () => waiting;
+    await h.store.enqueuePublish(session().id, "github:1", { mode: "stop" });
+    for (let i = 0; i < 4; i++) await h.automation.tick();
+    expect(h.log).toEqual([]);
+    waiting = false;
+    for (let i = 0; i < 2; i++) await h.automation.tick();
+    expect(h.log).toEqual(["stop"]);
   });
 });

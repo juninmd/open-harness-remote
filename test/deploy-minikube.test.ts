@@ -12,7 +12,7 @@ describe("minikube homologation assets", () => {
     expect(manifest).toContain("HARNESS_STORAGE_CLASS");
     expect(manifest).toContain("value: standard");
     expect(manifest).toContain("HARNESS_RUNNER_IMAGE");
-    expect(manifest).toContain("ghcr.io/juninmd/open-harness-remote-runner:2.4.5-tools4");
+    expect(manifest).toContain("ghcr.io/juninmd/open-harness-remote-runner:2.4.5-tools5");
     expect(manifest).toContain("HARNESS_ENABLE_TERMINAL");
     expect(manifest).toContain("DATABASE_URL");
   });

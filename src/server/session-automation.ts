@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import { fitSessionPrompt } from "./automation-prompt";
 import type { PushPayload } from "./push";
+import type { AutomationEnd } from "./routine-supervisor";
 import type { Routine } from "./routines";
 import { SessionError, type Session } from "./sessions";
 
@@ -200,6 +201,10 @@ export interface SessionAutomationDeps {
   sendPrompt(session: Session, text: string): Promise<unknown>;
   publish(session: Session, job: PublishJob): Promise<void>;
   notify(owner: string, payload: PushPayload): Promise<unknown>;
+  /** True while the agent waits for something only a person can give; the session is not stopped meanwhile. */
+  waitingForPerson?(sessionId: string): Promise<boolean>;
+  /** Told how the automation ended, before its jobs are cleared. Returns true when a reported error needs no warning. */
+  finished?(sessionId: string, end: AutomationEnd): Promise<boolean>;
 }
 
 /**
@@ -245,8 +250,18 @@ export class SessionAutomation {
     }).catch(() => {});
   }
 
-  private async failSession(session: Session, ownerId: string, message: string) {
+  /** A broken listener must not leave the queue stuck on this session. */
+  private async finished(sessionId: string, end: AutomationEnd): Promise<boolean> {
+    try { return await this.deps.finished?.(sessionId, end) ?? false; }
+    catch (failure) {
+      console.warn(`Automation [${sessionId}]: end not recorded: ${failure instanceof Error ? failure.message : "failed"}`);
+      return false;
+    }
+  }
+
+  private async failSession(session: Session, ownerId: string, message: string, end: AutomationEnd = { error: message }) {
     this.quiet.delete(session.id);
+    await this.finished(session.id, end);
     await this.deps.store.clearSessionJobs(session.id).catch(() => {});
     await this.notifyFailure(session, ownerId, "Automação da sessão interrompida", message);
   }
@@ -289,7 +304,8 @@ export class SessionAutomation {
           continue;
         }
         if (session.state === "stopped") {
-          await this.failSession(session, job.ownerId, "A sessão parou antes de executar o prompt automático.");
+          await this.failSession(session, job.ownerId, "A sessão parou antes de executar o prompt automático.",
+            session.last_error ? { error: session.last_error } : { interrupted: true });
           continue;
         }
         if (session.state !== "running" || !session.pod_uid) continue;
@@ -303,6 +319,7 @@ export class SessionAutomation {
           this.quiet.delete(job.sessionId);
         } catch (failure) {
           const message = failure instanceof Error ? failure.message : "erro desconhecido";
+          await this.finished(job.sessionId, { error: message });
           await this.deps.store.discardPrompt(job.id).catch(() => {});
           await this.deps.store.clearPublish(job.sessionId).catch(() => {});
           await this.notifyFailure(session, job.ownerId, "Falha no prompt automático", message);
@@ -328,6 +345,7 @@ export class SessionAutomation {
           job = current;
           try {
             await this.deps.publish(session, job);
+            await this.finished(job.sessionId, {});
             await this.deps.store.clearPublish(job.sessionId);
             if (job.mode !== "stop") {
               const url = `/session?id=${encodeURIComponent(session.id)}`;
@@ -341,8 +359,9 @@ export class SessionAutomation {
             }
           } catch (failure) {
             const message = failure instanceof Error ? failure.message : "erro desconhecido";
+            const expected = await this.finished(job.sessionId, { error: message });
             await this.deps.store.clearPublish(job.sessionId).catch(() => {});
-            await this.notifyFailure(session, job.ownerId, "Automação de PR falhou", message);
+            if (!expected) await this.notifyFailure(session, job.ownerId, "Automação de PR falhou", message);
           }
           continue;
         }
@@ -351,7 +370,7 @@ export class SessionAutomation {
           let snapshot: { working: boolean; permissionIds: string[] } | undefined;
           try { snapshot = await this.deps.peek(session); } catch { snapshot = undefined; }
           if (!snapshot) { this.quiet.delete(job.sessionId); continue; }
-          const isQuiet = !snapshot.working && snapshot.permissionIds.length === 0;
+          const isQuiet = !snapshot.working && snapshot.permissionIds.length === 0 && !await this.deps.waitingForPerson?.(job.sessionId);
           const count = isQuiet ? (this.quiet.get(job.sessionId) ?? 0) + 1 : 0;
           if (count >= 2) {
             this.quiet.delete(job.sessionId);

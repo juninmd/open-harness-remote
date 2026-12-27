@@ -16,7 +16,7 @@ import {
   parseArtifactInput,
   parseArtifactVersion,
 } from "../src/server/artifacts";
-import { callbackToken } from "../src/server/pr-requests";
+import { callbackToken } from "../src/server/internal-callback";
 
 const valid = {
   slug: "pricing-table",

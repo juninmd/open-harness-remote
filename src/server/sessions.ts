@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import type { SessionFailureCode } from "../shared/failure-codes";
+import { EnvironmentSettingsUnreadableError } from "./environment-settings";
 import { classifyFailure, podFailureHint } from "./failure-code";
 import { fitTranscript } from "./transcript-fit";
 import { redactJson, redactSecrets } from "./utils/secret-redactor";
@@ -254,7 +255,7 @@ export class Sessions {
   async saveTranscript(id: string, owner: string, transcript: unknown[]) {
     // Past the limit, cut long outputs and then the oldest messages. Never drop the copy already saved: it is
     // all an archived session has left.
-    const fitted = fitTranscript(redactJson(transcript));
+    const fitted = fitTranscript(redactJson(transcript, owner));
     if (!fitted) throw new SessionError(413, "A transcrição excede o limite de armazenamento de 8 MiB.");
     const clean = fitted.transcript;
     await this.db`INSERT INTO harness_session_transcripts (session_id, owner_id, transcript)
@@ -290,7 +291,7 @@ export class Sessions {
   async readTranscript(id: string, owner: string) {
     const [row] = await this.db<{ transcript: unknown }[]>`SELECT transcript FROM harness_session_transcripts
       WHERE session_id = ${id} AND owner_id = ${owner}`;
-    return Array.isArray(row?.transcript) ? redactJson(row.transcript) : [];
+    return Array.isArray(row?.transcript) ? redactJson(row.transcript, owner) : [];
   }
 
   async createPullRequest(id: string, owner: string, create: (session: Session) => Promise<{ number: number; url: string }>) {
@@ -391,7 +392,7 @@ export class Sessions {
       } catch (error) {
         if (!(error instanceof SessionError) || ![404, 409].includes(error.status)) throw error;
         if (error.status === 409) {
-          const message = redactSecrets(`Arquivamento automático adiado. ${error.message}`);
+          const message = redactSecrets(`Arquivamento automático adiado. ${error.message}`, owner_id);
           await this.db`UPDATE harness_sessions SET last_error = ${message}, failure_code = 'workspace'
             WHERE environment_id = ${this.environment} AND id = ${id} AND owner_id = ${owner_id}
               AND state = 'stopped' AND pod_uid IS NULL
@@ -407,8 +408,8 @@ export class Sessions {
   private async captureTranscriptBestEffort(session: Session, owner: string, tx: SQL) {
     if (!this.captureTranscript) return;
     try {
-      const captured = await this.captureTranscript(session);
-      const transcript = Array.isArray(captured) ? fitTranscript(redactJson(captured))?.transcript : undefined;
+      const captured = await this.captureTranscript({ ...session, owner_id: owner });
+      const transcript = Array.isArray(captured) ? fitTranscript(redactJson(captured, owner))?.transcript : undefined;
       if (!transcript) return;
       // Written through the reconcile transaction itself: a separate
       // connection would deadlock on the session row lock (FOR UPDATE).
@@ -497,10 +498,18 @@ export class Sessions {
             }
           }
         } catch (failure) {
-          error = "Falha ao consultar ou provisionar o executor. Nova tentativa automática.";
-          failureCode = classifyFailure({ message: failure instanceof Error ? failure.message : String(failure) });
+          if (failure instanceof EnvironmentSettingsUnreadableError) {
+            // Retrying cannot decrypt them; the person has to act before this session can start.
+            state = "stopped";
+            uid = null;
+            error = failure.message;
+            failureCode = "credential";
+          } else {
+            error = "Falha ao consultar ou provisionar o executor. Nova tentativa automática.";
+            failureCode = classifyFailure({ message: failure instanceof Error ? failure.message : String(failure) });
+          }
         }
-        if (error) error = redactSecrets(error);
+        if (error) error = redactSecrets(error, owner_id);
         await tx`UPDATE harness_sessions SET state = ${state}, pod_uid = ${uid}, last_error = ${error}, failure_code = ${failureCode}
           WHERE id = ${id}`;
       });

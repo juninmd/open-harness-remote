@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
 import type { SQL } from "bun";
+import { registerOwnerSecretSource, resetSecretCache } from "./utils/secret-redactor";
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 const RESERVED_ENV_NAMES = new Set([
@@ -24,6 +25,20 @@ const MAX_EGRESS_NOTE = 160;
 const MAX_EGRESS_PORTS = 16;
 
 export class EnvironmentSettingsInputError extends Error {}
+
+/** Stored variables exist but cannot be decrypted; starting a session without them would hide the loss. */
+export class EnvironmentSettingsUnreadableError extends Error {
+  constructor() {
+    super("Não foi possível ler as variáveis de ambiente salvas; a chave HARNESS_AUTH_SECRET pode ter mudado. Abra Ambiente, informe as variáveis de novo e retome a sessão.");
+  }
+}
+
+/** The settings changed after the person opened the page; saving would undo that change. */
+export class EnvironmentSettingsStaleError extends Error {
+  constructor() {
+    super("As configurações do ambiente mudaram depois que esta página foi aberta. Recarregue a página e repita a alteração.");
+  }
+}
 
 export interface StoredEnvVar {
   name: string;
@@ -72,6 +87,7 @@ export interface EnvironmentSettingsView {
   networkPolicyYaml: string;
   egressSync: EgressSyncStatus;
   encryptionEnabled: boolean;
+  envVarsUnreadable: boolean;
   updatedAt: string | null;
 }
 
@@ -85,6 +101,8 @@ export interface EnvVarUpdateInput {
 export interface EnvironmentSettingsUpdate {
   envVars?: EnvVarUpdateInput[];
   egressAllowlist?: Array<{ target: string; ports?: number[] | string; note?: string }>;
+  /** `updatedAt` of the settings being edited (`null` when nothing was saved yet). */
+  basedOn?: string | null;
 }
 
 export interface StoredEnvironmentSettings {
@@ -96,6 +114,8 @@ export interface StoredEnvironmentSettings {
 export interface EnvironmentSettingsStore {
   read(environmentId: string, ownerId: string): Promise<StoredEnvironmentSettings | null>;
   save(environmentId: string, ownerId: string, value: { envVarsEncrypted: string; egressAllowlist: EgressRule[] }): Promise<string>;
+  /** Encrypted variables of every owner, read once at startup to know what to redact. */
+  listEncrypted?(environmentId: string): Promise<{ ownerId: string; encrypted: string }[]>;
 }
 
 function cipherKey(secret: string): Buffer {
@@ -136,6 +156,26 @@ export function decryptEnvVars(encoded: string, secret: string): StoredEnvVar[] 
 function isReservedEnvName(name: string): boolean {
   if (RESERVED_ENV_NAMES.has(name)) return true;
   return RESERVED_ENV_PREFIXES.some(prefix => name.startsWith(prefix));
+}
+
+export function parseEnvName(raw: unknown): string {
+  const name = typeof raw === "string" ? raw.trim() : "";
+  if (!ENV_NAME.test(name)) {
+    throw new EnvironmentSettingsInputError(`Nome de variável inválido: "${name || "(vazio)"}". Use letras, números e "_" (começando com letra ou "_").`);
+  }
+  if (isReservedEnvName(name)) {
+    throw new EnvironmentSettingsInputError(`A variável "${name}" é reservada pelo Harness Remote e não pode ser sobrescrita.`);
+  }
+  return name;
+}
+
+function checkEnvValue(name: string, value: string): void {
+  if (value.length > MAX_ENV_VALUE) {
+    throw new EnvironmentSettingsInputError(`O valor de "${name}" excede ${MAX_ENV_VALUE} caracteres.`);
+  }
+  if (value.includes("\0")) {
+    throw new EnvironmentSettingsInputError(`O valor de "${name}" não pode conter bytes nulos.`);
+  }
 }
 
 function isValidIpv4Target(target: string): { valid: boolean; blocked: boolean; cidr: string | null } {
@@ -179,6 +219,10 @@ export function validateEnvironmentSettingsUpdate(input: unknown): EnvironmentSe
   }
   const body = input as Record<string, unknown>;
   const update: EnvironmentSettingsUpdate = {};
+  if (body.basedOn !== undefined) {
+    if (body.basedOn !== null && typeof body.basedOn !== "string") throw new EnvironmentSettingsInputError("Versão das configurações do ambiente inválida.");
+    update.basedOn = body.basedOn;
+  }
 
   if (body.envVars !== undefined) {
     if (!Array.isArray(body.envVars)) {
@@ -194,13 +238,7 @@ export function validateEnvironmentSettingsUpdate(input: unknown): EnvironmentSe
         throw new EnvironmentSettingsInputError("Cada variável de ambiente deve ser um objeto válido.");
       }
       const item = raw as Record<string, unknown>;
-      const name = typeof item.name === "string" ? item.name.trim() : "";
-      if (!ENV_NAME.test(name)) {
-        throw new EnvironmentSettingsInputError(`Nome de variável inválido: "${name || "(vazio)"}". Use letras, números e "_" (começando com letra ou "_").`);
-      }
-      if (isReservedEnvName(name)) {
-        throw new EnvironmentSettingsInputError(`A variável "${name}" é reservada pelo Harness Remote e não pode ser sobrescrita.`);
-      }
+      const name = parseEnvName(item.name);
       if (seen.has(name)) {
         throw new EnvironmentSettingsInputError(`A variável "${name}" foi informada mais de uma vez.`);
       }
@@ -208,14 +246,7 @@ export function validateEnvironmentSettingsUpdate(input: unknown): EnvironmentSe
       const secret = item.secret === true;
       const keepExisting = item.keepExisting === true;
       const value = item.value === undefined ? undefined : String(item.value);
-      if (value !== undefined) {
-        if (value.length > MAX_ENV_VALUE) {
-          throw new EnvironmentSettingsInputError(`O valor de "${name}" excede ${MAX_ENV_VALUE} caracteres.`);
-        }
-        if (value.includes("\0")) {
-          throw new EnvironmentSettingsInputError(`O valor de "${name}" não pode conter bytes nulos.`);
-        }
-      }
+      if (value !== undefined) checkEnvValue(name, value);
       vars.push({ name, value, secret, keepExisting });
     }
     update.envVars = vars;
@@ -449,6 +480,12 @@ export class SqlEnvironmentSettingsStore implements EnvironmentSettingsStore {
     };
   }
 
+  async listEncrypted(environmentId: string): Promise<{ ownerId: string; encrypted: string }[]> {
+    return this.db<{ ownerId: string; encrypted: string }[]>`
+      SELECT owner_id AS "ownerId", env_vars_encrypted AS encrypted FROM harness_environment_settings
+      WHERE environment_id = ${environmentId} AND env_vars_encrypted <> ''`;
+  }
+
   async save(environmentId: string, ownerId: string, value: { envVarsEncrypted: string; egressAllowlist: EgressRule[] }): Promise<string> {
     const [row] = await this.db<{ updated_at: string | Date }[]>`
       INSERT INTO harness_environment_settings (environment_id, owner_id, env_vars_encrypted, egress_allowlist, updated_at)
@@ -466,6 +503,9 @@ export class SqlEnvironmentSettingsStore implements EnvironmentSettingsStore {
 export class EnvironmentSettings {
   private readonly encryptionEnabled: boolean;
   private readonly lastSync = new Map<string, EgressSyncStatus>();
+  /** Secret values seen by owner, replaced ones included: older transcripts still carry them. */
+  private readonly knownSecrets = new Map<string, Set<string>>();
+  private readonly writes = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly store: EnvironmentSettingsStore,
@@ -475,13 +515,49 @@ export class EnvironmentSettings {
     private readonly egressApplier?: EgressPolicyApplier,
   ) {
     this.encryptionEnabled = Buffer.byteLength(secret) >= 32;
+    registerOwnerSecretSource(owner => this.knownSecrets.get(owner) ?? []);
   }
 
-  private readVars(stored: StoredEnvironmentSettings | null): StoredEnvVar[] {
-    if (!stored?.envVarsEncrypted) return [];
-    if (!this.encryptionEnabled) return [];
-    try { return decryptEnvVars(stored.envVarsEncrypted, this.secret); }
-    catch { return []; }
+  private decrypt(ownerId: string, encoded: string): StoredEnvVar[] {
+    if (!encoded) return [];
+    let vars: StoredEnvVar[];
+    try { vars = decryptEnvVars(encoded, this.secret); }
+    catch { throw new EnvironmentSettingsUnreadableError(); }
+    this.remember(ownerId, vars);
+    return vars;
+  }
+
+  private remember(ownerId: string, vars: StoredEnvVar[]): void {
+    const known = this.knownSecrets.get(ownerId) ?? new Set<string>();
+    const fresh = vars.filter(item => item.secret && item.value && !known.has(item.value));
+    if (!fresh.length) return;
+    for (const item of fresh) known.add(item.value);
+    this.knownSecrets.set(ownerId, known);
+    resetSecretCache();
+  }
+
+  /** Stored variables, or `undefined` when they exist and cannot be decrypted. */
+  private tryDecrypt(ownerId: string, encoded: string): StoredEnvVar[] | undefined {
+    try { return this.decrypt(ownerId, encoded); }
+    catch (failure) {
+      if (failure instanceof EnvironmentSettingsUnreadableError) return undefined;
+      throw failure;
+    }
+  }
+
+  /** Teaches the redactor every stored secret before the first transcript is served. Returns how many owners are unreadable. */
+  async loadSecrets(): Promise<number> {
+    const rows = await this.store.listEncrypted?.(this.environmentId) ?? [];
+    return rows.filter(row => this.tryDecrypt(row.ownerId, row.encrypted) === undefined).length;
+  }
+
+  /** The row is read, changed and written back, so writers of the same owner take turns. */
+  private exclusive<T>(ownerId: string, work: () => Promise<T>): Promise<T> {
+    const run = (this.writes.get(ownerId) ?? Promise.resolve()).then(work, work);
+    const settled = run.then(() => {}, () => {});
+    this.writes.set(ownerId, settled);
+    void settled.then(() => { if (this.writes.get(ownerId) === settled) this.writes.delete(ownerId); });
+    return run;
   }
 
   private defaultSyncStatus(ownerId: string, rules: EgressRule[]): EgressSyncStatus {
@@ -533,12 +609,9 @@ export class EnvironmentSettings {
     }
   }
 
-  async publicView(ownerId: string): Promise<EnvironmentSettingsView> {
-    const stored = await this.store.read(this.environmentId, ownerId);
-    const vars = this.readVars(stored);
-    const egressAllowlist = stored?.egressAllowlist ?? [];
+  private view(vars: StoredEnvVar[] | undefined, egressAllowlist: EgressRule[], egressSync: EgressSyncStatus, updatedAt: string | null): EnvironmentSettingsView {
     return {
-      envVars: vars.map(item => ({
+      envVars: (vars ?? []).map(item => ({
         name: item.name,
         ...(item.secret ? {} : { value: item.value }),
         secret: item.secret,
@@ -546,38 +619,60 @@ export class EnvironmentSettings {
       })),
       egressAllowlist,
       networkPolicyYaml: renderEgressNetworkPolicy(this.namespace, egressAllowlist),
-      egressSync: this.defaultSyncStatus(ownerId, egressAllowlist),
+      egressSync,
       encryptionEnabled: this.encryptionEnabled,
-      updatedAt: stored?.updatedAt ?? null,
+      envVarsUnreadable: vars === undefined,
+      updatedAt,
     };
   }
 
-  async update(ownerId: string, input: EnvironmentSettingsUpdate): Promise<EnvironmentSettingsView> {
+  async publicView(ownerId: string): Promise<EnvironmentSettingsView> {
     const stored = await this.store.read(this.environmentId, ownerId);
-    const existingVars = this.readVars(stored);
-    const existingByName = new Map(existingVars.map(item => [item.name, item]));
+    const egressAllowlist = stored?.egressAllowlist ?? [];
+    return this.view(this.tryDecrypt(ownerId, stored?.envVarsEncrypted ?? ""), egressAllowlist, this.defaultSyncStatus(ownerId, egressAllowlist), stored?.updatedAt ?? null);
+  }
 
-    let nextVars = existingVars;
-    if (input.envVars !== undefined) {
-      if (input.envVars.length > 0 && !this.encryptionEnabled) {
-        throw new EnvironmentSettingsInputError("Para salvar variáveis de ambiente, configure HARNESS_AUTH_SECRET com pelo menos 32 bytes.");
-      }
-      const resolved: StoredEnvVar[] = [];
-      for (const item of input.envVars) {
-        const previous = existingByName.get(item.name);
-        const secret = item.secret === true;
-        if (item.keepExisting && previous) {
-          resolved.push({ name: item.name, value: previous.value, secret });
-          continue;
-        }
-        if (secret && (item.value === undefined || item.value === "") && previous?.secret) {
-          resolved.push({ name: item.name, value: previous.value, secret: true });
-          continue;
-        }
-        resolved.push({ name: item.name, value: item.value ?? "", secret });
-      }
-      nextVars = resolved;
+  update(ownerId: string, input: EnvironmentSettingsUpdate): Promise<EnvironmentSettingsView> {
+    return this.exclusive(ownerId, () => this.write(ownerId, input));
+  }
+
+  /** Adds or replaces one secret variable, keeping every other one. */
+  async setSecret(ownerId: string, rawName: string, value: string): Promise<void> {
+    const name = parseEnvName(rawName);
+    if (!value) throw new EnvironmentSettingsInputError(`Informe o valor de "${name}".`);
+    checkEnvValue(name, value);
+    await this.exclusive(ownerId, async () => {
+      const stored = await this.store.read(this.environmentId, ownerId);
+      const others = this.decrypt(ownerId, stored?.envVarsEncrypted ?? "").filter(item => item.name !== name);
+      if (others.length >= MAX_ENV_VARS) throw new EnvironmentSettingsInputError(`Informe no máximo ${MAX_ENV_VARS} variáveis de ambiente.`);
+      const envVars = [...others.map(item => ({ name: item.name, secret: item.secret, keepExisting: true })), { name, value, secret: true }];
+      await this.write(ownerId, { envVars });
+    });
+  }
+
+  private resolveVars(items: EnvVarUpdateInput[], existing: StoredEnvVar[]): StoredEnvVar[] {
+    if (items.length > 0 && !this.encryptionEnabled) {
+      throw new EnvironmentSettingsInputError("Para salvar variáveis de ambiente, configure HARNESS_AUTH_SECRET com pelo menos 32 bytes.");
     }
+    const existingByName = new Map(existing.map(item => [item.name, item]));
+    return items.map(item => {
+      const previous = existingByName.get(item.name);
+      const secret = item.secret === true;
+      const blankSecret = secret && !item.value && previous?.secret;
+      if (previous && (item.keepExisting || blankSecret)) return { name: item.name, value: previous.value, secret };
+      if (item.keepExisting && !item.value) {
+        throw new EnvironmentSettingsInputError(`Informe o valor de "${item.name}": não há valor salvo para manter.`);
+      }
+      return { name: item.name, value: item.value ?? "", secret };
+    });
+  }
+
+  private async write(ownerId: string, input: EnvironmentSettingsUpdate): Promise<EnvironmentSettingsView> {
+    const stored = await this.store.read(this.environmentId, ownerId);
+    if (input.basedOn !== undefined && input.basedOn !== (stored?.updatedAt ?? null)) throw new EnvironmentSettingsStaleError();
+    const existing = this.tryDecrypt(ownerId, stored?.envVarsEncrypted ?? "");
+    const vars = input.envVars === undefined ? existing : this.resolveVars(input.envVars, existing ?? []);
+    if (vars) this.remember(ownerId, vars);
 
     const nextEgress: EgressRule[] = input.egressAllowlist !== undefined
       ? input.egressAllowlist.map(rule => ({
@@ -587,31 +682,16 @@ export class EnvironmentSettings {
         }))
       : (stored?.egressAllowlist ?? []);
 
-    const envVarsEncrypted = nextVars.length ? encryptEnvVars(nextVars, this.secret) : "";
-    const updatedAt = await this.store.save(this.environmentId, ownerId, {
-      envVarsEncrypted,
-      egressAllowlist: nextEgress,
-    });
-    const egressSync = await this.syncEgress(ownerId, nextEgress);
-
-    return {
-      envVars: nextVars.map(item => ({
-        name: item.name,
-        ...(item.secret ? {} : { value: item.value }),
-        secret: item.secret,
-        configured: true,
-      })),
-      egressAllowlist: nextEgress,
-      networkPolicyYaml: renderEgressNetworkPolicy(this.namespace, nextEgress),
-      egressSync,
-      encryptionEnabled: this.encryptionEnabled,
-      updatedAt,
-    };
+    // Variables this request does not mention keep their stored bytes, readable or not.
+    const envVarsEncrypted = input.envVars === undefined ? stored?.envVarsEncrypted ?? ""
+      : vars?.length ? encryptEnvVars(vars, this.secret) : "";
+    const updatedAt = await this.store.save(this.environmentId, ownerId, { envVarsEncrypted, egressAllowlist: nextEgress });
+    return this.view(vars, nextEgress, await this.syncEgress(ownerId, nextEgress), updatedAt);
   }
 
   async runtimeEnv(ownerId: string): Promise<Record<string, string>> {
     const stored = await this.store.read(this.environmentId, ownerId);
-    const vars = this.readVars(stored);
+    const vars = this.decrypt(ownerId, stored?.envVarsEncrypted ?? "");
     const env: Record<string, string> = {};
     for (const item of vars) {
       if (!isReservedEnvName(item.name)) env[item.name] = item.value;

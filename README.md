@@ -93,11 +93,12 @@ flowchart LR
 | `HARNESS_PUBLIC_URL` | URL HTTPS pública (necessária para OAuth e acesso remoto). |
 | `HARNESS_AUTH_SECRET` | 32+ bytes; assina sessões e cifra as chaves dos providers no PostgreSQL. |
 | `HARNESS_ALLOWED_ACCOUNTS`, `HARNESS_GITHUB_CLIENT_ID/SECRET` | Allowlist e OAuth GitHub (Google é opcional). |
-| `HARNESS_INTERNAL_URL` | Origem do manager dentro do cluster; habilita a tool `create_pull_request` do agente. |
+| `HARNESS_INTERNAL_URL` | Origem do manager dentro do cluster; habilita as tools `create_pull_request`, `publish_artifact` e `request_secret` do agente. |
 | `HARNESS_PREVIEW_DOMAIN` | Domínio wildcard da prévia web (exige DNS, TLS e Ingress). |
 | `HARNESS_ENABLE_TERMINAL=1` | Libera a TUI e o shell da sessão no navegador. |
 | `HARNESS_ENABLE_VSCODE=1` | Libera o VS Code no navegador quando `code-server` está na imagem do executor. |
 | `HARNESS_PUSH_ENABLED=0`, `HARNESS_PUSH_VAPID_PUBLIC/PRIVATE` | Desliga as notificações push ou usa chaves VAPID próprias (por padrão o par é gerado e cifrado no PostgreSQL). |
+| `HARNESS_ROUTINE_MAX_FAILURES` | Falhas seguidas que pausam uma rotina (padrão 3). |
 | `HARNESS_METRICS_TOKEN`, `HARNESS_MCP_POLICY` | Token de 32+ bytes para `GET /metrics` e política do marketplace MCP (`open` ou `curated`). |
 | `HARNESS_API_TOKEN`, `HARNESS_DEV_NO_AUTH` | Apenas homologação/desenvolvimento local. **Nunca em produção.** |
 
@@ -125,11 +126,11 @@ O ambiente de homologação sobe o manager, PostgreSQL, runner OpenCode real e u
 ```sh
 minikube start --driver=docker --cpus=6 --memory=8192 --disk-size=30g
 docker build -t harness-remote:dev .
-docker pull alpine:3.22 postgres:17-alpine ghcr.io/juninmd/open-harness-remote-runner:2.4.5-tools4
+docker pull alpine:3.22 postgres:17-alpine ghcr.io/juninmd/open-harness-remote-runner:2.4.5-tools5
 minikube image load harness-remote:dev
 minikube image load alpine:3.22
 minikube image load postgres:17-alpine
-minikube image load ghcr.io/juninmd/open-harness-remote-runner:2.4.5-tools4
+minikube image load ghcr.io/juninmd/open-harness-remote-runner:2.4.5-tools5
 kubectl apply -f deploy/minikube.yaml
 kubectl apply -f deploy/mock-llm.yaml
 kubectl -n harness-system rollout status deploy/harness-remote

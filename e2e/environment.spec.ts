@@ -43,6 +43,7 @@ test("tela de configurações do ambiente lista, adiciona e salva variáveis e e
       syncedAt: "2026-12-24T19:00:00.000Z",
     },
     encryptionEnabled: true,
+    envVarsUnreadable: false,
     updatedAt: "2026-12-24T19:00:00.000Z",
   };
 

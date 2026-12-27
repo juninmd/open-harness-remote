@@ -131,6 +131,6 @@ jobs:
           context: .
           file: deploy/runner.Dockerfile
           push: true
-          tags: ghcr.io/${{ github.repository }}-runner:2.4.5-tools4
+          tags: ghcr.io/${{ github.repository }}-runner:2.4.5-tools5
           cache-from: type=gha,scope=harness-opencode
           cache-to: type=gha,scope=harness-opencode,mode=max

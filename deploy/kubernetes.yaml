@@ -252,7 +252,7 @@ spec:
             - name: HARNESS_ENABLE_TERMINAL
               value: "1"
             - name: HARNESS_RUNNER_IMAGE
-              value: ghcr.io/juninmd/open-harness-remote-runner:2.4.5-tools4
+              value: ghcr.io/juninmd/open-harness-remote-runner:2.4.5-tools5
             - name: HARNESS_STORAGE_CLASS
               value: local-path
             - name: PORT

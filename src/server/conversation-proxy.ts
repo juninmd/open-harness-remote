@@ -69,7 +69,7 @@ export function compactionSettings(entries: unknown): { auto: boolean; buffer: n
       || typeof buffer === "string" && /^[1-9]\d?(\.\d+)?%$/.test(buffer) ? buffer : null };
 }
 
-export function filterEvents(body: ReadableStream<Uint8Array>, id: string) {
+export function filterEvents(body: ReadableStream<Uint8Array>, id: string, owner?: string | null) {
   let pending = "";
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
@@ -80,7 +80,7 @@ export function filterEvents(body: ReadableStream<Uint8Array>, id: string) {
       while (end) {
         const frame = pending.slice(0, end.index);
         pending = pending.slice(end.index + end[0].length);
-        if (visibleEvent(frame, id)) controller.enqueue(encoder.encode(redactSecrets(frame) + "\n\n"));
+        if (visibleEvent(frame, id)) controller.enqueue(encoder.encode(redactSecrets(frame, owner) + "\n\n"));
         end = /\r?\n\r?\n/.exec(pending);
       }
       if (pending.length > 262144) controller.error(new Error("OpenCode event exceeded the buffer"));
@@ -89,7 +89,7 @@ export function filterEvents(body: ReadableStream<Uint8Array>, id: string) {
       pending += decoder.decode();
       // SSE permits the final event to end at EOF without a blank-line delimiter.
       // Keep the same session filter for this last partial frame.
-      if (pending && visibleEvent(pending, id)) controller.enqueue(encoder.encode(redactSecrets(pending)));
+      if (pending && visibleEvent(pending, id)) controller.enqueue(encoder.encode(redactSecrets(pending, owner)));
     },
   }));
 }

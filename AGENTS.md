@@ -45,6 +45,9 @@ Done = `check` clean, tests green, `build:web` green. Tests marked `skipIf(!HARN
 | Session artifacts, versions, sandboxed viewer, MCP publish tool | `src/server/artifacts.ts`, `src/web/pages/session/ArtifactPane.tsx`, `deploy/harness-mcp.ts`, `migrations/024_session_artifacts.sql` + `test/artifacts.test.ts` |
 | PR automation: CI logs, AI review, retry state | `src/server/pr-automation.ts`, `src/server/ci-failure.ts`, `src/server/pr-review-ai.ts`, `src/server/pr-automation-state.ts` + `test/pr-automation.test.ts` |
 | Daily token limit that pauses automatic work | `src/server/token-budget.ts`, `src/web/pages/settings/TokenBudget.tsx` + `test/token-budget.test.ts` |
+| Routine runs, limits, pause after failures | `src/server/routine-supervisor.ts`, `src/server/routine-runs.ts` + `test/routine-supervisor.test.ts` |
+| Agent asking for a secret | `src/server/secret-requests.ts`, `src/server/environment-settings.ts`, `src/web/pages/session/SecretRequestCards.tsx` + `test/secret-requests.test.ts` |
+| MCP connection test | `src/server/mcp-health.ts`, `src/web/pages/settings/McpHealth.tsx` + `test/mcp-health.test.ts` |
 | Security headers, rate limits, deletion-safe logging | `src/server/security/headers.ts` + `src/server/security/rate-limit.ts` |
 | App router, lazy pages, polling, selects | `src/web/App.tsx`, `src/web/app/ChoiceSelect.tsx` |
 | Styles, layers, Sonido bindings, PWA shell | `src/web/styles.css`, `src/web/sonido-styles.ts`, `src/web/index.html`, `src/web/public/sw.js` |

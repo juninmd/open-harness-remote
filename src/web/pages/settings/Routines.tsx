@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import type { RoutineRun } from "../../../server/routine-runs";
 import type { Routine, RoutinePriority } from "../../../server/routines";
 import type { RoutineTemplate } from "../../../server/routine-templates";
 import { api, errorMessage, postJson } from "../../app/api";
 import { ChoiceSelect } from "../../app/ChoiceSelect";
-import { plural, relativeTime, repoLabel } from "../../app/format";
+import { plural, repoLabel } from "../../app/format";
 import { Icon } from "../../app/Icon";
 import { loadRepositories, type RepositoryGroups } from "../../app/repositories";
+import { whenLabel } from "./helpers";
+import { RoutineHistory } from "./RoutineHistory";
+import { DEFAULT_LIMITS, limitsPayload, limitsSummary, RoutineLimitFields, RoutineLimitsEditor } from "./RoutineLimits";
 
 const PRIORITIES: RoutinePriority[] = ["none", "low", "medium", "high", "urgent"];
 const PRIORITY_LABEL: Record<RoutinePriority, string> = {
@@ -16,22 +20,10 @@ const PRIORITY_LABEL: Record<RoutinePriority, string> = {
   urgent: "Urgente",
 };
 
-function formatWhen(value: string | null): string {
-  if (!value) return "—";
-  const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp)) return "—";
-  return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(timestamp);
-}
-
-function whenLabel(value: string | null): string {
-  if (!value) return "—";
-  const relative = relativeTime(value);
-  return relative ? `${formatWhen(value)} (${relative})` : formatWhen(value);
-}
-
 /** Scheduled routines, built-in maintenance recipes and recent run history. */
 export function RoutinesSection() {
   const [routines, setRoutines] = useState<Routine[]>([]);
+  const [runs, setRuns] = useState<RoutineRun[]>([]);
   const [templates, setTemplates] = useState<RoutineTemplate[]>([]);
   const [repositories, setRepositories] = useState<RepositoryGroups>({ choices: [], status: "Carregando repositórios…", connectGithub: false });
   const [loading, setLoading] = useState(true);
@@ -45,14 +37,18 @@ export function RoutinesSection() {
   const [prompt, setPrompt] = useState("");
   const [openPr, setOpenPr] = useState(true);
   const [priority, setPriority] = useState<RoutinePriority>("none");
+  const [limits, setLimits] = useState(DEFAULT_LIMITS);
+  const [editingLimits, setEditingLimits] = useState("");
 
   const load = useCallback(async () => {
     try {
-      const [routineList, templateResult] = await Promise.all([
+      const [routineList, runList, templateResult] = await Promise.all([
         api<Routine[]>("/api/routines", { cache: "no-store" }),
+        api<{ runs?: RoutineRun[] }>("/api/routines/runs", { cache: "no-store" }),
         api<{ templates?: RoutineTemplate[] }>("/api/routines/templates", { cache: "no-store" }),
       ]);
       setRoutines(Array.isArray(routineList) ? routineList : []);
+      setRuns(runList.runs ?? []);
       setTemplates(templateResult.templates ?? []);
       setError("");
     } catch (failure) {
@@ -69,11 +65,6 @@ export function RoutinesSection() {
     return () => { cancelled = true; };
   }, []);
 
-  const recentRuns = useMemo(() => routines
-    .filter(routine => routine.lastRunAt)
-    .sort((a, b) => Date.parse(b.lastRunAt!) - Date.parse(a.lastRunAt!))
-    .slice(0, 5), [routines]);
-
   const resetForm = () => {
     setRepository("");
     setTitle("");
@@ -81,6 +72,7 @@ export function RoutinesSection() {
     setPrompt("");
     setOpenPr(true);
     setPriority("none");
+    setLimits(DEFAULT_LIMITS);
   };
 
   const useTemplate = (template: RoutineTemplate) => {
@@ -106,6 +98,7 @@ export function RoutinesSection() {
         prompt: prompt.trim(),
         openPr,
         priority,
+        ...limitsPayload(limits),
       });
       setStatus(`Rotina “${title.trim()}” criada.`);
       resetForm();
@@ -195,17 +188,27 @@ export function RoutinesSection() {
           <article key={routine.id} className="catalog-item" data-routine-id={routine.id}>
             <div>
               <strong>{routine.title}</strong>
-              <small>{repoLabel(routine.repositoryUrl)} · cron <code>{routine.cronExpression}</code> · {routine.openPr ? "abre PR ao final" : "sem PR"} · prioridade {PRIORITY_LABEL[routine.priority]}</small>
+              <small>{repoLabel(routine.repositoryUrl)} · cron <code>{routine.cronExpression}</code> · {routine.openPr ? "abre PR ao final" : "sem PR"} · prioridade {PRIORITY_LABEL[routine.priority]} · {limitsSummary(routine)}</small>
               <small className="catalog-meta">
                 <span className={`routine-status${routine.enabled ? "" : " is-paused"}`}>{routine.enabled ? "Ativa" : "Pausada"}</span>
                 {` · Próxima: ${routine.enabled ? whenLabel(routine.nextRunAt) : "—"} · Última: ${routine.lastRunAt ? whenLabel(routine.lastRunAt) : "nunca"}`}
+                {routine.enabled && routine.consecutiveFailures > 0 && ` · ${plural(routine.consecutiveFailures, "falha seguida", "falhas seguidas")}`}
               </small>
+              {!routine.enabled && routine.disabledReason && <small className="routine-error">{routine.disabledReason}</small>}
             </div>
             <div className="catalog-actions">
               <button type="button" className="quiet" disabled={busy} onClick={() => void runNow(routine)}>Rodar agora</button>
               <button type="button" className="quiet" disabled={busy} onClick={() => void toggle(routine)}>{routine.enabled ? "Pausar" : "Ativar"}</button>
+              <button type="button" className="quiet" disabled={busy} aria-expanded={editingLimits === routine.id} onClick={() => setEditingLimits(current => current === routine.id ? "" : routine.id)}>Limites</button>
               <button type="button" className="quiet" disabled={busy} onClick={() => void remove(routine)}>Excluir</button>
             </div>
+            {editingLimits === routine.id && (
+              <RoutineLimitsEditor
+                routine={routine}
+                onCancel={() => setEditingLimits("")}
+                onSaved={() => { setEditingLimits(""); setStatus(`Limites de “${routine.title}” salvos.`); void load(); }}
+              />
+            )}
           </article>
         ))}
       </div>
@@ -247,6 +250,8 @@ export function RoutinesSection() {
           <input id="routine-open-pr" type="checkbox" checked={openPr} onChange={event => setOpenPr(event.target.checked)} />
           Abrir pull request ao final
         </label>
+        <RoutineLimitFields idPrefix="routine" draft={limits} onChange={setLimits} />
+        <small>Ao atingir um limite, a sessão para sem publicar e a execução conta como falha. Depois de falhas seguidas a rotina é pausada e você é avisado.</small>
         <small>Sem PR, a branch fica preservada na sessão sem push. Use crons como <code>0 9 * * 1-5</code> (dias úteis às 9h).</small>
         <div className="catalog-search">
           <button id="routine-save" type="button" className="button primary small" disabled={!canSave} onClick={() => void create()}>
@@ -257,18 +262,8 @@ export function RoutinesSection() {
       </div>
 
       <h3>Execuções recentes</h3>
-      <p>Últimos disparos registrados, do mais recente para o mais antigo.</p>
-      <div id="routine-history" className="catalog-list" aria-label="Execuções recentes das rotinas">
-        {recentRuns.length === 0 && <p className="provider-status">Nenhuma execução registrada ainda.</p>}
-        {recentRuns.map(routine => (
-          <article key={routine.id} className="catalog-item">
-            <div>
-              <strong>{routine.title}</strong>
-              <small className="catalog-meta">{`${whenLabel(routine.lastRunAt)} · ${repoLabel(routine.repositoryUrl)} · ${routine.openPr ? "abre PR" : "sem PR"}`}</small>
-            </div>
-          </article>
-        ))}
-      </div>
+      <p>Últimos disparos e como cada um terminou, do mais recente para o mais antigo.</p>
+      <RoutineHistory runs={runs} />
     </section>
   );
 }

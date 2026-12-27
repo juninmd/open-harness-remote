@@ -17,7 +17,7 @@ import { GithubApp } from "./github-app";
 import { Kubernetes } from "./kubernetes";
 import { OpenCode } from "./opencode";
 import { ProviderConfigurationError, ProviderRequestError, ProviderSettings, ProviderSettingsInputError, validateProviderUpdate } from "./providers";
-import { EnvironmentSettings, EnvironmentSettingsInputError, SqlEnvironmentSettingsStore, validateEnvironmentSettingsUpdate } from "./environment-settings";
+import { EnvironmentSettings, EnvironmentSettingsInputError, EnvironmentSettingsStaleError, EnvironmentSettingsUnreadableError, SqlEnvironmentSettingsStore, validateEnvironmentSettingsUpdate } from "./environment-settings";
 import { SKILL_TOPICS, marketplaceHttpError, mergeSkillResults, parseMcpCatalog, parsePluginCatalog, parseSkillCatalog, type McpCatalogEntry, type PluginCatalogEntry, type SkillCatalogEntry } from "./catalogs";
 import { SessionError, Sessions } from "./sessions";
 import { answerProblem, parseQuestionAnswers } from "../shared/questions";
@@ -25,7 +25,7 @@ import { MemoryError, Memories, SqlMemoryStore } from "./memories";
 import { parseTurnInput, PgTurnStore, SessionTurns } from "./session-turns";
 import { isTerminalMode, isTerminalSize, terminalSockets, type SessionSocket } from "./terminal";
 import { PushService, SessionWatcher, parseSubscriptionInput } from "./push";
-import { PullRequestProcessor, PullRequestRequests, callbackToken, handleInternalPullRequest } from "./pr-requests";
+import { PullRequestProcessor, PullRequestRequests, handleInternalPullRequest } from "./pr-requests";
 import { ArtifactStore, artifactContentSecurityPolicy, buildArtifactSrcdoc, handleInternalArtifact, isValidArtifactSlug, parseArtifactVersion } from "./artifacts";
 import { parsePullRequestInput, pullRequestOpener } from "./pull-request-flow";
 import { ValidationStore } from "./validation-store";
@@ -50,6 +50,11 @@ import { ClosedPullRequests, pollablePullRequests, publishRefusal } from "./clos
 import { ConflictResolver } from "./conflict-resolver";
 import { Routines, parseRoutineCreate, parseRoutinePatch, type Routine } from "./routines";
 import { ROUTINE_TEMPLATES } from "./routine-templates";
+import { callbackToken } from "./internal-callback";
+import { checkMcpServers } from "./mcp-health";
+import { handleInternalSecretRequest, parseSecretAnswer, SecretRequests, SecretRequestStore } from "./secret-requests";
+import { RoutineRuns } from "./routine-runs";
+import { RoutineSupervisor } from "./routine-supervisor";
 import { RoutineRunner } from "./routine-runner";
 import { parseGitHubSlug } from "./ci-monitor";
 import { CiMetrics } from "./ci-metrics";
@@ -186,9 +191,11 @@ const environmentSettings = new EnvironmentSettings(
   process.env.HARNESS_AUTH_SECRET ?? "",
   { apply: (ownerId, rules) => executor.syncEgressPolicy(ownerId, rules) },
 );
+const unreadableSettings = await environmentSettings.loadSecrets();
+if (unreadableSettings) console.warn(`Environment settings: ${unreadableSettings} owner(s) have variables that cannot be decrypted with the current HARNESS_AUTH_SECRET.`);
 const sessions = new Sessions(db, namespace, executor, async (owner, repositoryUrl, defaultBranch, workBranch) => {
   const base = await providerSettings.runnerEnvironment(owner, repositoryUrl, defaultBranch, workBranch);
-  const customEnv = await environmentSettings.runtimeEnv(owner).catch(() => ({}));
+  const customEnv = await environmentSettings.runtimeEnv(owner);
   void environmentSettings.syncEgress(owner).catch(() => {});
   if (!base && !Object.keys(customEnv).length) return undefined;
   return { ...(base ?? {}), env: { ...customEnv, ...(base?.env ?? {}) } };
@@ -238,13 +245,14 @@ const pullRequestRequests = new PullRequestRequests(db, namespace);
 const artifacts = new ArtifactStore(db);
 const validations = new ValidationStore(db);
 const openPullRequest = pullRequestOpener({ sessions, providers: providerSettings, executor, validations });
-new PullRequestProcessor({
+const pullRequestProcessor = new PullRequestProcessor({
   requests: pullRequestRequests,
   stop: (id, owner) => sessions.change(id, "stop", owner),
   peek: async (id, owner) => openCode.peek(await sessions.get(id, owner)),
   open: openPullRequest,
   notify: (owner, payload) => push.sendToOwner(owner, payload),
-}).start();
+  finished: (id, end) => routineSupervisor.finish(id, end),
+});
 
 let reconciling = false;
 let retaining = false;
@@ -423,6 +431,12 @@ function positiveInterval(name: string, fallback: number): number {
   return Math.floor(value);
 }
 
+function boundedInteger(name: string, fallback: number, min: number, max: number): number {
+  const value = Number(process.env[name]?.trim() || fallback);
+  if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error(`${name} must be between ${min} and ${max}.`);
+  return value;
+}
+
 let reactionOverrides: ReactionsConfig = {};
 const reactionsEnv = process.env.HARNESS_PR_REACTIONS?.trim();
 if (reactionsEnv) {
@@ -433,6 +447,7 @@ if (reactionsEnv) {
 }
 
 const automationStore = new AutomationStore(db, namespace);
+const secretRequestStore = new SecretRequestStore(db, namespace);
 const routines = new Routines(db, namespace);
 const goals = new Goals(db);
 // Merged or closed PRs stop being polled by the PR automation and the conflict check.
@@ -476,7 +491,42 @@ const sessionAutomation = new SessionAutomation({
     }
   },
   notify: (owner, payload) => push.sendToOwner(owner, payload),
+  waitingForPerson: id => secretRequestStore.hasPending(id),
+  finished: (id, end) => routineSupervisor.finish(id, end),
 }, positiveInterval("HARNESS_AUTOMATION_INTERVAL_MS", 5_000));
+
+const secretRequests = new SecretRequests({
+  store: secretRequestStore,
+  settings: environmentSettings,
+  getSession: (id, owner) => sessions.get(id, owner),
+  deliver: (session, variables) => executor.setConversationEnvironment(session.id, session.pod_uid!, variables),
+  prompt: (id, owner, text) => automationStore.enqueuePrompt(id, owner, text),
+  notify: (owner, payload) => push.sendToOwner(owner, payload),
+});
+
+const routineRuns = new RoutineRuns(db, namespace, boundedInteger("HARNESS_ROUTINE_MAX_FAILURES", 3, 1, 100));
+const routineSupervisor: RoutineSupervisor = new RoutineSupervisor({
+  runs: routineRuns,
+  createSession: routine => sessions.create(crypto.randomUUID(), routine.title, routine.ownerId, {
+    url: routine.repositoryUrl,
+    defaultBranch: routine.defaultBranch,
+  }),
+  arm: async (session, routine) => {
+    await automationStore.linkRoutine(session.id, routine.ownerId, routine.id, routine.prompt);
+    await sessionAutomation.launchRoutine(session, routine, `Rotina agendada automaticamente.\n\n${routine.prompt}`);
+  },
+  stopSession: async (id, owner) => {
+    await sessions.change(id, "stop", owner);
+    void reconcile();
+  },
+  clearJobs: async id => {
+    await automationStore.clearSessionJobs(id);
+    await pullRequestRequests.clear(id);
+  },
+  liveMessages,
+  transcript: (id, owner) => sessions.readTranscript(id, owner),
+  notify: (owner, payload) => push.sendToOwner(owner, payload),
+});
 
 const notifyAutomation = async (owner: string, sessionId: string, title: string, body: string) => {
   await push.sendToOwner(owner, {
@@ -506,17 +556,19 @@ const prCandidateRows = async () => {
   });
 };
 
+async function liveMessages(id: string, owner: string): Promise<unknown[]> {
+  const response = await openCode.handle(await sessions.get(id, owner), "history");
+  const payload = await response.json() as { data?: unknown };
+  return Array.isArray(payload.data) ? payload.data : [];
+}
+
 const tokenBudget = new TokenBudget(db, (owner, notice) => push.sendToOwner(owner, {
   kind: "completed", ...notice, tag: "token-budget", url: "/settings#token-budget-settings",
 }).catch(() => {}));
 const tokenMeter = new TokenUsageMeter({
   budget: tokenBudget,
   listRunning: () => sessions.listRunning(),
-  messages: async (id, owner) => {
-    const response = await openCode.handle(await sessions.get(id, owner), "history");
-    const payload = await response.json() as { data?: unknown };
-    return Array.isArray(payload.data) ? payload.data : [];
-  },
+  messages: liveMessages,
 }, positiveInterval("HARNESS_TOKEN_USAGE_INTERVAL_MS", 60_000));
 const automationLlm = createAutomationLlmGetter(providerSettings, fetch, (owner, tokens) => {
   void tokenBudget.recordManager(owner, tokens).catch(() => console.warn("Token usage: manager call not counted"));
@@ -590,17 +642,7 @@ const conflictResolver = new ConflictResolver({
 }, 5 * 60_000);
 
 const triggerRoutine = async (routine: Routine) => {
-  const session = await sessions.create(crypto.randomUUID(), routine.title, routine.ownerId, {
-    url: routine.repositoryUrl,
-    defaultBranch: routine.defaultBranch,
-  });
-  try {
-    await automationStore.linkRoutine(session.id, routine.ownerId, routine.id, routine.prompt);
-    await sessionAutomation.launchRoutine(session, routine, `Rotina agendada automaticamente.\n\n${routine.prompt}`);
-  } catch (failure) {
-    await sessions.change(session.id, "stop", routine.ownerId).catch(() => {});
-    throw failure;
-  }
+  const session = await routineSupervisor.launch(routine);
   void audit.record(routine.ownerId, "routine.run", session.id, { routine: routine.id });
   void reconcile();
   return session;
@@ -614,11 +656,7 @@ const routineRunner = new RoutineRunner({
   onError: (routine, failure) => {
     console.warn(`Routine ${routine.id} failed: ${failure instanceof Error ? failure.message : "unknown error"}`);
   },
-}, positiveInterval("HARNESS_ROUTINE_INTERVAL_MS", 60_000), (() => {
-  const size = Number(process.env.HARNESS_ROUTINE_QUEUE_SIZE ?? "10");
-  if (!Number.isSafeInteger(size) || size < 1 || size > 1000) throw new Error("HARNESS_ROUTINE_QUEUE_SIZE must be between 1 and 1000.");
-  return size;
-})());
+}, positiveInterval("HARNESS_ROUTINE_INTERVAL_MS", 60_000), boundedInteger("HARNESS_ROUTINE_QUEUE_SIZE", 10, 1, 1000));
 
 async function goalRepository(owner: string, repository: string) {
   const slug = parseGitHubSlug(repository);
@@ -774,6 +812,7 @@ Bun.serve<SessionSocket>({
           return row ?? null;
         }, artifacts);
       }
+      if (/^\/internal\/sessions\/[^/]+\/secret-request$/.test(url.pathname)) return handleInternalSecretRequest(request, authSecret, secretRequests);
       return handleInternalPullRequest(request, authSecret, pullRequestRequests);
     }
     const previewHost = previewHostPattern?.exec(url.hostname);
@@ -1027,6 +1066,9 @@ Bun.serve<SessionSocket>({
       if (request.method === "GET" && url.pathname === "/api/routines") {
         return Response.json(await routines.list(owner), { headers: { "Cache-Control": "no-store" } });
       }
+      if (request.method === "GET" && url.pathname === "/api/routines/runs") {
+        return Response.json({ runs: await routineRuns.list(owner) }, { headers: { "Cache-Control": "no-store" } });
+      }
       if (request.method === "GET" && url.pathname === "/api/goals") {
         return Response.json(await goals.list(owner), { headers: { "Cache-Control": "no-store" } });
       }
@@ -1276,6 +1318,16 @@ Bun.serve<SessionSocket>({
           agents: session => openCode.agents(session),
         });
         return Response.json(list, { headers: { "Cache-Control": "no-store" } });
+      }
+      if (request.method === "POST" && url.pathname === "/api/settings/mcp/test") {
+        // Slow servers are what this looks for: polling and reconnecting outlast the default 10 s idle limit.
+        server.timeout(request, 120);
+        const report = await checkMcpServers({
+          running: async () => (await sessions.list(owner)).sessions.filter(session => session.state === "running" && session.pod_uid),
+          servers: session => openCode.mcpServers(session),
+          connect: (session, name) => openCode.connectMcp(session, name),
+        });
+        return Response.json(report, { headers: { "Cache-Control": "no-store" } });
       }
       if (request.method === "GET" && url.pathname === "/api/settings/agent-templates") {
         return Response.json({ templates: agentTemplates.list() }, { headers: { "Cache-Control": "no-store" } });
@@ -1552,6 +1604,22 @@ Bun.serve<SessionSocket>({
         });
         return response;
       }
+      const secretRequestRoute = /^\/api\/sessions\/([^/]+)\/secret-requests(?:\/([^/]+))?$/.exec(url.pathname);
+      if (secretRequestRoute && uuid.test(secretRequestRoute[1]!)) {
+        const [, id, requestId] = secretRequestRoute as unknown as [string, string, string | undefined];
+        if (request.method === "GET" && !requestId) {
+          return Response.json({ requests: await secretRequests.list(id, owner) }, { headers: { "Cache-Control": "no-store" } });
+        }
+        if (request.method === "POST" && requestId && uuid.test(requestId)) {
+          // Delivery goes through `kubectl exec`, and answers of the same session take turns.
+          server.timeout(request, 120);
+          const answer = parseSecretAnswer(await request.json().catch(() => null));
+          const result = await secretRequests.answer(id, owner, requestId, answer);
+          await sessions.recordActivity(id, owner);
+          void audit.record(owner, "session.secret-request", id, { name: result.name, state: result.state });
+          return Response.json(result, { headers: { "Cache-Control": "no-store" } });
+        }
+      }
       const questionAction = /^\/api\/sessions\/([^/]+)\/questions\/([^/]+)\/(reply|reject)$/.exec(url.pathname);
       if (request.method === "POST" && questionAction && uuid.test(questionAction[1])) {
         const [, id, questionId, action] = questionAction;
@@ -1770,6 +1838,7 @@ Bun.serve<SessionSocket>({
       if (error instanceof SessionError) return Response.json({ error: redactSecrets(error.message) }, { status: error.status });
       if (error instanceof LaneConfigError) return Response.json({ error: redactSecrets(error.message) }, { status: 400 });
       if (error instanceof ProviderSettingsInputError) return Response.json({ error: redactSecrets(error.message) }, { status: 400 });
+      if (error instanceof EnvironmentSettingsUnreadableError || error instanceof EnvironmentSettingsStaleError) return Response.json({ error: error.message }, { status: 409 });
       if (error instanceof EnvironmentSettingsInputError) return Response.json({ error: redactSecrets(error.message) }, { status: 400 });
       if (error instanceof ProviderRequestError) return Response.json({ error: redactSecrets(error.message) }, { status: 502 });
       if (error instanceof ProviderConfigurationError) return Response.json({ error: redactSecrets(error.message) }, { status: 503 });
@@ -1791,6 +1860,8 @@ setInterval(() => void providerSettings.checkStoredGithubTokens()
   .catch(() => console.error("GitHub token health check failed.")), 60 * 60_000);
 void retainPullRequestSessions();
 sessionAutomation.start();
+pullRequestProcessor.start();
+routineSupervisor.start();
 tokenMeter.start();
 if (process.env.HARNESS_ROUTINES !== "0") routineRunner.start();
 if (process.env.HARNESS_GOALS !== "0") goalRunner.start();

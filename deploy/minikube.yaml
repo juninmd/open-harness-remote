@@ -3,7 +3,7 @@
 #   minikube start --driver=docker --cpus=6 --memory=8192 --disk-size=30g
 #   docker build -t harness-remote:dev .
 #   minikube image load harness-remote:dev
-#   minikube image load ghcr.io/juninmd/open-harness-remote-runner:2.4.5-tools4
+#   minikube image load ghcr.io/juninmd/open-harness-remote-runner:2.4.5-tools5
 #   kubectl apply -f deploy/minikube.yaml
 #   kubectl -n harness-system rollout status deploy/harness-remote
 #   kubectl -n harness-system port-forward svc/harness-remote 8080:80
@@ -266,7 +266,7 @@ spec:
             - name: HARNESS_ENABLE_TERMINAL
               value: "1"
             - name: HARNESS_RUNNER_IMAGE
-              value: ghcr.io/juninmd/open-harness-remote-runner:2.4.5-tools4
+              value: ghcr.io/juninmd/open-harness-remote-runner:2.4.5-tools5
             # Empty: the local node already has the images loaded.
             - name: HARNESS_IMAGE_PULL_SECRET
               value: ""

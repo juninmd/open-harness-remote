@@ -16,6 +16,10 @@ const routine = (over: Partial<Routine> = {}): Routine => ({
   priority: "high",
   enabled: true,
   deadlineAt: null,
+  maxMinutes: null,
+  maxTokens: null,
+  consecutiveFailures: 0,
+  disabledReason: null,
   lastRunAt: null,
   nextRunAt: "2026-12-17T09:00:00.000Z",
   ...over,
@@ -39,6 +43,8 @@ describe("routine input validation", () => {
       priority: "none",
       enabled: true,
       deadlineAt: null,
+      maxMinutes: null,
+      maxTokens: null,
     });
     expect(parseRoutineCreate({
       title: "T", prompt: "P", repositoryUrl: "https://github.com/o/r.git", defaultBranch: "main",

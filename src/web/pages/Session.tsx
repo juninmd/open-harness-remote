@@ -10,6 +10,7 @@ import { Link, useLocation } from "../app/router";
 import { AppSidebar } from "../app/Shell";
 import { ApprovalCards } from "./session/ApprovalCards";
 import { QuestionCards } from "./session/QuestionCard";
+import { SecretRequestCards, useSecretRequests } from "./session/SecretRequestCards";
 import { dropTask, peekTask } from "../app/pending-task";
 import { Composer, type ComposerHandle } from "./session/Composer";
 import { ConversationFind } from "./session/ConversationFind";
@@ -156,7 +157,8 @@ export function Session() {
   const showError = useCallback((message: string) => setError(message), []);
 
   const { rows, permissions, questions, working, awaiting, loaded, refresh } = useSessionPolling(id, running ? "live" : archived && phase === "ready" ? "once" : "off", showError);
-  const attention = useSessionAttention({ sessionId: id, title: session?.title ?? "", loaded, working, awaiting });
+  const secrets = useSecretRequests(id, running);
+  const attention = useSessionAttention({ sessionId: id, title: session?.title ?? "", loaded, working, awaiting: awaiting || secrets.requests.length > 0 });
   useEffect(() => {
     if (!session) return;
     const base = isUntitled(session.title) ? "Harness Remote" : `${session.title} · Harness Remote`;
@@ -204,7 +206,7 @@ export function Session() {
     const box = messages.current;
     if (box && stick.current) box.scrollTop = box.scrollHeight;
     if (stick.current && minimapEntries.length) setActiveTurnIndex(minimapEntries.length - 1);
-  }, [rows, permissions, questions, awaiting, minimapEntries.length]);
+  }, [rows, permissions, questions, secrets.requests, awaiting, minimapEntries.length]);
 
   // Late growth (highlighting, images) and a shrinking viewport (approvals, keyboard) keep the end in view.
   useEffect(() => {
@@ -317,6 +319,7 @@ export function Session() {
   else if (!loaded) { tone = archived ? "archived" : "busy"; stateText = archived ? "Transcrição somente leitura" : "Sincronizando"; }
   else if (archived) { tone = "archived"; stateText = "Transcrição somente leitura"; }
   else if (awaiting) { tone = "paused"; stateText = questions.length ? "Aguardando sua resposta" : "Aguardando sua autorização"; }
+  else if (secrets.requests.length) { tone = "paused"; stateText = "Aguardando um segredo"; }
   else if (working) { tone = "live"; stateText = "Agente trabalhando"; }
   else { tone = "busy"; stateText = "Agente ocioso"; }
 
@@ -475,6 +478,9 @@ export function Session() {
               <ApprovalCards permissions={permissions} sessionId={id} hidden={archived || inactive} refresh={refresh} onError={showError} />
               <QuestionCards questions={questions} sessionId={id} hidden={archived || inactive} refresh={refresh} onError={showError} />
             </div>
+          )}
+          {running && (
+            <SecretRequestCards requests={secrets.requests} sessionId={id} refresh={secrets.refresh} onError={showError} />
           )}
           {agentPr.request && <PullRequestNotice request={agentPr.request} onRetry={() => void pullRequest.open()} />}
           {queued && !running && <QueuedNotice text={queued} onCancel={() => { dropTask(id); setQueued(""); }} />}

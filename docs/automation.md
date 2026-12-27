@@ -52,6 +52,7 @@ Uma rotina é um prompt + repositório + expressão cron de **cinco campos** (mi
 - `openPr` ligado: o manager publica a branch e abre o PR/MR ao final (`mode: create`). Se o agente também pedir o PR com `create_pull_request`, vale o pedido do agente (título, descrição e evidências de validação dele) e a rotina só para a sessão, para a branch não ser publicada duas vezes. Se o pedido do agente falhar (por exemplo, no push), a rotina não tenta de novo: a conversa mostra o erro e o botão "Abrir manualmente".
 - `openPr` desligado: a sessão apenas para e a branch fica no PVC, sem push nem PR; o pedido de PR pelo agente (`create_pull_request`) é recusado para rotinas com a opção desligada.
 - `enabled: false` mantém a rotina cadastrada sem disparar; `deadlineAt` desativa a rotina depois do prazo.
+- `maxMinutes` (5 a 1440) e `maxTokens` (a partir de 1.000) limitam cada execução; omitidos ou `null`, não há limite. Ao passar de um deles, a sessão é parada e a execução conta como falha. Os tokens são contados como no limite diário, a partir do uso já registrado, então a execução pode passar um pouco do valor.
 - `priority` (`none`, `low`, `medium`, `high`, `urgent`) ordena a fila de disparos.
 
 ```http
@@ -62,11 +63,21 @@ POST /api/routines
   "repository": "github:acme/widgets",
   "cronExpression": "0 9 * * 1-5",
   "openPr": true,
+  "maxMinutes": 60,
+  "maxTokens": 500000,
   "priority": "high"
 }
 ```
 
 Endpoints: `GET /api/routines`, `GET /api/routines/templates` (receitas de manutenção embutidas e editáveis: limpeza de código morto, triagem de testes instáveis, atualização de documentação e higiene de dependências/segurança), `PUT /api/routines/:id` (edição parcial), `PUT /api/routines/:id/schedule` (exige `cronExpression`; `openPr` omitido preserva o valor atual), `POST /api/routines/:id/run-now` e `DELETE /api/routines/:id`. Toda alteração entra no log de auditoria. Em Configurações → Rotinas agendadas é possível listar, pausar, ativar, executar na hora, excluir e criar rotinas a partir das receitas.
+
+### Execuções e pausa por falha
+
+Cada disparo fica registrado em `harness_routine_runs` com resultado e motivo; `GET /api/routines/runs` devolve as mais recentes e o histórico da tela usa a mesma lista. Contam como falha: a sessão não pôde ser criada, o turno terminou com erro (modelo indisponível, saldo insuficiente), o PR não saiu ou um limite foi atingido. Uma interrupção feita por você não conta, e uma execução que dá certo zera a contagem.
+
+Depois de `HARNESS_ROUTINE_MAX_FAILURES` falhas seguidas (padrão 3, de 1 a 100) a rotina é pausada, com o motivo na tela, e você recebe um aviso. Ativar de novo apaga o motivo e recomeça a contagem. Falta de vaga ou de quota não conta: a ocorrência continua na fila.
+
+Para operar: `harness_routines_paused` mostra as rotinas pausadas e `harness_routine_runs{status}` as execuções por resultado. Para desfazer a versão, volte a imagem anterior: a migração 029 só cria uma tabela e colunas opcionais.
 
 ### Fila e backpressure
 

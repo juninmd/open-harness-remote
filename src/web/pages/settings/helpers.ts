@@ -1,6 +1,7 @@
 /** Local helpers for the Settings page (copies of the legacy page's pure functions). */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../app/api";
+import { relativeTime } from "../../app/format";
 import type { ThemePreference } from "../../app/theme";
 import type { CustomProviderView } from "../../../server/custom-providers";
 
@@ -159,4 +160,17 @@ export function useCatalogSearch<R, T>(options: {
 
   const markAdded = useCallback((key: string) => setAdded(previous => new Set(previous).add(key)), []);
   return { query, setQuery, status, setStatus, items, busy, added, markAdded, run: () => search(query, true) };
+}
+
+function formatWhen(value: string | null): string {
+  if (!value) return "—";
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return "—";
+  return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(timestamp);
+}
+
+export function whenLabel(value: string | null): string {
+  if (!value) return "—";
+  const relative = relativeTime(value);
+  return relative ? `${formatWhen(value)} (${relative})` : formatWhen(value);
 }

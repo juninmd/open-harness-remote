@@ -54,6 +54,7 @@ export function Environment() {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [discardUnreadable, setDiscardUnreadable] = useState(false);
 
   const load = useCallback(async () => {
     setError("");
@@ -107,9 +108,12 @@ export function Environment() {
     setError("");
     setStatus("");
     try {
+      const filled = envVars.filter(row => row.name.trim() || row.value);
       const payload = {
-        envVars: envVars
-          .filter(row => row.name.trim() || row.value)
+        // A secret answered in a session meanwhile must not be erased by this older list.
+        basedOn: view?.updatedAt ?? null,
+        // Unreadable variables stay stored until the person replaces or discards them.
+        envVars: view?.envVarsUnreadable && !filled.length && !discardUnreadable ? undefined : filled
           .map(row => ({
             name: row.name.trim(),
             value: row.value,
@@ -130,6 +134,7 @@ export function Environment() {
         body: JSON.stringify(payload),
       });
       setView(saved);
+      setDiscardUnreadable(false);
       setEnvVars(toEnvDrafts(saved));
       setEgress(toEgressDrafts(saved.egressAllowlist));
       setStatus("Configurações do ambiente salvas. Valem para novas sessões e sessões retomadas.");
@@ -181,6 +186,19 @@ export function Environment() {
           <p className="home-reminder" role="note">
             Configure <code>HARNESS_AUTH_SECRET</code> com pelo menos 32 bytes no gerenciador para habilitar o armazenamento cifrado de variáveis de ambiente.
           </p>
+        )}
+
+        {view?.envVarsUnreadable && (
+          <div id="env-unreadable" className="home-reminder" role="note">
+            <p>
+              Há variáveis salvas que não podem ser lidas; a chave <code>HARNESS_AUTH_SECRET</code> pode ter mudado.
+              Sessões não iniciam até você informar as variáveis de novo ou descartá-las. Se a chave anterior voltar, elas voltam a funcionar.
+            </p>
+            <label className="check-row">
+              <input type="checkbox" checked={discardUnreadable} onChange={event => { setDiscardUnreadable(event.target.checked); setStatus(""); }} />
+              <span>Descartar as variáveis antigas ao salvar</span>
+            </label>
+          </div>
         )}
 
         <form id="environment-form" className="env-form" onSubmit={event => void save(event)}>

@@ -1,7 +1,8 @@
 import { SQL } from "bun";
 import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
-import { PullRequestProcessor, PullRequestRequests, type Pending, callbackToken, handleInternalPullRequest, verifyCallbackToken } from "../src/server/pr-requests";
+import { callbackToken, verifyCallbackToken } from "../src/server/internal-callback";
+import { PullRequestProcessor, PullRequestRequests, type Pending, handleInternalPullRequest } from "../src/server/pr-requests";
 import { parsePullRequestInput } from "../src/server/pull-request-flow";
 import { Sessions, type Executor, type Session } from "../src/server/sessions";
 

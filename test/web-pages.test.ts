@@ -26,7 +26,7 @@ const pages = {
     sources: ["pages/Session.tsx", "pages/session"],
     ids: [
       "title", "state", "state-text", "session-meta", "context-meter", "context-progress", "context-label", "messages",
-      "chat-lane", "approvals", "questions", "todo-panel", "composer", "prompt", "completions", "send", "voice", "voice-status", "interrupt", "panes",
+      "chat-lane", "approvals", "secret-requests", "questions", "todo-panel", "composer", "prompt", "completions", "send", "voice", "voice-status", "interrupt", "panes",
       "terminal-frame", "preview-port", "preview-form", "load-preview", "preview-frame", "open-preview", "view-toggle",
       "inspector", "inspector-toggle", "inspector-close", "inspector-fields", "inspector-model", "model-chip", "design-mode",
       "design-status", "design-overlay", "diff-comment-form", "diff-comment", "send-diff-comment", "diff-pane",
@@ -56,7 +56,7 @@ const pages = {
       "lanes-settings", "lanes-enabled", "lanes-sync", "lanes-save", "lanes-status",
       "goals-settings", "goal-repository", "goal-target", "goal-metric", "goal-window", "goal-create", "goal-status", "goal-list",
       "token-budget-settings", "token-budget-limit", "token-budget-warn", "token-budget-save", "token-budget-status",
-      "routines-settings", "routines-list", "routine-templates-list", "routine-history", "routine-form",
+      "mcp-test", "mcp-health-status", "routines-settings", "routines-list", "routine-templates-list", "routine-history", "routine-form",
       "routine-repository", "routine-title", "routine-cron", "routine-prompt", "routine-open-pr", "routine-save",
       "memories-settings", "memory-search", "memory-scope-filter", "memory-new", "memory-title",
       "memory-content", "memory-save", "memory-cancel", "memory-list",

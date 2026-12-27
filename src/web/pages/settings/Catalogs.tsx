@@ -2,6 +2,7 @@ import { plural } from "../../app/format";
 import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { api, errorMessage } from "../../app/api";
 import { CompanyMcps, type CompanyCatalog } from "./CompanyMcps";
+import { McpHealthCheck } from "./McpHealth";
 import { Icon } from "../../app/Icon";
 import { BUILTIN_MCPS, parsedObject, splitLines, useCatalogSearch, type BuiltinId, type BuiltinState } from "./helpers";
 
@@ -112,6 +113,7 @@ export function McpSection({ servers, setServers, builtin, onToggle }: {
         <label htmlFor="mcp-servers">mcp.servers</label>
         <textarea id="mcp-servers" rows={10} spellCheck={false} autoCapitalize="off" autoComplete="off" value={servers} onChange={event => setServers(event.target.value)} />
       </details>
+      <McpHealthCheck servers={servers} builtin={builtin} />
     </section>
   );
 }

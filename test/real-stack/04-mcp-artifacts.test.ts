@@ -43,14 +43,14 @@ function callTool(id: number, args: Record<string, unknown>) {
 }
 
 describeReal("real-stack MCP publish_artifact: stdio process, HMAC, versioning and isolation", () => {
-  test("MCP stdio initialize and tools/list advertise publish_artifact and create_pull_request", async () => {
+  test("MCP stdio initialize and tools/list advertise every tool", async () => {
     const replies = await runMcp([
       { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } },
       { jsonrpc: "2.0", id: 2, method: "tools/list" },
     ]);
     const byId = new Map(replies.map(reply => [reply.id, reply]));
     expect(byId.get(1)?.result?.serverInfo?.name).toBe("harness");
-    expect(byId.get(2)?.result?.tools?.map(tool => tool.name).join(",")).toBe("create_pull_request,publish_artifact");
+    expect(byId.get(2)?.result?.tools?.map(tool => tool.name).join(",")).toBe("create_pull_request,publish_artifact,request_secret");
   });
 
   test("publish_artifact publishes v1 and an immutable v2 through the real manager HMAC endpoint", async () => {

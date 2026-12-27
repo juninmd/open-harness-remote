@@ -235,6 +235,7 @@ test("normalizes OpenCode 2 messages for chat rendering and context usage", asyn
     { id: "assistant", type: "assistant", model: { id: "glm-5.3", providerID: "opencode-go" },
       time: { created: 3, completed: 4 }, tokens: { input: 120, output: 30, cache: { read: 20, write: 10 } },
       content: [{ type: "text", text: "OK" }] },
+    { id: "idle", type: "idle", time: { created: 5 }, outcome: "failed", error: { type: "provider.quota", message: "Insufficient balance" } },
   ];
   const openCode = new OpenCode(async (_id, _uid, path) => {
     if (path === `/api/session/${managedId}`) return { status: 200, body: "{}" };
@@ -248,7 +249,7 @@ test("normalizes OpenCode 2 messages for chat rendering and context usage", asyn
   const history = await openCode.handle(session, "history");
   expect(await history.json()).toEqual({ data: [
     { info: { id: "user", role: "user", time: { created: 2 } }, parts: [{ type: "text", text: "Hello" }] },
-    { info: { id: "assistant", role: "assistant", time: { created: 3, completed: 4 }, model: { providerID: "opencode-go", modelID: "glm-5.3" }, tokens: { input: 120, output: 30, cache: { read: 20, write: 10 } } }, parts: [{ type: "text", text: "OK" }] },
+    { info: { id: "assistant", role: "assistant", time: { created: 3, completed: 4 }, model: { providerID: "opencode-go", modelID: "glm-5.3" }, tokens: { input: 120, output: 30, cache: { read: 20, write: 10 } }, outcome: "failed", error: "Insufficient balance" }, parts: [{ type: "text", text: "OK" }] },
   ] });
   const context = await openCode.handle(session, "context");
   expect(await context.json()).toMatchObject({ data: {

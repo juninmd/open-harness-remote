@@ -1,6 +1,6 @@
 import { SQL } from "bun";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { callbackToken } from "../src/server/pr-requests";
+import { callbackToken } from "../src/server/internal-callback";
 import { ARTIFACT_RESPONSE_CSP } from "../src/shared/artifacts";
 import { buildArtifactSrcdoc } from "../src/shared/artifact-srcdoc";
 

@@ -1,7 +1,8 @@
-// MCP stdio server that gives the OpenCode agent two tools: create_pull_request and publish_artifact.
+// MCP stdio server that gives the OpenCode agent three tools: create_pull_request, publish_artifact and request_secret.
 // The agent never holds Git credentials; this asks the Harness manager, which stops the
 // session, pushes the branch and opens the PR once the current turn has ended. Artifacts
 // are validated and stored by the manager, never read back from the pod on page load.
+// A requested secret is typed by the person in the web app and never passes through this process.
 // No dependencies: it runs with the runner image's bun and speaks newline-delimited JSON-RPC.
 
 import { lstat, readFile, realpath, stat } from "node:fs/promises";
@@ -56,6 +57,24 @@ const ARTIFACT_TOOL = {
       summary: { type: "string", maxLength: 500, description: "Optional one-line version summary." },
     },
     required: ["slug", "kind"],
+    additionalProperties: false,
+  },
+};
+
+const SECRET_TOOL = {
+  name: "request_secret",
+  description: [
+    "Ask the person for a credential this task needs (API key, token, password), by environment variable name.",
+    "They type the value in a private form; never ask for a secret in the conversation and never pass a value here.",
+    "The call returns at once. End your turn if you cannot continue without it: a message tells you when the variable is available to your shell commands or was declined.",
+  ].join(" "),
+  inputSchema: {
+    type: "object",
+    properties: {
+      name: { type: "string", pattern: "^[A-Za-z_][A-Za-z0-9_]{0,127}$", description: "Environment variable that will hold the secret, such as STRIPE_API_KEY." },
+      reason: { type: "string", maxLength: 500, description: "What it is for and which permissions it needs, in the person's language." },
+    },
+    required: ["name", "reason"],
     additionalProperties: false,
   },
 };
@@ -202,6 +221,29 @@ export async function publishArtifact(
   return text(`The artifact was not published (HTTP ${response.status})${detail ? `: ${detail}` : "."}`, true);
 }
 
+export async function requestSecret(args: Json, env: Env, send: typeof fetch = fetch): Promise<ToolResult> {
+  const name = typeof args.name === "string" ? args.name.trim() : "";
+  const reason = typeof args.reason === "string" ? args.reason.trim() : "";
+  if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name)) return text("Provide a valid environment variable name, such as STRIPE_API_KEY.", true);
+  if (!reason || reason.length > 500) return text("Provide a reason (up to 500 characters) so the person knows what the secret is for.", true);
+  const { HARNESS_SESSION_ID: id, HARNESS_CALLBACK_URL: url, HARNESS_CALLBACK_TOKEN: token } = env;
+  if (!id || !url || !token) return text("Requesting secrets from the agent is not available in this environment. Ask the person to add the variable in Ambiente and resume the session.", true);
+  let response: Response;
+  try {
+    response = await send(`${url.replace(/\/+$/, "")}/internal/sessions/${encodeURIComponent(id)}/secret-request`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ name, reason }),
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch { return text("Could not reach the Harness manager. Try again in a moment.", true); }
+  if (response.status === 202) {
+    return text(`The person was asked for ${name}. Continue with what does not need it, or end your turn now. You will receive a message once $${name} is available or was declined.`);
+  }
+  const detail = await response.json().then((value: Json) => typeof value.error === "string" ? value.error : "", () => "");
+  return text(`The secret was not requested (HTTP ${response.status})${detail ? `: ${detail}` : "."}`, true);
+}
+
 const gitInWorkspace: Git = async args => {
   const child = Bun.spawn(["git", ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
   const [out, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
@@ -217,11 +259,12 @@ export async function handle(message: Json, env: Env, git: Git, send: typeof fet
     return reply({ protocolVersion: typeof params?.protocolVersion === "string" ? params.protocolVersion : "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "harness", version: "1.0.0" } });
   }
   if (method === "ping") return reply({});
-  if (method === "tools/list") return reply({ tools: [TOOL, ARTIFACT_TOOL] });
+  if (method === "tools/list") return reply({ tools: [TOOL, ARTIFACT_TOOL, SECRET_TOOL] });
   if (method === "tools/call") {
     const name = params?.name;
-    if (name !== TOOL.name && name !== ARTIFACT_TOOL.name) return failure(-32602, `Unknown tool: ${String(name)}`);
+    if (name !== TOOL.name && name !== ARTIFACT_TOOL.name && name !== SECRET_TOOL.name) return failure(-32602, `Unknown tool: ${String(name)}`);
     const args = params?.arguments && typeof params.arguments === "object" ? params.arguments as Json : {};
+    if (name === SECRET_TOOL.name) return reply(await requestSecret(args, env, send));
     return reply(name === TOOL.name ? await createPullRequest(args, env, git, send) : await publishArtifact(args, env, send, workspace));
   }
   return failure(-32601, `Method not found: ${String(method)}`);

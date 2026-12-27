@@ -9,35 +9,16 @@ export interface ReviewFinding {
   message: string;
 }
 
-export interface ParsedDiffFile {
-  path: string;
-  oldPath?: string;
-  added: { line: number; text: string }[];
-  deleted: number;
-  isBinary: boolean;
-}
-
-export interface ParsedDiff {
-  files: ParsedDiffFile[];
-  changedFiles: string[];
-  addedLines: number;
-  deletedLines: number;
-  totalLines: number;
-}
-
 export interface PrReviewResult {
   headSha: string;
   findings: ReviewFinding[];
   changedFiles: string[];
+  /** Binary or too large to send to the model. */
+  unreviewedFiles: string[];
+  /** Findings dropped because the code they quoted is not in the diff. */
+  discarded: number;
   diffLines: number;
-  verdict: ReviewVerdict;
   summary: string;
-}
-
-export interface PrReviewRun {
-  duplicate: boolean;
-  headSha: string;
-  result?: PrReviewResult;
 }
 
 export interface ReviewPolicyOptions {
@@ -53,6 +34,7 @@ export interface ApprovalPolicyInput extends ReviewPolicyOptions {
   validationStatus?: ValidationStatus;
   findings?: ReviewFinding[];
   changedFiles?: string[];
+  unreviewedFiles?: string[];
   diffLines?: number;
 }
 
@@ -62,7 +44,6 @@ export interface ApprovalPolicyDecision {
   reasons: string[];
 }
 
-
 export const DEFAULT_BLOCKED_PATHS = [
   ".github/workflows/**",
   "migrations/**",
@@ -71,129 +52,6 @@ export const DEFAULT_BLOCKED_PATHS = [
   "deploy/**",
 ];
 export const DEFAULT_MAX_DIFF_LINES = 500;
-
-const SECRET_PATTERNS = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /\b(?:api[_-]?key|secret|token|password)\s*[:=]\s*["'][^"'\s]{12,}["']/i,
-];
-
-const RULES: { severity: ReviewSeverity; pattern: RegExp; message: string }[] = [
-  { severity: "blocker", pattern: /^(?:<{7}|={7}|>{7})/, message: "Merge conflict marker committed." },
-  ...SECRET_PATTERNS.map(pattern => ({
-    severity: "blocker" as const,
-    pattern,
-    message: "Possible secret or private key committed.",
-  })),
-  { severity: "blocker", pattern: /\b(?:eval|new Function)\s*\(/, message: "Dynamic code execution is unsafe." },
-  { severity: "warning", pattern: /\bdebugger\s*;/ , message: "Remove debugger statement." },
-  { severity: "warning", pattern: /(?::\s*any\b|\bas\s+any\b)/, message: "Avoid the `any` type; use a precise type." },
-  { severity: "warning", pattern: /catch\s*(?:\([^)]*\))?\s*\{\s*\}/, message: "Empty catch swallows errors." },
-  { severity: "suggestion", pattern: /\bconsole\.log\s*\(/, message: "Remove debug logging or use structured logging." },
-  { severity: "suggestion", pattern: /\b(?:TODO|FIXME)\b/, message: "Resolve or track this TODO/FIXME." },
-];
-
-export function parseUnifiedDiff(diff: string): ParsedDiff {
-  const files: ParsedDiffFile[] = [];
-  const lines = diff.replace(/\r\n/g, "\n").split("\n");
-  let current: ParsedDiffFile | null = null;
-  let inHunk = false;
-  let newLine = 0;
-  let addedLines = 0;
-  let deletedLines = 0;
-
-  for (const line of lines) {
-    if (line.startsWith("diff --git ")) {
-      const match = /^diff --git a\/(.+?) b\/(.+)$/.exec(line);
-      current = { path: match?.[2] ?? "", added: [], deleted: 0, isBinary: false };
-      files.push(current);
-      inHunk = false;
-      continue;
-    }
-    if (!current) {
-      if (line.startsWith("+++ ")) {
-        const path = line.slice(4).trim().replace(/^b\//, "");
-        current = { path, added: [], deleted: 0, isBinary: false };
-        files.push(current);
-      }
-      continue;
-    }
-    if (!inHunk) {
-      if (line.startsWith("--- ")) {
-        const oldPath = line.slice(4).trim().replace(/^a\//, "");
-        if (oldPath !== "/dev/null") current.oldPath = oldPath;
-      } else if (line.startsWith("+++ ")) {
-        const path = line.slice(4).trim();
-        if (path !== "/dev/null") current.path = path.replace(/^b\//, "");
-      } else if (line.startsWith("@@ ")) {
-        const match = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
-        newLine = match ? Number(match[1]) : 1;
-        inHunk = true;
-      } else if (line.startsWith("Binary files ")) {
-        current.isBinary = true;
-      }
-      continue;
-    }
-    if (line.startsWith("+")) {
-      current.added.push({ line: newLine, text: line.slice(1) });
-      newLine++;
-      addedLines++;
-    } else if (line.startsWith("-")) {
-      current.deleted++;
-      deletedLines++;
-    } else if (line.startsWith(" ")) {
-      newLine++;
-    }
-  }
-
-  return {
-    files,
-    changedFiles: [...new Set(files.map(file => file.path).filter(Boolean))],
-    addedLines,
-    deletedLines,
-    totalLines: addedLines + deletedLines,
-  };
-}
-
-export function reviewDiff(headSha: string, diff: string): PrReviewResult {
-  const parsed = parseUnifiedDiff(diff);
-  const findings: ReviewFinding[] = [];
-  for (const file of parsed.files) {
-    for (const added of file.added) {
-      for (const rule of RULES) {
-        if (rule.pattern.test(added.text)) {
-          findings.push({ severity: rule.severity, path: file.path, line: added.line, message: rule.message });
-        }
-      }
-    }
-  }
-  const blockers = findings.filter(finding => finding.severity === "blocker").length;
-  const warnings = findings.filter(finding => finding.severity === "warning").length;
-  const suggestions = findings.filter(finding => finding.severity === "suggestion").length;
-  const verdict: ReviewVerdict = blockers > 0 ? "request_changes" : findings.length > 0 ? "comment" : "approve";
-  const summary = findings.length === 0
-    ? "No findings."
-    : `${blockers} ${blockers === 1 ? "blocker" : "blockers"}, ${warnings} ${warnings === 1 ? "warning" : "warnings"}, ${suggestions} ${suggestions === 1 ? "suggestion" : "suggestions"}.`;
-  return { headSha, findings, changedFiles: parsed.changedFiles, diffLines: parsed.totalLines, verdict, summary };
-}
-
-/** Review engine that never runs twice for the same session and head commit. */
-export class PrReviewEngine {
-  private readonly reviewed = new Map<string, { headSha: string; result: PrReviewResult }>();
-
-  review(input: { key: string; headSha: string; diff: string }): PrReviewRun {
-    const previous = this.reviewed.get(input.key);
-    if (previous && previous.headSha === input.headSha) {
-      return { duplicate: true, headSha: input.headSha, result: previous.result };
-    }
-    const result = reviewDiff(input.headSha, input.diff);
-    this.reviewed.set(input.key, { headSha: input.headSha, result });
-    return { duplicate: false, headSha: input.headSha, result };
-  }
-
-  forget(key: string): void { this.reviewed.delete(key); }
-  clear(): void { this.reviewed.clear(); }
-}
 
 type GlobToken =
   | { kind: "literal"; value: string }
@@ -318,6 +176,10 @@ export function evaluateApprovalPolicy(input: ApprovalPolicyInput): ApprovalPoli
     if (sensitive.length > 0) {
       reasons.push(`Sensitive paths touched without explicit allowlist entry: ${sensitive.join(", ")}.`);
     }
+  }
+  const unreviewed = input.unreviewedFiles ?? [];
+  if (unreviewed.length > 0) {
+    reasons.push(`Files the review could not read: ${unreviewed.join(", ")}.`);
   }
   const maxLines = input.maxLines ?? DEFAULT_MAX_DIFF_LINES;
   if (diffLines > maxLines) {

@@ -64,6 +64,7 @@ export type MockApiState = {
   questions: PendingQuestion[];
   memories: AgentMemory[];
   goals: MockGoal[];
+  tokenBudget: { dailyTokens: number | null; warnPercent: number; timeZone: string; extraPercent: number; usedTokens: number; resetsAt: string };
   routines: Routine[];
   routineTemplates: RoutineTemplate[];
   artifacts: MockArtifact[];
@@ -283,6 +284,7 @@ Veja também a [documentação de sessões](https://example.com/docs/session).
         updated_at: new Date(now - 43_200_000).toISOString(),
       },
     ],
+    tokenBudget: { dailyTokens: null, warnPercent: 80, timeZone: "America/Sao_Paulo", extraPercent: 0, usedTokens: 2_140_000, resetsAt: "2026-07-21T03:00:00.000Z" },
     goals: [
       {
         id: "66666666-6666-4666-8666-666666666666",
@@ -539,6 +541,13 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
           { runId: "511", workflowName: "Deploy preview", status: "success", durationMs: 228_000, recordedAt: new Date(Date.now() - 4_200_000).toISOString() },
         ],
       });
+    }
+    if (path === "/api/token-budget" || path === "/api/token-budget/extend") {
+      const budget = state.tokenBudget;
+      if (method === "PUT") Object.assign(budget, body);
+      if (method === "POST") budget.extraPercent += (body as { percent: number }).percent;
+      const limitTokens = budget.dailyTokens === null ? null : Math.floor(budget.dailyTokens * (100 + budget.extraPercent) / 100);
+      return json({ ...budget, limitTokens, paused: limitTokens !== null && budget.usedTokens >= limitTokens });
     }
     if (path === "/api/goals") {
       if (method === "GET") return json(state.goals);

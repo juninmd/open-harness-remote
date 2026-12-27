@@ -41,6 +41,9 @@ import { VsCodeProxy } from "./vscode-proxy";
 import { GzipCache } from "./static-gzip";
 import { MAX_REQUEST_BODY_BYTES, parseImageAttachment } from "./attachments";
 import { AutomationStore, SessionAutomation } from "./session-automation";
+import { applyMigrations } from "./migrations";
+import { SqlPrAutomationStateStore } from "./pr-automation-state";
+import { parseTokenBudget, TokenBudget, TokenUsageMeter } from "./token-budget";
 import { PrAutomation } from "./pr-automation";
 import { PrReviewService } from "./pr-review";
 import { ClosedPullRequests, pollablePullRequests, publishRefusal } from "./closed-pull-requests";
@@ -156,12 +159,7 @@ if (!loopback && !developmentNoAuth && (!auth.required || publicUrl.protocol !==
 if (developmentNoAuth) console.warn("HARNESS_DEV_NO_AUTH=1: local development mode is enabled.");
 if (auth.tokenEnabled) console.warn("HARNESS_API_TOKEN: API-token authentication is enabled for homologation only; production must use OAuth without this variable.");
 
-await db.begin(async tx => {
-  await tx`SELECT pg_advisory_xact_lock(814321926)`;
-  for (const migration of ["001_initial.sql", "002_auth.sql", "003_archive.sql", "004_provider_settings.sql", "005_session_repositories.sql", "006_session_pull_requests.sql", "007_session_activity_retention.sql", "008_session_transcripts.sql", "009_session_resume_retention.sql", "010_push.sql", "011_pull_request_requests.sql", "012_audit_log.sql", "013_mcp_catalog.sql", "014_session_failure_code.sql", "015_session_validation.sql", "016_session_turns.sql", "018_automation_routines.sql", "019_repository_defaults.sql", "020_board_lanes.sql", "021_prompt_templates.sql", "022_agent_memories.sql", "023_ci_metrics_goals.sql", "024_session_artifacts.sql", "025_audit_detail_jsonb_fix.sql"]) {
-    await tx.unsafe(await Bun.file(new URL(`../../migrations/${migration}`, import.meta.url)).text()).simple();
-  }
-});
+await applyMigrations(db);
 // Pods reach the manager at HARNESS_INTERNAL_URL (cluster DNS) to ask for a pull request through the agent tool.
 const internalUrl = process.env.HARNESS_INTERNAL_URL?.trim().replace(/\/+$/, "");
 if (internalUrl && !/^https?:\/\/[^/\s]+$/.test(internalUrl)) throw new Error("HARNESS_INTERNAL_URL must be an http(s) origin without a path.");
@@ -205,7 +203,11 @@ const sessions = new Sessions(db, namespace, executor, async (owner, repositoryU
     ]);
     if (!response.ok) return undefined;
     const payload = await response.json().catch(() => null) as { data?: unknown } | null;
-    return Array.isArray(payload?.data) ? payload.data : undefined;
+    if (!Array.isArray(payload?.data)) return undefined;
+    // Last chance to count this session: its executor is about to go away.
+    if (session.owner_id) await tokenBudget.recordSession(session.owner_id, session.id, payload.data)
+      .catch(() => console.warn(`Token usage [${session.id}]: final count failed`));
+    return payload.data;
   } catch { return undefined; }
 });
 const laneStore = new SqlLaneStore(db);
@@ -504,8 +506,23 @@ const prCandidateRows = async () => {
   });
 };
 
-const automationLlm = createAutomationLlmGetter(providerSettings);
+const tokenBudget = new TokenBudget(db, (owner, notice) => push.sendToOwner(owner, {
+  kind: "completed", ...notice, tag: "token-budget", url: "/settings#token-budget-settings",
+}).catch(() => {}));
+const tokenMeter = new TokenUsageMeter({
+  budget: tokenBudget,
+  listRunning: () => sessions.listRunning(),
+  messages: async (id, owner) => {
+    const response = await openCode.handle(await sessions.get(id, owner), "history");
+    const payload = await response.json() as { data?: unknown };
+    return Array.isArray(payload.data) ? payload.data : [];
+  },
+}, positiveInterval("HARNESS_TOKEN_USAGE_INTERVAL_MS", 60_000));
+const automationLlm = createAutomationLlmGetter(providerSettings, fetch, (owner, tokens) => {
+  void tokenBudget.recordManager(owner, tokens).catch(() => console.warn("Token usage: manager call not counted"));
+});
 const prReviewService = new PrReviewService({
+  llmFor: automationLlm,
   publisher: createPrReviewPublisher(providerSettings),
   audit,
 });
@@ -522,7 +539,8 @@ const prAutomation = new PrAutomation({
       });
     },
   ),
-  isBusy: async session => session.state !== "stopped" || await automationStore.hasPending(session.id),
+  isBusy: async session => session.state !== "stopped" || await automationStore.hasPending(session.id) || await tokenBudget.paused(session.owner),
+  state: new SqlPrAutomationStateStore(db),
   relaunch: async (session, prompt) => {
     const current = await sessions.get(session.id, session.owner);
     await sessionAutomation.launch(current, session.owner, prompt, { mode: "update" });
@@ -559,7 +577,7 @@ const conflictResolver = new ConflictResolver({
   isBusy: async session => {
     try {
       const current = await sessions.get(session.id, session.owner);
-      return current.state !== "stopped" || await automationStore.hasPending(session.id);
+      return current.state !== "stopped" || await automationStore.hasPending(session.id) || await tokenBudget.paused(session.owner);
     } catch { return true; }
   },
   relaunch: async (session, prompt) => {
@@ -589,7 +607,7 @@ const triggerRoutine = async (routine: Routine) => {
 };
 
 const routineRunner = new RoutineRunner({
-  listDue: now => routines.listDue(now),
+  listDue: async now => tokenBudget.withoutPaused(await routines.listDue(now)),
   disableExpired: now => routines.disableExpired(now),
   updateAfterRun: (id, nextRunAt, now) => routines.updateAfterRun(id, nextRunAt, now),
   trigger: triggerRoutine,
@@ -625,7 +643,7 @@ const triggerGoal = async (goal: CiGoal, prompt: string) => {
 };
 
 const goalRunner = new GoalRunner({
-  listDue: now => goals.listDue(now),
+  listDue: async now => tokenBudget.withoutPaused(await goals.listDue(now)),
   measure: (goal, now) => ciMetrics.summary({ repository: goal.repository, windowDays: goal.windowDays, now }),
   saveEvaluation: (goal, evaluation, now) => goals.recordEvaluation(goal.id, evaluation, now),
   launch: (goal, prompt) => triggerGoal(goal, prompt),
@@ -1011,6 +1029,9 @@ Bun.serve<SessionSocket>({
       }
       if (request.method === "GET" && url.pathname === "/api/goals") {
         return Response.json(await goals.list(owner), { headers: { "Cache-Control": "no-store" } });
+      }
+      if (request.method === "GET" && url.pathname === "/api/token-budget") {
+        return Response.json(await tokenBudget.status(owner), { headers: { "Cache-Control": "no-store" } });
       }
       if (request.method === "GET" && url.pathname === "/api/metrics/ci") {
         const rawWindow = url.searchParams.get("windowDays") ?? url.searchParams.get("window") ?? "7";
@@ -1579,6 +1600,18 @@ Bun.serve<SessionSocket>({
         void audit.record(owner, "routine.create", routine.id, { openPr: routine.openPr });
         return Response.json(routine, { status: 201 });
       }
+      if (request.method === "PUT" && url.pathname === "/api/token-budget") {
+        const settings = parseTokenBudget(await request.json().catch(() => null));
+        const status = await tokenBudget.update(owner, settings);
+        void audit.record(owner, "token-budget.update", undefined, settings);
+        return Response.json(status);
+      }
+      if (request.method === "POST" && url.pathname === "/api/token-budget/extend") {
+        const body = await request.json().catch(() => null) as { percent?: unknown } | null;
+        const status = await tokenBudget.extend(owner, body?.percent);
+        void audit.record(owner, "token-budget.extend", undefined, { percent: body?.percent, limitTokens: status.limitTokens });
+        return Response.json(status);
+      }
       if (request.method === "POST" && url.pathname === "/api/goals") {
         const goal = await goals.create(owner, parseGoalCreate(await request.json().catch(() => null)));
         void audit.record(owner, "goal.create", goal.id, { repository: goal.repository, targetMs: goal.targetMs });
@@ -1758,6 +1791,7 @@ setInterval(() => void providerSettings.checkStoredGithubTokens()
   .catch(() => console.error("GitHub token health check failed.")), 60 * 60_000);
 void retainPullRequestSessions();
 sessionAutomation.start();
+tokenMeter.start();
 if (process.env.HARNESS_ROUTINES !== "0") routineRunner.start();
 if (process.env.HARNESS_GOALS !== "0") goalRunner.start();
 if (process.env.HARNESS_PR_AUTOMATION !== "0") {

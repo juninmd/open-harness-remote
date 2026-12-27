@@ -10,6 +10,7 @@ import { formatNumber, repoLabel } from "../../app/format";
 import { formatCompact, contextPercent, breakdownEntries } from "../../app/context-usage";
 import { TodoPanel } from "./TodoPanel";
 import type { Todo } from "./todos";
+import { permissionModeMeta, type PermissionMode } from "../../app/permission-modes";
 import { stateMetaLabel, type ContextUsage } from "./types";
 
 type Props = {
@@ -17,6 +18,7 @@ type Props = {
   session: Session | undefined;
   sessionId: string;
   model: string | null;
+  permissionMode?: PermissionMode;
   context: ContextUsage | null;
   diffCount: number | null;
   todos?: Todo[];
@@ -25,7 +27,7 @@ type Props = {
   onError: (message: string) => void;
 };
 
-export function Inspector({ open, session, sessionId, model, context, diffCount, todos = [], onClose, onModelChanged, onError }: Props) {
+export function Inspector({ open, session, sessionId, model, permissionMode, context, diffCount, todos = [], onClose, onModelChanged, onError }: Props) {
   const [requested, setRequested] = useState(false);
 
   useEffect(() => { if (open) setRequested(true); }, [open]);
@@ -63,6 +65,7 @@ export function Inspector({ open, session, sessionId, model, context, diffCount,
           rows: [
             ["Estado", stateMetaLabel(session.state)],
             ["Modelo", model ?? "—"],
+            ["Permissão", permissionMode ? permissionModeMeta(permissionMode).label : "—"],
             ["Última atividade", session.last_activity_at ? new Date(session.last_activity_at).toLocaleString("pt-BR") : "—"],
             ["Último resume", session.last_resumed_at ? new Date(session.last_resumed_at).toLocaleString("pt-BR") : "—"],
           ],

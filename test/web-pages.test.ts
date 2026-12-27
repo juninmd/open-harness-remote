@@ -55,6 +55,7 @@ const pages = {
       "doctor-settings", "doctor-status", "doctor-checks", "refresh-doctor",
       "lanes-settings", "lanes-enabled", "lanes-sync", "lanes-save", "lanes-status",
       "goals-settings", "goal-repository", "goal-target", "goal-metric", "goal-window", "goal-create", "goal-status", "goal-list",
+      "token-budget-settings", "token-budget-limit", "token-budget-warn", "token-budget-save", "token-budget-status",
       "routines-settings", "routines-list", "routine-templates-list", "routine-history", "routine-form",
       "routine-repository", "routine-title", "routine-cron", "routine-prompt", "routine-open-pr", "routine-save",
       "memories-settings", "memory-search", "memory-scope-filter", "memory-new", "memory-title",

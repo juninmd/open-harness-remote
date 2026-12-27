@@ -5,3 +5,8 @@
 3332142cb2321e7b4b407cdc80347be8a1c75ea5:deploy/minikube.yaml:kubernetes-secret-yaml:80
 3332142cb2321e7b4b407cdc80347be8a1c75ea5:src/server/auth.ts:juninmd-env-secret-assignment:7
 3332142cb2321e7b4b407cdc80347be8a1c75ea5:src/server/auth.ts:juninmd-env-secret-assignment:13
+
+# Environment.tsx:248: secret: event.target.checked is a boolean flag, not a credential.
+fa4a0b797c204ff1276d0e3d72c1c18e1e4a7ca8:src/web/pages/Environment.tsx:juninmd-env-secret-assignment:248
+
+

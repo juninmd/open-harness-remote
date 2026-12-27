@@ -50,7 +50,7 @@ Minikube `v1.39.0` com Kubernetes `v1.37.0` e as imagens originais. Passaram: co
 
 ## Roteiro pendente: GitHub App pelo celular
 
-1. Registre o GitHub App com callback `${HARNESS_PUBLIC_URL}/auth/github-app/callback`, "Expire user authorization tokens" ligado e as permissões Contents (R/W), Pull requests (R/W), Checks (R) e Metadata (R).
+1. Registre o GitHub App com callback `${HARNESS_PUBLIC_URL}/auth/github-app/callback`, "Expire user authorization tokens" ligado e as permissões Contents (R/W), Pull requests (R/W), Checks (R), Actions (R, logs do CI) e Metadata (R).
 2. Defina `HARNESS_GITHUB_APP_CLIENT_ID` e `HARNESS_GITHUB_APP_CLIENT_SECRET` no cluster.
 3. No celular, entre e toque em "Conectar GitHub". A busca deve listar os repositórios autorizados.
 4. Toque em um repositório sem workspace. A sessão deve abrir com o compositor já disponível.

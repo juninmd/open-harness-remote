@@ -64,6 +64,18 @@ describe.skipIf(!testUrl)("manager HTTP boundary", () => {
     expect(response.status).toBe(404);
   });
 
+  test("the daily token limit is saved, extended for today and removed", async () => {
+    const send = (path: string, method: string, body: unknown) => call(path, { method, body: JSON.stringify(body) });
+    expect((await send("/api/token-budget", "PUT", { dailyTokens: 10 })).status).toBe(400);
+    const saved = await send("/api/token-budget", "PUT", { dailyTokens: 10_000, warnPercent: 70, timeZone: "America/Sao_Paulo" });
+    expect(await saved.json()).toMatchObject({ dailyTokens: 10_000, warnPercent: 70, paused: false });
+    const extended = await send("/api/token-budget/extend", "POST", { percent: 50 });
+    expect((await extended.json() as { extraPercent: number }).extraPercent).toBeGreaterThanOrEqual(50);
+    expect(await (await send("/api/token-budget", "PUT", { dailyTokens: null, timeZone: "UTC" })).json()).toMatchObject({ limitTokens: null, paused: false });
+    expect((await send("/api/token-budget/extend", "POST", { percent: 50 })).status).toBe(409);
+    expect((await fetch(`${origin}/api/token-budget`)).status).toBe(401);
+  });
+
   test("token login is rate limited per client", async () => {
     const attempt = () => fetch(`${origin}/auth/token`, {
       method: "POST",

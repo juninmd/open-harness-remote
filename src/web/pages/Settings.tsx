@@ -19,10 +19,12 @@ import { LspSection } from "./settings/Lsp";
 import { LanesSection } from "./settings/Lanes";
 import { GoalsSection } from "./settings/Goals";
 import { RoutinesSection } from "./settings/Routines";
+import { TokenBudgetSection } from "./settings/TokenBudget";
 import { MemoriesSection } from "./settings/Memories";
 import { ModelChecklist } from "./settings/ModelChecklist";
 import { OpenCodeDoctor } from "./settings/OpenCodeDoctor";
 import { OPENCODE_THEMES } from "./settings/opencode-themes";
+
 import {
   builtinStateFrom, HOOK_PRESETS, mcpServerConfig, objectValue, parsedObject, splitLines, stringLines, syncBuiltinMcps,
   type BuiltinId, type BuiltinState, type View,
@@ -45,6 +47,7 @@ const NAV: ({ group: string } | { href: string; label: string })[] = [
   { href: "lanes-settings", label: "Quadro e issues" },
   { href: "goals-settings", label: "Metas de CI" },
   { href: "routines-settings", label: "Rotinas agendadas" },
+  { href: "token-budget-settings", label: "Limite de tokens" },
   { group: "Providers" },
   { href: "github-settings", label: "GitHub" },
   { href: "gitlab-settings", label: "GitLab" },
@@ -62,13 +65,6 @@ const NAV: ({ group: string } | { href: string; label: string })[] = [
 ];
 const SECTION_IDS = NAV.flatMap(item => ("href" in item ? [item.href] : []));
 
-const PERMISSION_MODES = [
-  { value: "default", label: "Padrão do OpenCode" },
-  { value: "ask", label: "Pedir aprovação para comandos e edições" },
-  { value: "readonly", label: "Somente leitura (edições negadas)" },
-  { value: "full", label: "Acesso total (sem aprovações)" },
-  { value: "auto", label: "Modo automático (classificador)" },
-];
 const GITLAB_COM = "https://gitlab.com";
 const THEME_OPTIONS: [ThemePreference, string][] = [["dark", "Escura"], ["light", "Clara"], ["midnight", "Meia-noite"], ["forest", "Floresta"], ["auto", "Sistema (automático)"]];
 
@@ -377,6 +373,8 @@ export function Settings() {
 
                 <RoutinesSection />
 
+                <TokenBudgetSection />
+
                 <section id="github-settings" className="settings-card">
                   <h2>GitHub</h2>
                   <p id="github-status" className={`provider-status${view.github.app?.connected || view.github.configured ? " is-ok" : ""}`}>{view.github.app?.connected ? "Conectado pelo GitHub App" : view.github.configured ? "Token GitHub configurado" : "Sem token GitHub configurado"}</p>
@@ -387,7 +385,7 @@ export function Settings() {
                   <label htmlFor="github-token">Personal access token</label>
                   <input id="github-token" type="password" autoComplete="new-password" maxLength={4096} placeholder="Deixe em branco para manter o token salvo" value={githubToken} onChange={event => setGithubToken(event.target.value)} />
                   <label className="check-row"><input id="clear-github" type="checkbox" checked={clearGithub} onChange={event => setClearGithub(event.target.checked)} /> Remover o token salvo</label>
-                  <small>Use fine-grained PAT com acesso aos repositórios necessários e permissões Contents: read/write, Pull requests: read/write e Checks: read. O token é cifrado no PostgreSQL e montado no executor e no init container apenas quando o clone o exige.</small>
+                  <small>Use fine-grained PAT com acesso aos repositórios necessários e permissões Contents: read/write, Pull requests: read/write, Checks: read e Actions: read (logs do CI). O token é cifrado no PostgreSQL e montado no executor e no init container apenas quando o clone o exige.</small>
                 </section>
 
                 <section id="gitlab-settings" className="settings-card">
@@ -470,3 +468,4 @@ export function Settings() {
     </Shell>
   );
 }
+import { PERMISSION_MODES } from "../app/permission-modes";

@@ -17,7 +17,7 @@ import { GithubApp } from "./github-app";
 import { Kubernetes } from "./kubernetes";
 import { OpenCode } from "./opencode";
 import { ProviderConfigurationError, ProviderRequestError, ProviderSettings, ProviderSettingsInputError, validateProviderUpdate } from "./providers";
-import { EnvironmentSettings, EnvironmentSettingsInputError, SqlEnvironmentSettingsStore, validateEnvironmentSettingsUpdate } from "./environment-settings";
+import { EnvironmentSettings, EnvironmentSettingsInputError, EnvironmentSettingsUnreadableError, SqlEnvironmentSettingsStore, validateEnvironmentSettingsUpdate } from "./environment-settings";
 import { SKILL_TOPICS, marketplaceHttpError, mergeSkillResults, parseMcpCatalog, parsePluginCatalog, parseSkillCatalog, type McpCatalogEntry, type PluginCatalogEntry, type SkillCatalogEntry } from "./catalogs";
 import { SessionError, Sessions } from "./sessions";
 import { answerProblem, parseQuestionAnswers } from "../shared/questions";
@@ -186,9 +186,11 @@ const environmentSettings = new EnvironmentSettings(
   process.env.HARNESS_AUTH_SECRET ?? "",
   { apply: (ownerId, rules) => executor.syncEgressPolicy(ownerId, rules) },
 );
+const unreadableSettings = await environmentSettings.loadSecrets();
+if (unreadableSettings) console.warn(`Environment settings: ${unreadableSettings} owner(s) have variables that cannot be decrypted with the current HARNESS_AUTH_SECRET.`);
 const sessions = new Sessions(db, namespace, executor, async (owner, repositoryUrl, defaultBranch, workBranch) => {
   const base = await providerSettings.runnerEnvironment(owner, repositoryUrl, defaultBranch, workBranch);
-  const customEnv = await environmentSettings.runtimeEnv(owner).catch(() => ({}));
+  const customEnv = await environmentSettings.runtimeEnv(owner);
   void environmentSettings.syncEgress(owner).catch(() => {});
   if (!base && !Object.keys(customEnv).length) return undefined;
   return { ...(base ?? {}), env: { ...customEnv, ...(base?.env ?? {}) } };
@@ -1770,6 +1772,7 @@ Bun.serve<SessionSocket>({
       if (error instanceof SessionError) return Response.json({ error: redactSecrets(error.message) }, { status: error.status });
       if (error instanceof LaneConfigError) return Response.json({ error: redactSecrets(error.message) }, { status: 400 });
       if (error instanceof ProviderSettingsInputError) return Response.json({ error: redactSecrets(error.message) }, { status: 400 });
+      if (error instanceof EnvironmentSettingsUnreadableError) return Response.json({ error: error.message }, { status: 409 });
       if (error instanceof EnvironmentSettingsInputError) return Response.json({ error: redactSecrets(error.message) }, { status: 400 });
       if (error instanceof ProviderRequestError) return Response.json({ error: redactSecrets(error.message) }, { status: 502 });
       if (error instanceof ProviderConfigurationError) return Response.json({ error: redactSecrets(error.message) }, { status: 503 });

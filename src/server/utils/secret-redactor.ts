@@ -59,7 +59,10 @@ function knownSecrets(): string[] {
   const values = new Set<string>();
   const add = (value: string | null | undefined) => {
     const v = value?.trim();
-    if (v && v.length >= MIN_SECRET_LENGTH) values.add(v);
+    if (!v || v.length < MIN_SECRET_LENGTH) return;
+    values.add(v);
+    // Tool output is often serialized JSON, where quotes and line breaks arrive escaped.
+    values.add(JSON.stringify(v).slice(1, -1));
   };
   for (const value of envSecrets()) add(value);
   for (const source of sources) {

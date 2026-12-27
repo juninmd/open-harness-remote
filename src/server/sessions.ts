@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import type { SessionFailureCode } from "../shared/failure-codes";
+import { EnvironmentSettingsUnreadableError } from "./environment-settings";
 import { classifyFailure, podFailureHint } from "./failure-code";
 import { fitTranscript } from "./transcript-fit";
 import { redactJson, redactSecrets } from "./utils/secret-redactor";
@@ -497,8 +498,16 @@ export class Sessions {
             }
           }
         } catch (failure) {
-          error = "Falha ao consultar ou provisionar o executor. Nova tentativa automática.";
-          failureCode = classifyFailure({ message: failure instanceof Error ? failure.message : String(failure) });
+          if (failure instanceof EnvironmentSettingsUnreadableError) {
+            // Retrying cannot decrypt them; the person has to act before this session can start.
+            state = "stopped";
+            uid = null;
+            error = failure.message;
+            failureCode = "credential";
+          } else {
+            error = "Falha ao consultar ou provisionar o executor. Nova tentativa automática.";
+            failureCode = classifyFailure({ message: failure instanceof Error ? failure.message : String(failure) });
+          }
         }
         if (error) error = redactSecrets(error);
         await tx`UPDATE harness_sessions SET state = ${state}, pod_uid = ${uid}, last_error = ${error}, failure_code = ${failureCode}

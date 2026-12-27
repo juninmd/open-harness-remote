@@ -1,0 +1,133 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { SQL } from "bun";
+import { applyMigrations } from "../src/server/migrations";
+import {
+  EnvironmentSettings,
+  EnvironmentSettingsInputError,
+  EnvironmentSettingsUnreadableError,
+  SqlEnvironmentSettingsStore,
+  type EnvironmentSettingsStore,
+  type StoredEnvironmentSettings,
+} from "../src/server/environment-settings";
+import { Sessions, type Executor } from "../src/server/sessions";
+import { REDACTED, redactJson, redactSecrets, resetSecretCache } from "../src/server/utils/secret-redactor";
+
+const KEY = "a".repeat(32);
+const ROTATED_KEY = "b".repeat(32);
+const testUrl = process.env.HARNESS_TEST_DATABASE_URL;
+
+function memoryStore() {
+  const rows = new Map<string, StoredEnvironmentSettings>();
+  const store: EnvironmentSettingsStore = {
+    async read(_environment, owner) { return rows.get(owner) ?? null; },
+    async listEncrypted() { return [...rows.values()].map(row => row.envVarsEncrypted); },
+    async save(_environment, owner, value) {
+      // Yields like a real database, so interleaved writers are observable.
+      await Bun.sleep(1);
+      rows.set(owner, { ...value, updatedAt: "2026-12-27T00:00:00.000Z" });
+      return "2026-12-27T00:00:00.000Z";
+    },
+  };
+  return { rows, store };
+}
+
+const settings = (store: EnvironmentSettingsStore, key = KEY) => new EnvironmentSettings(store, "env", "env", key);
+
+afterEach(() => resetSecretCache());
+
+describe("secret variables never reach a transcript", () => {
+  test("redacts a value whose name and shape do not look like a credential", async () => {
+    const { store } = memoryStore();
+    await settings(store).update("ana", { envVars: [
+      { name: "CLIENTE", value: "margarida-azul-77", secret: true },
+      { name: "REGIAO", value: "sao-paulo-interior", secret: false },
+    ] });
+    expect(redactSecrets("CLIENTE=margarida-azul-77")).toBe(`CLIENTE=${REDACTED}`);
+    expect(redactSecrets("REGIAO=sao-paulo-interior")).toBe("REGIAO=sao-paulo-interior");
+  });
+
+  test("redacts right after a manager restart, before anyone opens the settings", async () => {
+    const { store } = memoryStore();
+    const first = settings(store);
+    await first.update("bia", { envVars: [{ name: "FRASE", value: "cavalo-bateria-grampo", secret: true }] });
+    const replacement = settings(store);
+    await replacement.loadSecrets();
+    expect(replacement.knowsSecret("cavalo-bateria-grampo")).toBe(true);
+  });
+
+  test("redacts multiline and quoted values inside serialized tool output", async () => {
+    const { store } = memoryStore();
+    const value = "linha-um \"aspas\"\nlinha-dois-segura";
+    await settings(store).update("caio", { envVars: [{ name: "CERTIFICADO", value, secret: true }] });
+    expect(redactJson({ output: JSON.stringify({ value }) }).output).not.toContain("linha-dois-segura");
+  });
+});
+
+describe("unreadable stored variables", () => {
+  async function rotated() {
+    const { rows, store } = memoryStore();
+    await settings(store).update("ana", { envVars: [{ name: "CLIENTE", value: "margarida-azul-77", secret: true }] });
+    return { rows, service: settings(store, ROTATED_KEY), encrypted: rows.get("ana")!.envVarsEncrypted };
+  }
+
+  test("a session never starts without the variables the person configured", async () => {
+    const { service } = await rotated();
+    await expect(service.runtimeEnv("ana")).rejects.toThrow(EnvironmentSettingsUnreadableError);
+    expect(await service.runtimeEnv("sem-configuracao")).toEqual({});
+  });
+
+  test("the settings screen is told, and saving only egress keeps the stored variables", async () => {
+    const { rows, service, encrypted } = await rotated();
+    expect(await service.publicView("ana")).toMatchObject({ envVars: [], envVarsUnreadable: true });
+    const saved = await service.update("ana", { egressAllowlist: [{ target: "api.example.com", ports: [443] }] });
+    expect(saved.envVarsUnreadable).toBe(true);
+    expect(rows.get("ana")!.envVarsEncrypted).toBe(encrypted);
+  });
+
+  test("keeping a value that cannot be read asks for it instead of storing an empty one", async () => {
+    const { service } = await rotated();
+    await expect(service.update("ana", { envVars: [{ name: "CLIENTE", secret: true, keepExisting: true }] }))
+      .rejects.toThrow(EnvironmentSettingsInputError);
+    const saved = await service.update("ana", { envVars: [{ name: "CLIENTE", value: "nova-margarida-88", secret: true }] });
+    expect(saved.envVarsUnreadable).toBe(false);
+    expect(await service.runtimeEnv("ana")).toEqual({ CLIENTE: "nova-margarida-88" });
+  });
+});
+
+test("saving one secret keeps the others, even when two arrive together", async () => {
+  const { store } = memoryStore();
+  const service = settings(store);
+  await service.update("ana", { envVars: [{ name: "REGIAO", value: "sul", secret: false }] });
+  await Promise.all([service.setSecret("ana", "PRIMEIRO", "valor-primeiro"), service.setSecret("ana", "SEGUNDO", "valor-segundo")]);
+  expect(await service.runtimeEnv("ana")).toEqual({ REGIAO: "sul", PRIMEIRO: "valor-primeiro", SEGUNDO: "valor-segundo" });
+  await expect(service.setSecret("ana", "PATH", "x")).rejects.toThrow(EnvironmentSettingsInputError);
+  await expect(service.setSecret("ana", "VAZIO", "")).rejects.toThrow(EnvironmentSettingsInputError);
+});
+
+test.skipIf(!testUrl)("a session whose variables cannot be decrypted stops with the reason instead of retrying forever", async () => {
+  const db = new SQL(testUrl!);
+  const environment = `env-secrets-${crypto.randomUUID()}`;
+  const owner = `github:${crypto.randomUUID()}`;
+  let created = 0;
+  const executor: Executor = {
+    async ensureVolume() {}, async getPod() { return undefined; }, async createPod() { created++; }, async stopPod() {},
+    async checkWorkspaceForArchive() { return undefined; }, async archiveSession() { return true; },
+  };
+  const store = new SqlEnvironmentSettingsStore(db);
+  const at = (key: string) => new EnvironmentSettings(store, environment, environment, key);
+  try {
+    await applyMigrations(db);
+    await at(KEY).update(owner, { envVars: [{ name: "CLIENTE", value: "margarida-azul-77", secret: true }] });
+    const sessions = new Sessions(db, environment, executor, async user => ({ env: await at(ROTATED_KEY).runtimeEnv(user) }) as never);
+    const session = await sessions.create(crypto.randomUUID(), "Sem variáveis", owner);
+    await sessions.reconcile();
+    const stopped = await sessions.get(session.id, owner);
+    expect(stopped).toMatchObject({ state: "stopped", failure_code: "credential" });
+    expect(stopped.last_error).toContain("Ambiente");
+    expect(created).toBe(0);
+  } finally {
+    await db`DELETE FROM harness_sessions WHERE environment_id = ${environment}`;
+    await db`DELETE FROM harness_environment_settings WHERE environment_id = ${environment}`;
+    await db.close();
+  }
+});

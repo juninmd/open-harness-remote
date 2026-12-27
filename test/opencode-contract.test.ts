@@ -12,7 +12,7 @@ test("every request to OpenCode exists in the pinned version and sends the field
   const calls: { operation: string; body?: object }[] = [];
   let conversation = 200;
   const openCode = new OpenCode(async (_id, _uid, path, body, method) => {
-    const operation = `${method ?? (body ? "POST" : "GET")} ${path.split("?")[0]!.replace(id, "{sessionID}").replace("frm_1", "{formID}").replace("per_1", "{requestID}")}`;
+    const operation = `${method ?? (body ? "POST" : "GET")} ${path.split("?")[0]!.replace(id, "{sessionID}").replace("frm_1", "{formID}").replace("per_1", "{requestID}").replace("/mcp/github/", "/mcp/{server}/")}`;
     calls.push({ operation, body });
     if (path === `/api/session/${id}`) return { status: conversation, body: "{}" };
     if (path.endsWith("/form/frm_1")) return { status: 200, body: JSON.stringify({ data: { fields: [{ key: "q0", type: "string", title: "?" }] } }) };
@@ -28,6 +28,8 @@ test("every request to OpenCode exists in the pinned version and sends the field
   for (const [operation, input] of operations) await openCode.handle(session, operation, input);
   await openCode.catalog(session);
   await openCode.agents(session);
+  await openCode.mcpServers(session);
+  await openCode.connectMcp(session, "github");
   await openCode.peek(session, { questions: true });
   await openCode.revert(session, "msg_1");
   conversation = 404;

@@ -51,6 +51,7 @@ import { ConflictResolver } from "./conflict-resolver";
 import { Routines, parseRoutineCreate, parseRoutinePatch, type Routine } from "./routines";
 import { ROUTINE_TEMPLATES } from "./routine-templates";
 import { callbackToken } from "./internal-callback";
+import { checkMcpServers } from "./mcp-health";
 import { handleInternalSecretRequest, parseSecretAnswer, SecretRequests, SecretRequestStore } from "./secret-requests";
 import { RoutineRuns } from "./routine-runs";
 import { RoutineSupervisor } from "./routine-supervisor";
@@ -1317,6 +1318,14 @@ Bun.serve<SessionSocket>({
           agents: session => openCode.agents(session),
         });
         return Response.json(list, { headers: { "Cache-Control": "no-store" } });
+      }
+      if (request.method === "POST" && url.pathname === "/api/settings/mcp/test") {
+        const report = await checkMcpServers({
+          running: async () => (await sessions.list(owner)).sessions.filter(session => session.state === "running" && session.pod_uid),
+          servers: session => openCode.mcpServers(session),
+          connect: (session, name) => openCode.connectMcp(session, name),
+        });
+        return Response.json(report, { headers: { "Cache-Control": "no-store" } });
       }
       if (request.method === "GET" && url.pathname === "/api/settings/agent-templates") {
         return Response.json({ templates: agentTemplates.list() }, { headers: { "Cache-Control": "no-store" } });

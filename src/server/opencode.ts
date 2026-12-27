@@ -1,4 +1,5 @@
 import { parseAgents, type AgentInfo } from "./agents";
+import { parseMcpServers, type McpServerStatus } from "./mcp-health";
 import { contextTokenBreakdown } from "./context-usage";
 import { compactionSettings, filterEvents } from "./conversation-proxy";
 import { formAnswer, parseQuestionAnswers, questionsFromForm, type PendingQuestion } from "../shared/questions";
@@ -237,6 +238,18 @@ export class OpenCode {
     if (session.state !== "running" || !session.pod_uid) return undefined;
     const response = await this.request(session.id, session.pod_uid, "/api/agent");
     return response.status >= 200 && response.status < 300 ? parseAgents(response.body) : undefined;
+  }
+
+  /** MCP servers of the running OpenCode, with what each connection came to. */
+  async mcpServers(session: Session): Promise<McpServerStatus[] | undefined> {
+    if (session.state !== "running" || !session.pod_uid) return undefined;
+    const response = await this.request(session.id, session.pod_uid, "/api/mcp");
+    return response.status >= 200 && response.status < 300 ? parseMcpServers(response.body) : undefined;
+  }
+
+  async connectMcp(session: Session, name: string): Promise<void> {
+    if (session.state !== "running" || !session.pod_uid) throw new SessionError(409, "O executor ainda não está disponível.");
+    await this.request(session.id, session.pod_uid, `/api/experimental/mcp/${encodeURIComponent(name)}/connect`, {});
   }
 
   /**

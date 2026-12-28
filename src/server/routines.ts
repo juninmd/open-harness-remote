@@ -1,5 +1,5 @@
 import type { SQL } from "bun";
-import { computeNextRun, isValidCron } from "./cron";
+import { computeNextRun, isValidCron, isValidTimeZone } from "./cron";
 import { SessionError } from "./sessions";
 
 export const ROUTINE_PRIORITIES = ["none", "low", "medium", "high", "urgent"] as const;
@@ -14,6 +14,8 @@ export type Routine = {
   repositoryUrl: string;
   defaultBranch: string;
   cronExpression: string;
+  /** Clock the schedule follows; null (routines from before this existed) means the server's. */
+  timeZone: string | null;
   openPr: boolean;
   priority: RoutinePriority;
   enabled: boolean;
@@ -34,6 +36,7 @@ export type RoutinePatch = {
   title?: string;
   prompt?: string;
   cronExpression?: string;
+  timeZone?: string;
   openPr?: boolean;
   priority?: RoutinePriority;
   enabled?: boolean;
@@ -51,6 +54,7 @@ type RoutineRow = {
   repository_url: string;
   default_branch: string;
   cron_expression: string;
+  time_zone: string | null;
   open_pr: boolean;
   priority: RoutinePriority;
   enabled: boolean;
@@ -80,6 +84,7 @@ function mapRoutine(row: RoutineRow): Routine {
     repositoryUrl: row.repository_url,
     defaultBranch: row.default_branch,
     cronExpression: row.cron_expression,
+    timeZone: row.time_zone,
     openPr: Boolean(row.open_pr),
     priority: row.priority,
     enabled: Boolean(row.enabled),
@@ -103,6 +108,11 @@ export function parseCronField(value: unknown, label = "cronExpression"): string
   }
   void label;
   return expression;
+}
+
+function parseTimeZoneField(value: unknown): string {
+  if (!isValidTimeZone(value)) throw new SessionError(400, "Informe um fuso horário válido, por exemplo `America/Sao_Paulo`.");
+  return value;
 }
 
 function parseDeadlineField(value: unknown): string | null {
@@ -172,6 +182,7 @@ export function parseRoutinePatch(input: unknown, options: { requireCron?: boole
   const value = input as Record<string, unknown>;
   const patch: RoutinePatch = {};
   if (options.requireCron || value.cronExpression !== undefined) patch.cronExpression = parseCronField(value.cronExpression);
+  if (value.timeZone !== undefined) patch.timeZone = parseTimeZoneField(value.timeZone);
   if (value.title !== undefined) patch.title = parseTitleField(value.title);
   if (value.prompt !== undefined) patch.prompt = parsePromptField(value.prompt);
   if (value.openPr !== undefined) patch.openPr = parseBooleanField(value.openPr, "A opção de abrir PR ao final deve ser booleana.");
@@ -189,6 +200,7 @@ export type RoutineCreateInput = {
   repositoryUrl: string;
   defaultBranch: string;
   cronExpression: string;
+  timeZone: string | null;
   openPr: boolean;
   priority: RoutinePriority;
   enabled: boolean;
@@ -203,6 +215,7 @@ export function parseRoutineCreate(input: {
   repositoryUrl: string;
   defaultBranch: string;
   cronExpression?: unknown;
+  timeZone?: unknown;
   openPr?: unknown;
   priority?: unknown;
   enabled?: unknown;
@@ -217,6 +230,7 @@ export function parseRoutineCreate(input: {
     repositoryUrl: parseRepositoryField(input.repositoryUrl),
     defaultBranch: parseBranchField(input.defaultBranch),
     cronExpression: parseCronField(input.cronExpression),
+    timeZone: input.timeZone === undefined ? null : parseTimeZoneField(input.timeZone),
     openPr: input.openPr === undefined ? false : parseBooleanField(input.openPr, "A opção de abrir PR ao final deve ser booleana."),
     priority: input.priority === undefined ? "none" : parsePriorityField(input.priority),
     enabled: input.enabled === undefined ? true : parseBooleanField(input.enabled, "A opção de ativar a rotina deve ser booleana."),
@@ -248,10 +262,10 @@ export class Routines {
   async create(owner: string, input: RoutineCreateInput): Promise<Routine> {
     const id = crypto.randomUUID();
     const now = this.now();
-    const nextRunAt = input.enabled ? computeNextRun(input.cronExpression, now) : null;
+    const nextRunAt = input.enabled ? computeNextRun(input.cronExpression, now, input.timeZone) : null;
     const [row] = await this.db<RoutineRow[]>`INSERT INTO harness_routines
-      (id, environment_id, owner_id, title, prompt, repository_url, default_branch, cron_expression, open_pr, priority, enabled, deadline_at, max_minutes, max_tokens, next_run_at, created_at, updated_at)
-      VALUES (${id}, ${this.environment}, ${owner}, ${input.title}, ${input.prompt}, ${input.repositoryUrl}, ${input.defaultBranch}, ${input.cronExpression}, ${input.openPr}, ${input.priority}, ${input.enabled}, ${input.deadlineAt}::timestamptz, ${input.maxMinutes}, ${input.maxTokens}, ${nextRunAt}::timestamptz, ${now}::timestamptz, ${now}::timestamptz)
+      (id, environment_id, owner_id, title, prompt, repository_url, default_branch, cron_expression, time_zone, open_pr, priority, enabled, deadline_at, max_minutes, max_tokens, next_run_at, created_at, updated_at)
+      VALUES (${id}, ${this.environment}, ${owner}, ${input.title}, ${input.prompt}, ${input.repositoryUrl}, ${input.defaultBranch}, ${input.cronExpression}, ${input.timeZone}, ${input.openPr}, ${input.priority}, ${input.enabled}, ${input.deadlineAt}::timestamptz, ${input.maxMinutes}, ${input.maxTokens}, ${nextRunAt}::timestamptz, ${now}::timestamptz, ${now}::timestamptz)
       RETURNING *`;
     return mapRoutine(row!);
   }
@@ -265,6 +279,7 @@ export class Routines {
       const title = patch.title ?? current.title;
       const prompt = patch.prompt ?? current.prompt;
       const cronExpression = patch.cronExpression ?? current.cronExpression;
+      const timeZone = patch.timeZone ?? current.timeZone;
       const openPr = patch.openPr ?? current.openPr;
       const priority = patch.priority ?? current.priority;
       const enabled = patch.enabled ?? current.enabled;
@@ -274,10 +289,10 @@ export class Routines {
       // Turning the routine on or off is a person's decision, so what the harness recorded stops applying.
       const toggled = enabled !== current.enabled;
       const now = this.now();
-      const scheduleChanged = patch.cronExpression !== undefined || (patch.enabled !== undefined && patch.enabled !== current.enabled);
-      const nextRunAt = !enabled ? current.nextRunAt : scheduleChanged ? computeNextRun(cronExpression, now) : current.nextRunAt;
+      const scheduleChanged = patch.cronExpression !== undefined || timeZone !== current.timeZone || (patch.enabled !== undefined && patch.enabled !== current.enabled);
+      const nextRunAt = !enabled ? current.nextRunAt : scheduleChanged ? computeNextRun(cronExpression, now, timeZone) : current.nextRunAt;
       const [row] = await tx<RoutineRow[]>`UPDATE harness_routines SET
-        title = ${title}, prompt = ${prompt}, cron_expression = ${cronExpression}, open_pr = ${openPr},
+        title = ${title}, prompt = ${prompt}, cron_expression = ${cronExpression}, time_zone = ${timeZone}, open_pr = ${openPr},
         priority = ${priority}, enabled = ${enabled}, deadline_at = ${deadlineAt}::timestamptz,
         max_minutes = ${maxMinutes}, max_tokens = ${maxTokens}, consecutive_failures = ${toggled ? 0 : current.consecutiveFailures},
         disabled_reason = ${toggled ? null : current.disabledReason}, next_run_at = ${nextRunAt}::timestamptz, updated_at = ${now}::timestamptz

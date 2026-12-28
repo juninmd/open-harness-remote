@@ -16,6 +16,6 @@ export type Permission = {
 };
 
 export type PendingApproval = { session: MobileSession; item: Permission & { id: string } };
-export type PermissionReply = "once" | "always" | "reject";
+export type { PermissionReply } from "../approvalOptions";
 
 export type MobileQuestion = { session: MobileSession; item: import("../../../shared/questions").PendingQuestion };

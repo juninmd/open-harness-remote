@@ -1,26 +1,27 @@
 import { useState } from "react";
 import { Button } from "@juninmd/sonido";
-import { Icon, type IconName } from "../../app/Icon";
-import { errorMessage, postJson } from "../../app/api";
+import { Icon } from "../../app/Icon";
+import { errorMessage } from "../../app/api";
+import { APPROVAL_OPTIONS, PERMISSION_REPLY_ERROR, replyToPermission, type PermissionReply } from "../approvalOptions";
 import type { Permission } from "./types";
 
-const OPTIONS: { reply: string; label: string; variant: "primary" | "secondary" | "danger"; appearance?: "outline"; icon: IconName }[] = [
-  { reply: "once", label: "Permitir uma vez", variant: "primary", icon: "check" },
-  { reply: "always", label: "Permitir sempre", variant: "secondary", icon: "check" },
-  { reply: "reject", label: "Recusar", variant: "danger", appearance: "outline", icon: "x" },
-];
+const STYLE = {
+  primary: { variant: "primary" as const },
+  secondary: { variant: "secondary" as const },
+  danger: { variant: "danger" as const, appearance: "outline" as const },
+};
 
 function ApprovalCard({ item, sessionId, onDone, onError }: { item: Permission; sessionId: string; onDone: () => Promise<void>; onError: (message: string) => void }) {
-  const [pending, setPending] = useState<string>();
+  const [pending, setPending] = useState<PermissionReply>();
   const action = item.permission ?? item.action ?? "ação do agente";
   const resources = item.patterns ?? item.resources ?? [];
-  async function reply(value: string) {
+  async function reply(value: PermissionReply) {
     setPending(value);
     try {
-      await postJson(`/api/sessions/${sessionId}/permissions/${encodeURIComponent(item.id!)}`, { reply: value });
+      await replyToPermission(sessionId, item.id!, value);
       await onDone();
     } catch (failure) {
-      onError(errorMessage(failure, "Não foi possível responder à autorização."));
+      onError(errorMessage(failure, PERMISSION_REPLY_ERROR));
       setPending(undefined);
     }
   }
@@ -29,13 +30,12 @@ function ApprovalCard({ item, sessionId, onDone, onError }: { item: Permission; 
       <p className="sn-approval__title"><Icon name="alert-triangle" /><span>{`Autorização necessária · ${action}`}</span></p>
       {resources.length > 0 && <pre className="sn-approval__detail">{resources.join(" · ")}</pre>}
       <div className="sn-approval__actions approval-actions">
-        {OPTIONS.map(option => (
+        {APPROVAL_OPTIONS.map(option => (
           <Button
             key={option.reply}
             type="button"
             size="sm"
-            variant={option.variant}
-            appearance={option.appearance}
+            {...STYLE[option.tone]}
             disabled={pending !== undefined}
             loading={pending === option.reply}
             iconStart={<Icon name={option.icon} />}

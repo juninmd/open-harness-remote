@@ -1,12 +1,13 @@
 import { Icon } from "../../app/Icon";
 import { Link } from "../../app/router";
+import { APPROVAL_OPTIONS, type ApprovalTone } from "../approvalOptions";
 import type { PendingApproval, PermissionReply } from "./types";
 
-const OPTIONS: [PermissionReply, string, string][] = [
-  ["once", "Permitir uma vez", "primary"],
-  ["always", "Permitir sempre", "ghost"],
-  ["reject", "Recusar", "danger"],
-];
+const TONE: Record<ApprovalTone, string> = {
+  primary: "primary",
+  secondary: "ghost",
+  danger: "danger",
+};
 
 export function Approval({ approval, busy, onReply }: {
   approval: PendingApproval;
@@ -23,9 +24,9 @@ export function Approval({ approval, busy, onReply }: {
       </strong>
       {resources.length > 0 && <p>{resources.join(" · ")}</p>}
       <div className="approval-actions mobile-approval-actions">
-        {OPTIONS.map(([value, label, variant]) => (
-          <button key={value} type="button" className={`button ${variant}`} disabled={busy} onClick={() => onReply(approval, value)}>
-            <span className="button-label">{label}</span>
+        {APPROVAL_OPTIONS.map(option => (
+          <button key={option.reply} type="button" className={`button ${TONE[option.tone]}`} disabled={busy} onClick={() => onReply(approval, option.reply)}>
+            <span className="button-label">{option.label}</span>
           </button>
         ))}
         <Link className="button ghost" href={`/session?id=${session.id}`}>Abrir sessão</Link>

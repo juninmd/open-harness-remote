@@ -491,7 +491,7 @@ body.conversation-page { height: 100dvh; overflow: hidden; background: var(--bg)
 .board-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .board-chip { min-height: 2rem; padding: 0 10px; border: 1px dashed var(--border-strong); border-radius: 99px; background: transparent; color: var(--text-muted); font-size: var(--fs-caption); font-weight: var(--fw-medium); }
 .board-chip:hover { background: var(--surface-2); color: var(--text); }
-.board-chip.is-on { border-style: solid; border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+.board-chip.is-on { border-style: solid; border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-text); }
 .board-status { flex-basis: 100%; color: var(--text-faint); font-size: var(--fs-caption); }
 .board-columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(210px, 1fr); gap: 0; overflow-x: auto; padding: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); scroll-snap-type: x proximity; }
 .board-column { display: flex; flex-direction: column; min-width: 0; min-height: clamp(18rem, 56vh, 34rem); padding: 0; border: 0; border-left: 1px solid var(--border); border-radius: 0; background: transparent; scroll-snap-align: start; }

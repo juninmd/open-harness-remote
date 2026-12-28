@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errorMessage, postJson } from "../app/api";
+import { api, errorMessage } from "../app/api";
+import { PERMISSION_REPLY_ERROR, replyToPermission } from "./approvalOptions";
 import { relativeTime, repoLabel, plural } from "../app/format";
 import { Icon } from "../app/Icon";
 import { Link } from "../app/router";
@@ -73,10 +74,10 @@ export function Mobile() {
     const key = `${session.id}:${item.id}`;
     setBusy(prev => new Set(prev).add(key));
     try {
-      await postJson(`/api/sessions/${session.id}/permissions/${encodeURIComponent(item.id)}`, { reply: value });
+      await replyToPermission(session.id, item.id, value);
       await refresh();
     } catch (failure) {
-      setError(errorMessage(failure, "Não foi possível responder à autorização."));
+      setError(errorMessage(failure, PERMISSION_REPLY_ERROR));
     } finally {
       if (alive.current) setBusy(prev => { const next = new Set(prev); next.delete(key); return next; });
     }

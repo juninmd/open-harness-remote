@@ -82,6 +82,25 @@ describe("inbox triage state", () => {
     expect(visibleInboxItems(ITEMS, { severity: "all", query: "login", dismissed, showDismissed: false }).map(i => i.id)).toEqual(["pr", "run"]);
   });
 
+  test("searches permission cards by session title, action and resource patterns", () => {
+    const approval: InboxItem = item({
+      id: "permission:s1:perm-1",
+      type: "permission",
+      severity: "critical",
+      title: "Autorização necessária · shell",
+      description: "A sessão “Corrigir login” aguarda sua autorização para shell.",
+      sessionTitle: "Corrigir login",
+      actionLabel: "Abrir sessão",
+      permission: { id: "perm-1", action: "shell", resources: ["git push origin main"] },
+    });
+    expect(matchesInboxQuery(approval, "corrigir login")).toBe(true);
+    expect(matchesInboxQuery(approval, "git push")).toBe(true);
+    expect(matchesInboxQuery(approval, "autorizacao shell")).toBe(true);
+    expect(matchesInboxQuery(approval, "git pull")).toBe(false);
+    expect(visibleInboxItems([approval], { severity: "critical", query: "origin", dismissed: new Set(), showDismissed: false })).toEqual([approval]);
+    expect(inboxSeverityCounts([approval], new Set(), false)).toEqual({ all: 1, critical: 1, warning: 0, success: 0, info: 0 });
+  });
+
   test("counts follow dismissal visibility and report hidden dismissed items", () => {
     const dismissed = new Set(["err", "gone"]);
     expect(inboxSeverityCounts(ITEMS, dismissed, false)).toEqual({ all: 3, critical: 0, warning: 1, success: 1, info: 1 });

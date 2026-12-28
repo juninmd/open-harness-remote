@@ -26,6 +26,8 @@ import { parseTurnInput, PgTurnStore, SessionTurns } from "./session-turns";
 import { isTerminalMode, isTerminalSize, terminalSockets, type SessionSocket } from "./terminal";
 import { PushService, SessionWatcher, parseSubscriptionInput } from "./push";
 import { PullRequestProcessor, PullRequestRequests, handleInternalPullRequest } from "./pr-requests";
+import { Delegations, handleInternalDelegation, handleInternalDelegationResult, parseDelegationMaxDepth } from "./delegations";
+import { DelegationProcessor } from "./delegation-processor";
 import { ArtifactStore, artifactContentSecurityPolicy, buildArtifactSrcdoc, handleInternalArtifact, isValidArtifactSlug, parseArtifactVersion } from "./artifacts";
 import { parsePullRequestInput, pullRequestOpener } from "./pull-request-flow";
 import { ValidationStore } from "./validation-store";
@@ -222,6 +224,7 @@ const laneSync = new LaneSyncService({ store: laneStore, sessions, issues: provi
 laneSync.start();
 const permissionGate = new AutoPermissionGate({ providers: providerSettings, audit });
 const openCode = new OpenCode(executor.openCode.bind(executor), executor.openCodeEvents.bind(executor), permissionGate);
+const delegations = new Delegations(db, namespace, sessions, audit, parseDelegationMaxDepth(process.env.HARNESS_DELEGATION_MAX_DEPTH));
 const sessionTurns = new SessionTurns(new PgTurnStore(db), executor, (session, messageId) => openCode.revert(session, messageId));
 sessions.maxPerAccount = nonNegativeInteger("HARNESS_MAX_SESSIONS_PER_ACCOUNT", 0);
 await sessions.initialize(capacity);
@@ -253,6 +256,17 @@ const pullRequestProcessor = new PullRequestProcessor({
   notify: (owner, payload) => push.sendToOwner(owner, payload),
   finished: (id, end) => routineSupervisor.finish(id, end),
 });
+const delegationProcessor = new DelegationProcessor({
+  delegations,
+  prompt: (child, text) => openCode.handle(child, "prompt", { text }),
+  peek: child => openCode.peek(child),
+  history: async child => {
+    const response = await openCode.handle(child, "history");
+    return response.json();
+  },
+  deliverPrompt: (parent, text) => openCode.handle(parent, "prompt", { text }),
+  stop: child => sessions.change(child.id, "stop", child.owner_id ?? "local"),
+}, positiveInterval("HARNESS_DELEGATION_INTERVAL_MS", 5_000));
 
 let reconciling = false;
 let retaining = false;
@@ -813,6 +827,8 @@ Bun.serve<SessionSocket>({
         }, artifacts);
       }
       if (/^\/internal\/sessions\/[^/]+\/secret-request$/.test(url.pathname)) return handleInternalSecretRequest(request, authSecret, secretRequests);
+      if (/^\/internal\/sessions\/[^/]+\/delegate$/.test(url.pathname)) return handleInternalDelegation(request, authSecret, delegations);
+      if (/^\/internal\/sessions\/[^/]+\/delegation-result$/.test(url.pathname)) return handleInternalDelegationResult(request, authSecret, delegations);
       return handleInternalPullRequest(request, authSecret, pullRequestRequests);
     }
     const previewHost = previewHostPattern?.exec(url.hostname);
@@ -932,6 +948,29 @@ Bun.serve<SessionSocket>({
       }
       if (request.method === "GET" && url.pathname === "/api/sessions") {
         return Response.json(await sessions.list(owner), { headers: { "Cache-Control": "no-store" } });
+      }
+      const delegationRoute = /^\/api\/sessions\/([^/]+)\/delegations$/.exec(url.pathname);
+      if (delegationRoute && uuid.test(delegationRoute[1]!)) {
+        if (request.method === "GET") {
+          return Response.json(await delegations.list(delegationRoute[1]!, owner), { headers: { "Cache-Control": "no-store" } });
+        }
+        if (request.method === "POST") {
+          const requestId = request.headers.get("idempotency-key")?.trim() || crypto.randomUUID();
+          const body: unknown = await request.json().catch(() => null);
+          const child = await delegations.delegate(delegationRoute[1]!, owner, body, requestId);
+          void delegationProcessor.tick();
+          void reconcile();
+          return Response.json({ child }, { status: 202, headers: { "Cache-Control": "no-store" } });
+        }
+        return new Response(null, { status: 405, headers: { Allow: "GET, POST", "Cache-Control": "no-store" } });
+      }
+      const delegationCancelRoute = /^\/api\/sessions\/([^/]+)\/delegations\/([^/]+)\/cancel$/.exec(url.pathname);
+      if (delegationCancelRoute && uuid.test(delegationCancelRoute[1]!) && uuid.test(delegationCancelRoute[2]!)) {
+        if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST", "Cache-Control": "no-store" } });
+        const child = await delegations.cancel(delegationCancelRoute[1]!, delegationCancelRoute[2]!, owner);
+        void delegationProcessor.tick();
+        void reconcile();
+        return Response.json({ child }, { status: 202, headers: { "Cache-Control": "no-store" } });
       }
       if (url.pathname === "/api/memories") {
         if (request.method === "GET") {
@@ -1828,6 +1867,7 @@ Bun.serve<SessionSocket>({
           if (match[2] === "stop") void vscodeService.stop(session.id, session.pod_uid);
           void audit.record(owner, `session.${match[2]}`, match[1]);
           void reconcile();
+          if (match[2] === "resume") void delegationProcessor.tick();
           return Response.json(session, { status: 202 });
         }
         const archive = /^\/api\/sessions\/([^/]+)\/archive$/.exec(url.pathname);
@@ -1871,6 +1911,7 @@ setInterval(() => void providerSettings.checkStoredGithubTokens()
 void retainPullRequestSessions();
 sessionAutomation.start();
 pullRequestProcessor.start();
+delegationProcessor.start();
 routineSupervisor.start();
 tokenMeter.start();
 if (process.env.HARNESS_ROUTINES !== "0") routineRunner.start();

@@ -37,6 +37,12 @@ export type BoardSession = {
   issue_url?: string | null;
   issue_lane?: string | null;
   board_lane?: string | null;
+  parent_session_id?: string | null;
+  delegation_depth?: number;
+  delegation_status?: string | null;
+  delegation_task?: string | null;
+  delegation_result?: string | null;
+  delegation_error?: string | null;
 };
 
 export type ActivityTone = "live" | "alert" | "pending" | "wait" | "ok" | "muted";
@@ -61,6 +67,15 @@ export function boardCard(session: BoardSession, pr: BoardPr | null = null): Boa
     pr,
   });
   if (session.state === "archived" || session.state === "archiving") return null;
+  if (session.parent_session_id) {
+    if (session.delegation_status === "failed" || session.last_error) return card("blocked", "Subtarefa falhou", "alert");
+    if (session.delegation_status === "completed") return card("done", "Resultado pronto", "ok");
+    if (session.delegation_status === "cancelled") return card("backlog", "Subtarefa cancelada", "muted");
+    if (session.state === "stopped") return card("blocked", "Subtarefa aguardando você", "alert");
+    if (session.delegation_status === "pending") return card("in_progress", "Aguardando vaga", "pending");
+    if (session.state === "starting") return card("in_progress", "Iniciando subtarefa", "pending");
+    return card("in_progress", "Subtarefa em execução", "live");
+  }
   if (session.state === "starting") return card("in_progress", "Iniciando executor", "pending");
   if (session.state === "stopping") return card("in_progress", "Parando executor", "pending");
   if (session.state === "running") return card("in_progress", "Agente em execução", "live");

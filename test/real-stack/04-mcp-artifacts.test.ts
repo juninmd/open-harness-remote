@@ -50,7 +50,7 @@ describeReal("real-stack MCP publish_artifact: stdio process, HMAC, versioning a
     ]);
     const byId = new Map(replies.map(reply => [reply.id, reply]));
     expect(byId.get(1)?.result?.serverInfo?.name).toBe("harness");
-    expect(byId.get(2)?.result?.tools?.map(tool => tool.name).join(",")).toBe("create_pull_request,publish_artifact,request_secret");
+    expect(byId.get(2)?.result?.tools?.map(tool => tool.name).join(",")).toBe("create_pull_request,publish_artifact,request_secret,delegate_task");
   });
 
   test("publish_artifact publishes v1 and an immutable v2 through the real manager HMAC endpoint", async () => {

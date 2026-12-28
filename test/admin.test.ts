@@ -1,11 +1,11 @@
 import { SQL } from "bun";
+import { readdirSync } from "node:fs";
 import { expect, test } from "bun:test";
 import { Admin } from "../src/server/admin";
 import { Audit } from "../src/server/audit";
 import { metricsAuthorized, renderMetrics } from "../src/server/metrics";
 
 const testUrl = process.env.HARNESS_TEST_DATABASE_URL;
-const migrations = ["001_initial.sql", "002_auth.sql", "003_archive.sql", "005_session_repositories.sql", "006_session_pull_requests.sql", "007_session_activity_retention.sql", "008_session_transcripts.sql", "009_session_resume_retention.sql", "012_audit_log.sql", "020_board_lanes.sql"];
 const origin = "https://harness.example.test";
 
 test("only listed accounts (or the operator when auth is off) are admins", () => {
@@ -34,7 +34,7 @@ test.skipIf(!testUrl)("admin API: overview and audit for admins, 403 for others,
   try {
     await db.begin(async tx => {
       await tx`SELECT pg_advisory_xact_lock(814321926)`;
-      for (const migration of migrations) await tx.unsafe(await Bun.file(new URL(`../migrations/${migration}`, import.meta.url)).text()).simple();
+      for (const migration of readdirSync(new URL("../migrations/", import.meta.url)).filter(name => name.endsWith(".sql")).sort()) await tx.unsafe(await Bun.file(new URL(`../migrations/${migration}`, import.meta.url)).text()).simple();
     });
     await db`INSERT INTO harness_environments (id, capacity) VALUES (${environment}, 5)`;
     await db`INSERT INTO harness_sessions (id, environment_id, owner_id, request_id, title, state) VALUES

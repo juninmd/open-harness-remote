@@ -1,8 +1,9 @@
-// MCP stdio server that gives the OpenCode agent three tools: create_pull_request, publish_artifact and request_secret.
+// MCP stdio server that gives the OpenCode agent four tools: create_pull_request, publish_artifact, request_secret and delegate_task.
 // The agent never holds Git credentials; this asks the Harness manager, which stops the
 // session, pushes the branch and opens the PR once the current turn has ended. Artifacts
 // are validated and stored by the manager, never read back from the pod on page load.
 // A requested secret is typed by the person in the web app and never passes through this process.
+// A delegated task becomes a bounded child session whose result is delivered back to this conversation.
 // No dependencies: it runs with the runner image's bun and speaks newline-delimited JSON-RPC.
 
 import { lstat, readFile, realpath, stat } from "node:fs/promises";
@@ -75,6 +76,25 @@ const SECRET_TOOL = {
       reason: { type: "string", maxLength: 500, description: "What it is for and which permissions it needs, in the person's language." },
     },
     required: ["name", "reason"],
+    additionalProperties: false,
+  },
+};
+
+const DELEGATE_TOOL = {
+  name: "delegate_task",
+  description: [
+    "Delegate one bounded subtask to a child session in the same cluster and continue your own work.",
+    "The child session starts with its own workspace and receives the task prompt; when it finishes (or fails), the result is delivered back to this conversation and shown in the Delegated panel.",
+    "Depth and concurrency are limited by the manager capacity; the call returns at once with the child session id and title.",
+  ].join(" "),
+  inputSchema: {
+    type: "object",
+    properties: {
+      title: { type: "string", maxLength: 100, description: "Short child session title (defaults to the task preview)." },
+      task: { type: "string", description: "Self-contained task for the child agent, up to 3000 characters." },
+      inheritRepository: { type: "boolean", description: "Clone the parent's repository and branch base (default true)." },
+    },
+    required: ["task"],
     additionalProperties: false,
   },
 };
@@ -244,6 +264,38 @@ export async function requestSecret(args: Json, env: Env, send: typeof fetch = f
   return text(`The secret was not requested (HTTP ${response.status})${detail ? `: ${detail}` : "."}`, true);
 }
 
+export async function delegateTask(args: Json, env: Env, send: typeof fetch = fetch): Promise<ToolResult> {
+  const task = typeof args.task === "string" ? args.task.trim() : "";
+  if (!task || task.length > 3000) return text("Provide a task for the child session (up to 3000 characters).", true);
+  const titleInput = optionalString(args, "title", 100);
+  if (!titleInput.ok) return text("The child title must be a string of up to 100 characters.", true);
+  if (args.inheritRepository !== undefined && typeof args.inheritRepository !== "boolean") {
+    return text("inheritRepository must be a boolean.", true);
+  }
+  const { HARNESS_SESSION_ID: id, HARNESS_CALLBACK_URL: url, HARNESS_CALLBACK_TOKEN: token } = env;
+  if (!id || !url || !token) return text("Delegating tasks from the agent is not available in this environment.", true);
+  const payload: Json = { task };
+  if (titleInput.value) payload.title = titleInput.value;
+  if (typeof args.inheritRepository === "boolean") payload.inheritRepository = args.inheritRepository;
+  let response: Response;
+  try {
+    response = await send(`${url.replace(/\/+$/, "")}/internal/sessions/${encodeURIComponent(id)}/delegate`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch { return text("Could not reach the Harness manager. Try again in a moment.", true); }
+  if (response.status === 202) {
+    const child = await response.json().catch(() => ({})) as Json;
+    const childId = typeof child.id === "string" ? child.id : "";
+    const childTitle = typeof child.title === "string" ? child.title : titleInput.value || "Subtarefa";
+    return text(`Delegated "${childTitle}" to child session ${childId}. Continue your own work; the result will be delivered to this conversation when the child finishes.`);
+  }
+  const detail = await response.json().then((value: Json) => typeof value.error === "string" ? value.error : "", () => "");
+  return text(`The task was not delegated (HTTP ${response.status})${detail ? `: ${detail}` : "."}`, true);
+}
+
 const gitInWorkspace: Git = async args => {
   const child = Bun.spawn(["git", ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
   const [out, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
@@ -259,12 +311,13 @@ export async function handle(message: Json, env: Env, git: Git, send: typeof fet
     return reply({ protocolVersion: typeof params?.protocolVersion === "string" ? params.protocolVersion : "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "harness", version: "1.0.0" } });
   }
   if (method === "ping") return reply({});
-  if (method === "tools/list") return reply({ tools: [TOOL, ARTIFACT_TOOL, SECRET_TOOL] });
+  if (method === "tools/list") return reply({ tools: [TOOL, ARTIFACT_TOOL, SECRET_TOOL, DELEGATE_TOOL] });
   if (method === "tools/call") {
     const name = params?.name;
-    if (name !== TOOL.name && name !== ARTIFACT_TOOL.name && name !== SECRET_TOOL.name) return failure(-32602, `Unknown tool: ${String(name)}`);
+    if (name !== TOOL.name && name !== ARTIFACT_TOOL.name && name !== SECRET_TOOL.name && name !== DELEGATE_TOOL.name) return failure(-32602, `Unknown tool: ${String(name)}`);
     const args = params?.arguments && typeof params.arguments === "object" ? params.arguments as Json : {};
     if (name === SECRET_TOOL.name) return reply(await requestSecret(args, env, send));
+    if (name === DELEGATE_TOOL.name) return reply(await delegateTask(args, env, send));
     return reply(name === TOOL.name ? await createPullRequest(args, env, git, send) : await publishArtifact(args, env, send, workspace));
   }
   return failure(-32601, `Method not found: ${String(method)}`);

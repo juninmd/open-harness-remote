@@ -1,4 +1,5 @@
 import { SQL } from "bun";
+import { readdirSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
 import { CheckpointConflict } from "../src/server/checkpoints";
 import { parseTurnInput, PgTurnStore, resolveTurnRange, SessionTurns, type Turn, type TurnStore } from "../src/server/session-turns";
@@ -199,7 +200,7 @@ test.skipIf(!testUrl)("PgTurnStore persists checkpoints, message ids and rewind 
   try {
     await db.begin(async tx => {
       await tx`SELECT pg_advisory_xact_lock(814321926)`;
-      for (const migration of ["001_initial.sql", "002_auth.sql", "003_archive.sql", "005_session_repositories.sql", "006_session_pull_requests.sql", "007_session_activity_retention.sql", "008_session_transcripts.sql", "009_session_resume_retention.sql", "016_session_turns.sql"]) {
+      for (const migration of readdirSync(new URL("../migrations/", import.meta.url)).filter(name => name.endsWith(".sql")).sort()) {
         await tx.unsafe(await Bun.file(new URL(`../migrations/${migration}`, import.meta.url)).text()).simple();
       }
     });

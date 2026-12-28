@@ -1,4 +1,5 @@
 import { SQL } from "bun";
+import { readdirSync } from "node:fs";
 import { expect, test } from "bun:test";
 import { Sessions, untitledSessionTitle, type Executor } from "../src/server/sessions";
 
@@ -29,7 +30,7 @@ test.skipIf(!testUrl)("reserves the last slot once and preserves the volume when
   try {
     await db.begin(async tx => {
       await tx`SELECT pg_advisory_xact_lock(814321926)`;
-      for (const migration of ["001_initial.sql", "002_auth.sql", "003_archive.sql", "005_session_repositories.sql", "006_session_pull_requests.sql", "007_session_activity_retention.sql", "008_session_transcripts.sql", "009_session_resume_retention.sql", "014_session_failure_code.sql", "020_board_lanes.sql"]) {
+      for (const migration of readdirSync(new URL("../migrations/", import.meta.url)).filter(name => name.endsWith(".sql")).sort()) {
         await tx.unsafe(await Bun.file(new URL(`../migrations/${migration}`, import.meta.url)).text()).simple();
       }
     });
@@ -119,7 +120,7 @@ test.skipIf(!testUrl)("refreshes activity and archives pull request sessions aft
   try {
     await db.begin(async tx => {
       await tx`SELECT pg_advisory_xact_lock(814321926)`;
-      for (const migration of ["001_initial.sql", "002_auth.sql", "003_archive.sql", "005_session_repositories.sql", "006_session_pull_requests.sql", "007_session_activity_retention.sql", "008_session_transcripts.sql", "009_session_resume_retention.sql", "014_session_failure_code.sql", "020_board_lanes.sql"]) {
+      for (const migration of readdirSync(new URL("../migrations/", import.meta.url)).filter(name => name.endsWith(".sql")).sort()) {
         await tx.unsafe(await Bun.file(new URL(`../migrations/${migration}`, import.meta.url)).text()).simple();
       }
     });
@@ -198,7 +199,7 @@ test.skipIf(!testUrl)("blocks manual archive while repository work is not safely
   try {
     await db.begin(async tx => {
       await tx`SELECT pg_advisory_xact_lock(814321926)`;
-      for (const migration of ["001_initial.sql", "002_auth.sql", "003_archive.sql", "005_session_repositories.sql", "006_session_pull_requests.sql", "007_session_activity_retention.sql", "008_session_transcripts.sql", "009_session_resume_retention.sql", "014_session_failure_code.sql", "020_board_lanes.sql"]) {
+      for (const migration of readdirSync(new URL("../migrations/", import.meta.url)).filter(name => name.endsWith(".sql")).sort()) {
         await tx.unsafe(await Bun.file(new URL(`../migrations/${migration}`, import.meta.url)).text()).simple();
       }
     });
@@ -260,7 +261,7 @@ test.skipIf(!testUrl)("captures the transcript on stop and fails a start that ne
   try {
     await db.begin(async tx => {
       await tx`SELECT pg_advisory_xact_lock(814321926)`;
-      for (const migration of ["001_initial.sql", "002_auth.sql", "003_archive.sql", "005_session_repositories.sql", "006_session_pull_requests.sql", "007_session_activity_retention.sql", "008_session_transcripts.sql", "009_session_resume_retention.sql", "014_session_failure_code.sql", "020_board_lanes.sql"]) {
+      for (const migration of readdirSync(new URL("../migrations/", import.meta.url)).filter(name => name.endsWith(".sql")).sort()) {
         await tx.unsafe(await Bun.file(new URL(`../migrations/${migration}`, import.meta.url)).text()).simple();
       }
     });

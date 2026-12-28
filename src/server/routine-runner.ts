@@ -8,7 +8,7 @@ export interface RoutineRunnerDeps {
   disableExpired(now: Date): Promise<unknown>;
   updateAfterRun(id: string, nextRunAt: string | null, now?: Date): Promise<unknown>;
   trigger(routine: Routine): Promise<unknown>;
-  computeNextRun?: (expression: string, from?: Date) => string | null;
+  computeNextRun?: (expression: string, from?: Date, timeZone?: string | null) => string | null;
   now?: () => number;
   onError?: (routine: Routine, error: unknown) => void;
 }
@@ -41,9 +41,9 @@ export class RoutineRunner {
   }
 
   private now(): number { return this.deps.now?.() ?? Date.now(); }
-  private nextRun(expression: string, from: Date): string | null {
+  private nextRun(routine: Routine, from: Date): string | null {
     const compute = this.deps.computeNextRun ?? defaultComputeNextRun;
-    try { return compute(expression, from); } catch { return null; }
+    try { return compute(routine.cronExpression, from, routine.timeZone); } catch { return null; }
   }
 
   start(): void {
@@ -64,7 +64,7 @@ export class RoutineRunner {
   async runNow(routine: Routine): Promise<unknown> {
     const result = await this.deps.trigger(routine);
     const now = new Date(this.now());
-    await this.deps.updateAfterRun(routine.id, this.nextRun(routine.cronExpression, now), now);
+    await this.deps.updateAfterRun(routine.id, this.nextRun(routine, now), now);
     return result;
   }
 
@@ -99,14 +99,14 @@ export class RoutineRunner {
         try {
           await this.deps.trigger(routine);
           this.queue.dequeue();
-          await this.deps.updateAfterRun(routine.id, this.nextRun(routine.cronExpression, now), now);
+          await this.deps.updateAfterRun(routine.id, this.nextRun(routine, now), now);
         } catch (failure) {
           if (isCapacityError(failure)) {
             // Keep the head queued; retry on the next tick when a slot is free.
             break;
           }
           this.queue.dequeue();
-          await this.deps.updateAfterRun(routine.id, this.nextRun(routine.cronExpression, now), now).catch(() => {});
+          await this.deps.updateAfterRun(routine.id, this.nextRun(routine, now), now).catch(() => {});
           this.deps.onError?.(routine, failure);
         } finally {
           this.active.delete(routine.id);

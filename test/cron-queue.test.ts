@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { computeNextRun, isValidCron, nextCronRun, parseCron } from "../src/server/cron";
+import { computeNextRun, isValidCron, isValidTimeZone, nextCronRun, parseCron } from "../src/server/cron";
 import { WorkQueue, calculateBackoffMs } from "../src/server/work-queue";
 
 const at = (text: string) => new Date(text);
@@ -38,6 +38,45 @@ describe("cron parser and next run", () => {
     expect(computeNextRun("0 9 * * 1-5", at("2026-12-17T08:00:00"))).toBe(at("2026-12-17T09:00:00").toISOString());
     expect(computeNextRun("bogus")).toBeNull();
     expect(computeNextRun("0 0 31 2 *", at("2026-01-01T00:00:00"))).toBeNull();
+  });
+});
+
+describe("cron time zone", () => {
+  const next = (expression: string, from: string, timeZone?: string | null) => computeNextRun(expression, at(from), timeZone);
+
+  test("reads the schedule on the clock of the given zone, whatever the server's is", () => {
+    expect(next("0 9 * * *", "2026-12-28T03:00:00Z", "America/Sao_Paulo")).toBe("2026-12-28T12:00:00.000Z");
+    expect(next("0 9 * * *", "2026-12-28T12:00:00Z", "America/Sao_Paulo")).toBe("2026-12-29T12:00:00.000Z");
+    expect(next("0 9 * * *", "2026-12-28T03:00:00Z", "Asia/Tokyo")).toBe("2026-12-29T00:00:00.000Z");
+    expect(next("0 9 * * *", "2026-12-28T03:00:00Z", "UTC")).toBe("2026-12-28T09:00:00.000Z");
+    expect(next("0 9 * * *", "2026-12-28T03:00:00Z", null)).toBe(next("0 9 * * *", "2026-12-28T03:00:00Z", Intl.DateTimeFormat().resolvedOptions().timeZone));
+  });
+
+  test("weekday, day and month are the ones of the zone", () => {
+    // Friday 22:00 in São Paulo is already Saturday in UTC.
+    expect(next("0 22 * * 5", "2026-12-25T12:00:00Z", "America/Sao_Paulo")).toBe("2026-12-26T01:00:00.000Z");
+    expect(next("0 22 31 12 *", "2026-12-25T12:00:00Z", "America/Sao_Paulo")).toBe("2027-01-01T01:00:00.000Z");
+    // 01:30Z is still the previous day there, whose 23:00 has not passed.
+    expect(next("0 23 * * *", "2026-12-28T01:30:00Z", "America/Sao_Paulo")).toBe("2026-12-28T02:00:00.000Z");
+  });
+
+  test("keeps the wall-clock hour across daylight saving changes", () => {
+    // New York: clocks skip 02:00-03:00 on 2027-03-14 and repeat 01:00-02:00 on 2027-11-07.
+    expect(next("0 9 * * *", "2027-03-13T12:00:00Z", "America/New_York")).toBe("2027-03-13T14:00:00.000Z");
+    expect(next("0 9 * * *", "2027-03-13T15:00:00Z", "America/New_York")).toBe("2027-03-14T13:00:00.000Z");
+    expect(next("30 2 * * *", "2027-03-14T05:00:00Z", "America/New_York")).toBe("2027-03-14T07:30:00.000Z");
+    expect(next("0,30 2,3 * * *", "2027-03-14T06:59:00Z", "America/New_York")).toBe("2027-03-14T07:00:00.000Z");
+    expect(next("30 1 * * *", "2027-11-07T04:00:00Z", "America/New_York")).toBe("2027-11-07T05:30:00.000Z");
+    // The repeated 01:30 does not run a second time.
+    expect(next("30 1 * * *", "2027-11-07T05:30:00Z", "America/New_York")).toBe("2027-11-08T06:30:00.000Z");
+    // Ahead of UTC: Berlin repeats 02:00-03:00 on 2027-10-31.
+    expect(next("30 2 * * *", "2027-10-30T12:00:00Z", "Europe/Berlin")).toBe("2027-10-31T00:30:00.000Z");
+  });
+
+  test("accepts only zones the runtime knows", () => {
+    expect(isValidTimeZone("America/Sao_Paulo")).toBe(true);
+    for (const bad of ["", "Brasilia", "America/Nowhere", 3, null, undefined, "x".repeat(65)]) expect(isValidTimeZone(bad)).toBe(false);
+    expect(next("0 9 * * *", "2026-12-28T03:00:00Z", "America/Nowhere")).toBeNull();
   });
 });
 

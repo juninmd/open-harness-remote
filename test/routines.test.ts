@@ -12,6 +12,7 @@ const routine = (over: Partial<Routine> = {}): Routine => ({
   repositoryUrl: "https://github.com/o/r.git",
   defaultBranch: "main",
   cronExpression: "0 9 * * 1-5",
+  timeZone: null,
   openPr: true,
   priority: "high",
   enabled: true,
@@ -39,6 +40,7 @@ describe("routine input validation", () => {
       repositoryUrl: "https://github.com/o/r.git",
       defaultBranch: "main",
       cronExpression: "0 9 * * 1-5",
+      timeZone: null,
       openPr: false,
       priority: "none",
       enabled: true,
@@ -67,6 +69,16 @@ describe("routine input validation", () => {
       expect(() => parseRoutineCreate({
         repositoryUrl: "https://github.com/o/r.git", defaultBranch: "main", ...bad,
       } as Parameters<typeof parseRoutineCreate>[0])).toThrow(SessionError);
+    }
+  });
+
+  test("keeps the time zone of the schedule and rejects unknown ones", () => {
+    const base = { title: "T", prompt: "P", repositoryUrl: "https://github.com/o/r.git", defaultBranch: "main", cronExpression: "0 9 * * *" };
+    expect(parseRoutineCreate({ ...base, timeZone: "America/Sao_Paulo" }).timeZone).toBe("America/Sao_Paulo");
+    expect(parseRoutinePatch({ timeZone: "America/Sao_Paulo" })).toEqual({ timeZone: "America/Sao_Paulo" });
+    for (const timeZone of ["", "Brasilia", 3, null]) {
+      expect(() => parseRoutineCreate({ ...base, timeZone })).toThrow(SessionError);
+      expect(() => parseRoutinePatch({ timeZone })).toThrow(SessionError);
     }
   });
 

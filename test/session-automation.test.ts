@@ -28,6 +28,7 @@ const routine: Routine = {
   repositoryUrl: "https://github.com/o/r.git",
   defaultBranch: "main",
   cronExpression: "0 9 * * *",
+  timeZone: null,
   openPr: true,
   priority: "none",
   enabled: true,

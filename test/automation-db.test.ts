@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { AutomationStore, SessionAutomation } from "../src/server/session-automation";
 import { PullRequestProcessor, PullRequestRequests } from "../src/server/pr-requests";
+import { RoutineRunner } from "../src/server/routine-runner";
 import { Routines, parseRoutineCreate, parseRoutinePatch } from "../src/server/routines";
 import { Sessions, type Executor } from "../src/server/sessions";
 
@@ -65,6 +66,38 @@ test.skipIf(!testUrl)("routines persist cron/openPr, preserve openPr on schedule
     expect(await routines.remove(created.id, other)).toBe(false);
     expect(await routines.remove(created.id, owner)).toBe(true);
     expect(await routines.get(created.id, owner)).toBeNull();
+  } finally {
+    await db`DELETE FROM harness_routines WHERE environment_id = ${environment}`;
+    await db.close();
+  }
+}, 15000);
+
+test.skipIf(!testUrl)("a routine runs at 9h of its owner's zone, and older ones change only when told to", async () => {
+  const db = new SQL(testUrl!);
+  const environment = `automation-${crypto.randomUUID()}`;
+  const owner = `github:${crypto.randomUUID()}`;
+  const now = new Date("2026-12-28T03:00:00.000Z");
+  const routines = new Routines(db, environment, () => now);
+  const base = { title: "Diária", prompt: "Trabalhe", repositoryUrl: "https://github.com/o/r.git", defaultBranch: "main", cronExpression: "0 9 * * *" };
+  try {
+    await migrate(db);
+    const zoned = await routines.create(owner, parseRoutineCreate({ ...base, timeZone: "America/Sao_Paulo" }));
+    expect(zoned).toMatchObject({ timeZone: "America/Sao_Paulo", nextRunAt: "2026-12-28T12:00:00.000Z" });
+    const runner = new RoutineRunner({
+      listDue: at => routines.listDue(at), disableExpired: async () => {}, trigger: async () => ({}),
+      updateAfterRun: (id, next, at) => routines.updateAfterRun(id, next, at),
+    });
+    await runner.tick(Date.parse("2026-12-28T09:00:00.000Z"));
+    expect(await routines.get(zoned.id, owner)).toMatchObject({ lastRunAt: null });
+    await runner.tick(Date.parse("2026-12-28T12:00:00.000Z"));
+    expect(await routines.get(zoned.id, owner)).toMatchObject({ lastRunAt: "2026-12-28T12:00:00.000Z", nextRunAt: "2026-12-29T12:00:00.000Z" });
+
+    // Created before the column existed: server clock (UTC here) until somebody sets the zone.
+    const old = await routines.create(owner, parseRoutineCreate(base));
+    expect(old).toMatchObject({ timeZone: null, nextRunAt: "2026-12-28T09:00:00.000Z" });
+    expect(await routines.update(old.id, owner, parseRoutinePatch({ title: "Outra" }))).toMatchObject({ timeZone: null, nextRunAt: "2026-12-28T09:00:00.000Z" });
+    expect(await routines.update(old.id, owner, parseRoutinePatch({ timeZone: "America/Sao_Paulo" })))
+      .toMatchObject({ cronExpression: "0 9 * * *", timeZone: "America/Sao_Paulo", nextRunAt: "2026-12-28T12:00:00.000Z" });
   } finally {
     await db`DELETE FROM harness_routines WHERE environment_id = ${environment}`;
     await db.close();

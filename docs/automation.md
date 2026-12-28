@@ -47,7 +47,7 @@ Para liberar uma conta na hora, use o botão "Liberar +50% hoje" ou remova o lim
 
 ## Rotinas agendadas (`/api/routines`)
 
-Uma rotina é um prompt + repositório + expressão cron de **cinco campos** (minuto hora dia-do-mês mês dia-da-semana; aceita listas, intervalos, passos e nomes como `mon-fri`/`JAN-MAR`). Cada ocorrência cria uma sessão nova com a mesma infraestrutura, envia o prompt quando o executor fica ocioso e, ao final do turno, para a sessão.
+Uma rotina é um prompt + repositório + expressão cron de **cinco campos** (minuto hora dia-do-mês mês dia-da-semana; aceita listas, intervalos, passos e nomes como `mon-fri`/`JAN-MAR`). O horário segue `timeZone` (nome IANA, como `America/Sao_Paulo`): a tela envia o fuso de quem cria a rotina. Sem `timeZone`, inclusive nas rotinas criadas antes desse campo, vale o relógio do servidor, até alguém tocar em "Usar o meu fuso" ou enviar o campo no `PUT`. Na mudança de horário de verão, um horário que não existe roda logo depois e um que se repete roda uma vez. Cada ocorrência cria uma sessão nova com a mesma infraestrutura, envia o prompt quando o executor fica ocioso e, ao final do turno, para a sessão.
 
 - `openPr` ligado: o manager publica a branch e abre o PR/MR ao final (`mode: create`). Se o agente também pedir o PR com `create_pull_request`, vale o pedido do agente (título, descrição e evidências de validação dele) e a rotina só para a sessão, para a branch não ser publicada duas vezes. Se o pedido do agente falhar (por exemplo, no push), a rotina não tenta de novo: a conversa mostra o erro e o botão "Abrir manualmente".
 - `openPr` desligado: a sessão apenas para e a branch fica no PVC, sem push nem PR; o pedido de PR pelo agente (`create_pull_request`) é recusado para rotinas com a opção desligada.
@@ -62,6 +62,7 @@ POST /api/routines
   "prompt": "Rode a suíte de testes, atualize dependências com falha e deixe o workspace limpo.",
   "repository": "github:acme/widgets",
   "cronExpression": "0 9 * * 1-5",
+  "timeZone": "America/Sao_Paulo",
   "openPr": true,
   "maxMinutes": 60,
   "maxTokens": 500000,

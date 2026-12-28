@@ -331,6 +331,7 @@ Veja também a [documentação de sessões](https://example.com/docs/session).
         repositoryUrl: "https://github.com/acme/site.git",
         defaultBranch: "main",
         cronExpression: "0 7 * * 2",
+        timeZone: "America/Sao_Paulo",
         openPr: true,
         priority: "medium",
         enabled: true,
@@ -353,6 +354,7 @@ Veja também a [documentação de sessões](https://example.com/docs/session).
         repositoryUrl: "https://github.com/acme/site.git",
         defaultBranch: "main",
         cronExpression: "0 10 * * 3",
+        timeZone: "America/Sao_Paulo",
         openPr: true,
         priority: "low",
         enabled: false,
@@ -375,6 +377,7 @@ Veja também a [documentação de sessões](https://example.com/docs/session).
         repositoryUrl: "https://github.com/acme/api.git",
         defaultBranch: "main",
         cronExpression: "0 9 * * 1-5",
+        timeZone: "America/Sao_Paulo",
         openPr: false,
         priority: "high",
         enabled: true,
@@ -657,6 +660,7 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
         repositoryUrl,
         defaultBranch: "main",
         cronExpression,
+        timeZone: typeof fields.timeZone === "string" ? fields.timeZone : null,
         openPr: fields.openPr === true,
         priority: priorities.includes(String(fields.priority)) ? fields.priority as Routine["priority"] : "none",
         enabled: fields.enabled !== false,
@@ -702,6 +706,7 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
       if (typeof fields.title === "string" && fields.title.trim()) routine.title = fields.title.trim();
       if (typeof fields.prompt === "string" && fields.prompt.trim()) routine.prompt = fields.prompt.trim();
       if (typeof fields.cronExpression === "string" && fields.cronExpression.trim()) routine.cronExpression = fields.cronExpression.trim();
+      if (typeof fields.timeZone === "string") routine.timeZone = fields.timeZone;
       if (typeof fields.openPr === "boolean") routine.openPr = fields.openPr;
       if (fields.maxMinutes !== undefined) routine.maxMinutes = fields.maxMinutes as number | null;
       if (fields.maxTokens !== undefined) routine.maxTokens = fields.maxTokens as number | null;

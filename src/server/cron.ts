@@ -90,9 +90,10 @@ export function isValidCron(expression: string): boolean {
   try { parseCron(expression); return true; } catch { return false; }
 }
 
-function matchesDay(spec: ParsedCron, date: Date): boolean {
-  const dom = spec.daysOfMonth.includes(date.getDate());
-  const dow = spec.daysOfWeek.includes(date.getDay());
+/** `calendarDay` is midnight UTC of a calendar date, so its UTC getters read that date in any time zone. */
+function matchesDay(spec: ParsedCron, calendarDay: Date): boolean {
+  const dom = spec.daysOfMonth.includes(calendarDay.getUTCDate());
+  const dow = spec.daysOfWeek.includes(calendarDay.getUTCDay());
   // POSIX cron: when both day fields are restricted, either may match.
   if (spec.domRestricted && spec.dowRestricted) return dom || dow;
   if (spec.domRestricted) return dom;
@@ -100,33 +101,63 @@ function matchesDay(spec: ParsedCron, date: Date): boolean {
   return true;
 }
 
-/** Next matching minute strictly after `from`, or null when nothing matches within five years. */
-export function nextCronRun(expression: string, from: Date = new Date()): Date | null {
-  const spec = parseCron(expression);
-  const start = new Date(from.getTime());
-  start.setSeconds(0, 0);
-  const firstMinute = new Date(start.getTime() + 60_000);
-  const limit = start.getTime() + 5 * 366 * 24 * 60 * 60 * 1000;
-  const cursor = new Date(firstMinute.getTime());
-  cursor.setHours(0, 0, 0, 0);
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-  for (;;) {
-    if (cursor.getTime() > limit) return null;
-    if (spec.months.includes(cursor.getMonth() + 1) && matchesDay(spec, cursor)) {
-      const dayStart = cursor.getTime();
-      for (const hour of spec.hours) {
-        for (const minute of spec.minutes) {
-          const candidate = new Date(dayStart);
-          candidate.setHours(hour, minute, 0, 0);
-          if (candidate.getTime() >= firstMinute.getTime()) return candidate;
-        }
+/** How far the zone's clock is ahead of UTC at an instant, in milliseconds. */
+function zoneOffset(timeZone: string | undefined): (instant: number) => number {
+  const format = new Intl.DateTimeFormat("en-US", {
+    timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+  });
+  return instant => {
+    const part = Object.fromEntries(format.formatToParts(instant).map(({ type, value }) => [type, Number(value)]));
+    const wall = Date.UTC(part.year!, part.month! - 1, part.day!, part.hour!, part.minute!, part.second!);
+    return wall - Math.floor(instant / 1000) * 1000;
+  };
+}
+
+/** Instant at which the zone's clock shows `wall`; the first one when it repeats, moved forward when it is skipped. */
+function wallToInstant(wall: number, offsetAt: (instant: number) => number): number {
+  const before = offsetAt(wall - DAY_MS);
+  const after = offsetAt(wall + DAY_MS);
+  const early = wall - before;
+  if (before === after || offsetAt(early) === before) return early;
+  const late = wall - after;
+  return offsetAt(late) === after ? late : early;
+}
+
+export function isValidTimeZone(value: unknown): value is string {
+  if (typeof value !== "string" || !value || value.length > 64) return false;
+  try { new Intl.DateTimeFormat("en-US", { timeZone: value }); return true; } catch { return false; }
+}
+
+/**
+ * Next matching minute strictly after `from`, or null when nothing matches within five years.
+ * The expression is read on the clock of `timeZone`; without one, on the server's.
+ */
+export function nextCronRun(expression: string, from: Date = new Date(), timeZone?: string | null): Date | null {
+  const spec = parseCron(expression);
+  const offsetAt = zoneOffset(timeZone ?? undefined);
+  const start = Math.floor(from.getTime() / 60_000) * 60_000;
+  const firstMinute = start + 60_000;
+  const limit = start + 5 * 366 * DAY_MS;
+  const firstDay = Math.floor((firstMinute + offsetAt(firstMinute)) / DAY_MS) * DAY_MS;
+
+  for (let day = firstDay; day <= limit; day += DAY_MS) {
+    const calendarDay = new Date(day);
+    if (!spec.months.includes(calendarDay.getUTCMonth() + 1) || !matchesDay(spec, calendarDay)) continue;
+    let next = Infinity;
+    for (const hour of spec.hours) {
+      for (const minute of spec.minutes) {
+        const candidate = wallToInstant(day + (hour * 60 + minute) * 60_000, offsetAt);
+        if (candidate >= firstMinute && candidate < next) next = candidate;
       }
     }
-    cursor.setDate(cursor.getDate() + 1);
+    if (next !== Infinity) return new Date(next);
   }
+  return null;
 }
 
 /** ISO string for storage/API; null when the expression never fires or is invalid. */
-export function computeNextRun(expression: string, from: Date = new Date()): string | null {
-  try { return nextCronRun(expression, from)?.toISOString() ?? null; } catch { return null; }
+export function computeNextRun(expression: string, from: Date = new Date(), timeZone?: string | null): string | null {
+  try { return nextCronRun(expression, from, timeZone)?.toISOString() ?? null; } catch { return null; }
 }

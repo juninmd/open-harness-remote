@@ -1474,6 +1474,8 @@ select {
 .routine-status::before { content: ""; width: 0.45rem; height: 0.45rem; border-radius: 999px; background: currentColor; }
 .routine-status.is-paused, .routine-status.is-cancelled { color: var(--paused); }
 .routine-status.is-failed, .catalog-item small.routine-error { color: var(--danger); }
+.routine-time-zone { justify-self: start; }
+.catalog-item > .catalog-actions { min-width: min-content; overflow-wrap: normal; }
 .catalog-item:has(> .routine-limits) { flex-wrap: wrap; }
 .catalog-item > .routine-limits { flex-basis: 100%; gap: 0.6rem; }
 

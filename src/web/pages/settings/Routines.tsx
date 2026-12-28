@@ -12,6 +12,8 @@ import { RoutineHistory } from "./RoutineHistory";
 import { PRIORITIES, PRIORITY_LABEL, RoutineEditor } from "./RoutineEditor";
 import { DEFAULT_LIMITS, limitsPayload, limitsSummary, RoutineLimitFields } from "./RoutineLimits";
 
+const LOCAL_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 /** Scheduled routines, built-in maintenance recipes and recent run history. */
 export function RoutinesSection() {
   const [routines, setRoutines] = useState<Routine[]>([]);
@@ -87,6 +89,7 @@ export function RoutinesSection() {
         repository,
         title: title.trim(),
         cronExpression: cronExpression.trim(),
+        timeZone: LOCAL_TIME_ZONE,
         prompt: prompt.trim(),
         openPr,
         priority,
@@ -136,6 +139,25 @@ export function RoutinesSection() {
     }
   };
 
+  const applyLocalTimeZone = async (routine: Routine) => {
+    setBusy(true);
+    setError("");
+    setStatus("");
+    try {
+      const updated = await api<Routine>(`/api/routines/${encodeURIComponent(routine.id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ timeZone: LOCAL_TIME_ZONE }),
+      });
+      setStatus(`Rotina “${routine.title}” agora segue o seu fuso.${updated.enabled ? ` Próxima: ${whenLabel(updated.nextRunAt)}.` : ""}`);
+      await load();
+    } catch (failure) {
+      setError(errorMessage(failure, "Não foi possível mudar o fuso da rotina."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const remove = async (routine: Routine) => {
     if (!window.confirm(`Excluir a rotina “${routine.title}”?`)) return;
     setBusy(true);
@@ -180,12 +202,15 @@ export function RoutinesSection() {
           <article key={routine.id} className="catalog-item" data-routine-id={routine.id}>
             <div>
               <strong>{routine.title}</strong>
-              <small>{repoLabel(routine.repositoryUrl)} · cron <code>{routine.cronExpression}</code> · {routine.openPr ? "abre PR ao final" : "sem PR"} · prioridade {PRIORITY_LABEL[routine.priority]} · {limitsSummary(routine)}</small>
+              <small>{repoLabel(routine.repositoryUrl)} · cron <code>{routine.cronExpression}</code> no fuso {routine.timeZone ?? "do servidor"} · {routine.openPr ? "abre PR ao final" : "sem PR"} · prioridade {PRIORITY_LABEL[routine.priority]} · {limitsSummary(routine)}</small>
               <small className="catalog-meta">
                 <span className={`routine-status${routine.enabled ? "" : " is-paused"}`}>{routine.enabled ? "Ativa" : "Pausada"}</span>
                 {` · Próxima: ${routine.enabled ? whenLabel(routine.nextRunAt) : "—"} · Última: ${routine.lastRunAt ? whenLabel(routine.lastRunAt) : "nunca"}`}
                 {routine.enabled && routine.consecutiveFailures > 0 && ` · ${plural(routine.consecutiveFailures, "falha seguida", "falhas seguidas")}`}
               </small>
+              {routine.timeZone !== LOCAL_TIME_ZONE && (
+                <button type="button" className="quiet routine-time-zone" disabled={busy} onClick={() => void applyLocalTimeZone(routine)}>Usar o meu fuso ({LOCAL_TIME_ZONE})</button>
+              )}
               {!routine.enabled && routine.disabledReason && <small className="routine-error">{routine.disabledReason}</small>}
             </div>
             <div className="catalog-actions">
@@ -244,7 +269,7 @@ export function RoutinesSection() {
         </label>
         <RoutineLimitFields idPrefix="routine" draft={limits} onChange={setLimits} />
         <small>Ao atingir um limite, a sessão para sem publicar e a execução conta como falha. Depois de falhas seguidas a rotina é pausada e você é avisado.</small>
-        <small>Sem PR, a branch fica preservada na sessão sem push. Use crons como <code>0 9 * * 1-5</code> (dias úteis às 9h).</small>
+        <small>Sem PR, a branch fica preservada na sessão sem push. Use crons como <code>0 9 * * 1-5</code> (dias úteis às 9h); o horário é o do seu fuso ({LOCAL_TIME_ZONE}).</small>
         <div className="catalog-search">
           <button id="routine-save" type="button" className="button primary small" disabled={!canSave} onClick={() => void create()}>
             <Icon name="check" />Salvar rotina

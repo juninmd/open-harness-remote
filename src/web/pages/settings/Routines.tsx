@@ -9,16 +9,8 @@ import { Icon } from "../../app/Icon";
 import { loadRepositories, type RepositoryGroups } from "../../app/repositories";
 import { whenLabel } from "./helpers";
 import { RoutineHistory } from "./RoutineHistory";
-import { DEFAULT_LIMITS, limitsPayload, limitsSummary, RoutineLimitFields, RoutineLimitsEditor } from "./RoutineLimits";
-
-const PRIORITIES: RoutinePriority[] = ["none", "low", "medium", "high", "urgent"];
-const PRIORITY_LABEL: Record<RoutinePriority, string> = {
-  none: "Nenhuma",
-  low: "Baixa",
-  medium: "Média",
-  high: "Alta",
-  urgent: "Urgente",
-};
+import { PRIORITIES, PRIORITY_LABEL, RoutineEditor } from "./RoutineEditor";
+import { DEFAULT_LIMITS, limitsPayload, limitsSummary, RoutineLimitFields } from "./RoutineLimits";
 
 /** Scheduled routines, built-in maintenance recipes and recent run history. */
 export function RoutinesSection() {
@@ -38,7 +30,7 @@ export function RoutinesSection() {
   const [openPr, setOpenPr] = useState(true);
   const [priority, setPriority] = useState<RoutinePriority>("none");
   const [limits, setLimits] = useState(DEFAULT_LIMITS);
-  const [editingLimits, setEditingLimits] = useState("");
+  const [editing, setEditing] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -199,14 +191,14 @@ export function RoutinesSection() {
             <div className="catalog-actions">
               <button type="button" className="quiet" disabled={busy} onClick={() => void runNow(routine)}>Rodar agora</button>
               <button type="button" className="quiet" disabled={busy} onClick={() => void toggle(routine)}>{routine.enabled ? "Pausar" : "Ativar"}</button>
-              <button type="button" className="quiet" disabled={busy} aria-expanded={editingLimits === routine.id} onClick={() => setEditingLimits(current => current === routine.id ? "" : routine.id)}>Limites</button>
+              <button type="button" className="quiet" disabled={busy} aria-expanded={editing === routine.id} onClick={() => setEditing(current => current === routine.id ? "" : routine.id)}>Editar</button>
               <button type="button" className="quiet" disabled={busy} onClick={() => void remove(routine)}>Excluir</button>
             </div>
-            {editingLimits === routine.id && (
-              <RoutineLimitsEditor
+            {editing === routine.id && (
+              <RoutineEditor
                 routine={routine}
-                onCancel={() => setEditingLimits("")}
-                onSaved={() => { setEditingLimits(""); setStatus(`Limites de “${routine.title}” salvos.`); void load(); }}
+                onCancel={() => setEditing("")}
+                onSaved={() => { setEditing(""); setStatus(`Rotina “${routine.title}” salva.`); void load(); }}
               />
             )}
           </article>

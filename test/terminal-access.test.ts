@@ -61,7 +61,7 @@ test.skipIf(!testUrl)("terminal handshake requires same origin, a live login, an
     expect(workerSource).toMatch(/const BUILD = "[0-9a-f]{10}";/);
     expect(workerSource).toContain('const PRECACHE = ["/assets/');
     expect(workerSource).toContain('addEventListener("push"');
-    for (const route of ["/", "/session", "/settings", "/pull-requests", "/board", "/inbox", "/terminal", "/mobile"]) {
+    for (const route of ["/", "/session", "/settings", "/environment", "/pull-requests", "/board", "/inbox", "/terminal", "/mobile"]) {
       const page = await fetch(origin + route);
       expect(page.status).toBe(200);
       expect(page.headers.get("content-security-policy")).toContain("script-src 'self'");

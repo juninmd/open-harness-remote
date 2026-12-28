@@ -8,6 +8,11 @@ interface InstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
+function isStandalone(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia?.("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
+
 /**
  * Two small dismissible bars: one offers to install the PWA when the browser
  * allows it, the other announces a new build and reloads only on demand.
@@ -15,17 +20,23 @@ interface InstallPromptEvent extends Event {
 export function PwaPrompts() {
   const [install, setInstall] = useState<InstallPromptEvent | null>(null);
   const [update, setUpdate] = useState(false);
-  const [dismissed, setDismissed] = useState(() => isInstallPromptDismissed());
+  const [dismissed, setDismissed] = useState(() => isInstallPromptDismissed() || isStandalone());
 
   useEffect(() => {
     const onInstall = (event: Event) => {
       event.preventDefault();
-      setInstall(event as InstallPromptEvent);
+      if (!isStandalone()) setInstall(event as InstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setInstall(null);
+      setDismissed(true);
     };
     window.addEventListener("beforeinstallprompt", onInstall);
+    window.addEventListener("appinstalled", onInstalled);
     const stop = onServiceWorkerUpdate(() => setUpdate(true));
     return () => {
       window.removeEventListener("beforeinstallprompt", onInstall);
+      window.removeEventListener("appinstalled", onInstalled);
       stop();
     };
   }, []);

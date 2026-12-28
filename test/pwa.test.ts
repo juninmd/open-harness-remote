@@ -63,11 +63,17 @@ describe("PWA prompts and offline state", () => {
     expect(read("App.tsx")).toContain("<ConnectionNotice />");
     expect(read("main.tsx")).toContain("registerServiceWorker()");
     expect(read("pwa/PwaPrompts.tsx")).toContain("beforeinstallprompt");
+    expect(read("pwa/PwaPrompts.tsx")).toContain("appinstalled");
+    expect(read("pwa/PwaPrompts.tsx")).toContain("display-mode: standalone");
     expect(read("pwa/PwaPrompts.tsx")).toContain("applyServiceWorkerUpdate");
     expect(read("pwa/PwaPrompts.tsx")).toContain("Nova versão disponível");
     expect(read("pwa/register.ts")).toContain('type: "SKIP_WAITING"');
+    expect(read("pwa/register.ts")).toContain("controllerchange");
+    expect(read("pwa/register.ts")).toContain("visibilitychange");
     expect(read("pwa/register.ts")).toContain("registration.waiting");
     expect(read("app/ConnectionNotice.tsx")).toContain("connectionMessage");
     expect(read("public/sw.js")).toContain('event.data?.type === "SKIP_WAITING"');
+    expect(read("public/sw.js")).toContain('"/theme-init.js"');
+    expect(read("public/sw.js")).toContain("caches.open(CACHE)");
   });
 });

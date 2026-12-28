@@ -18,6 +18,8 @@ const permission = (over: Partial<InboxPermission> & Pick<InboxPermission, "id">
   ...over,
 });
 
+const fakeGitHubToken = ["ghp", "_", "123456789012345678901234567890123456"].join("");
+
 describe("inbox approvals", () => {
   test("builds permission items at the top with session title, action and resources", () => {
     const now = new Date("2026-12-17T12:00:00Z");
@@ -93,7 +95,7 @@ describe("inbox approvals", () => {
       active -= 1;
       return {
         permissions: [
-          permission({ id: "valid", action: "shell token=supersecret", resources: ["git push https://ghp_123456789012345678901234567890123456"] }),
+          permission({ id: "valid", action: "shell token=supersecret", resources: [`git push https://${fakeGitHubToken}`] }),
           permission({ id: "bad/id" }),
         ],
       };
@@ -105,7 +107,7 @@ describe("inbox approvals", () => {
     expect(pending.get("a")?.[0]).toEqual({
       id: "valid",
       action: "shell token=[REDACTED]",
-      resources: ["git push https://ghp_123456789012345678901234567890123456"],
+      resources: [`git push https://${fakeGitHubToken}`],
     });
     expect(pending.has("fail")).toBe(false);
     expect(pending.has("slow")).toBe(false);

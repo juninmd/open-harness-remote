@@ -130,6 +130,26 @@ describe("buildInbox", () => {
     expect(items[2]!.description).toContain("PR #9");
   });
 
+  test("places pending approvals before failures and other attention items", () => {
+    const now = new Date("2026-12-17T12:00:00Z");
+    const items = buildInbox([
+      { id: "run", title: "Rodando", state: "running", pod_uid: "pod-1", repository_url: "https://github.com/o/r.git", last_activity_at: "2026-12-17T10:00:00Z" },
+      { id: "fail", title: "Falha", state: "stopped", last_error: "Pod não subiu", repository_url: "https://github.com/o/r.git", last_activity_at: "2026-12-17T11:00:00Z" },
+    ], {
+      now,
+      permissionsBySession: new Map([
+        ["run", [{ id: "perm-1", action: "shell", resources: ["git push"] }]],
+      ]),
+    });
+    expect(items[0]).toMatchObject({
+      type: "permission",
+      severity: "critical",
+      sessionId: "run",
+      permission: { id: "perm-1", action: "shell", resources: ["git push"] },
+    });
+    expect(items.map(item => item.type)).toEqual(["permission", "session_error"]);
+  });
+
   test("adds failing lane sync repositories as warnings", () => {
     const items = buildInbox([], {
       laneStatus: {

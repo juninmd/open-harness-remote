@@ -27,6 +27,11 @@ const SCREENS: Array<{ id: string; path: string; waitFor: (page: Page) => Promis
     path: "/settings",
     waitFor: async page => { await expect(page.locator("#provider-form")).toBeVisible(); },
   },
+  {
+    id: "inbox",
+    path: "/inbox",
+    waitFor: async page => { await expect(page.locator("#inbox-list")).toContainText("Autorização necessária"); },
+  },
 ];
 
 type AuditResult = {

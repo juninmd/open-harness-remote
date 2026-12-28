@@ -31,7 +31,7 @@ Controle sessões do [OpenCode](https://opencode.ai) que rodam em pods Kubernete
 | **Publicar artefatos** | O agente usa `publish_artifact` para publicar dashboards, diagramas, gráficos e specs versionados, renderizados com sandbox e CSP estrita no painel **Artefatos**. |
 | **Inspecionar** | Diff do workspace, TUI real via WebSocket e prévia web em subdomínio isolado. |
 | **Ver o fluxo** | Quadro Kanban em `/board` com colunas por estado real, filtros, movimentação de cards e sync opcional com labels de issues GitHub/GitLab. |
-| **Receber avisos** | Inbox unificado em `/inbox` (falhas, sessões paradas, PRs e sync) e notificações Web Push com VAPID quando o agente pede aprovação ou termina um turno. |
+| **Receber avisos** | Inbox unificado em `/inbox` com aprovações pendentes de todas as sessões ativas (Permitir uma vez / Permitir sempre / Recusar), falhas, sessões paradas, PRs e sync, além de notificações Web Push com VAPID quando o agente pede aprovação ou termina um turno. |
 | **Configurar uma vez** | Providers, modelos, agentes, skills, plugins, MCPs e instruções globais por conta, cifrados no PostgreSQL. |
 
 <p align="center">

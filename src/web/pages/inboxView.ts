@@ -61,9 +61,12 @@ export function matchesInboxQuery(item: InboxItem, query: string): boolean {
   const haystack = normalize([
     item.title,
     item.description,
+    item.sessionTitle ?? "",
     item.repository ?? "",
     item.type,
     item.actionLabel,
+    item.permission?.action ?? "",
+    ...(item.permission?.resources ?? []),
   ].join(" "));
   return tokens.every(token => haystack.includes(token));
 }

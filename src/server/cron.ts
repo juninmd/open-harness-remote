@@ -102,15 +102,43 @@ function matchesDay(spec: ParsedCron, calendarDay: Date): boolean {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getFormatter(timeZone: string | undefined): Intl.DateTimeFormat {
+  const key = timeZone ?? "";
+  let format = formatterCache.get(key);
+  if (!format) {
+    if (formatterCache.size >= 64) formatterCache.clear();
+    format = new Intl.DateTimeFormat("en-US", {
+      timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+    });
+    formatterCache.set(key, format);
+  }
+  return format;
+}
 
 /** How far the zone's clock is ahead of UTC at an instant, in milliseconds. */
 function zoneOffset(timeZone: string | undefined): (instant: number) => number {
-  const format = new Intl.DateTimeFormat("en-US", {
-    timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
-  });
+  if (timeZone === "UTC" || timeZone === "Etc/UTC") return () => 0;
+  const format = getFormatter(timeZone);
   return instant => {
-    const part = Object.fromEntries(format.formatToParts(instant).map(({ type, value }) => [type, Number(value)]));
-    const wall = Date.UTC(part.year!, part.month! - 1, part.day!, part.hour!, part.minute!, part.second!);
+    let year = 0;
+    let month = 0;
+    let day = 0;
+    let hour = 0;
+    let minute = 0;
+    let second = 0;
+    for (const part of format.formatToParts(instant)) {
+      switch (part.type) {
+        case "year": year = Number(part.value); break;
+        case "month": month = Number(part.value); break;
+        case "day": day = Number(part.value); break;
+        case "hour": hour = Number(part.value); break;
+        case "minute": minute = Number(part.value); break;
+        case "second": second = Number(part.value); break;
+      }
+    }
+    const wall = Date.UTC(year, month - 1, day, hour, minute, second);
     return wall - Math.floor(instant / 1000) * 1000;
   };
 }
@@ -127,7 +155,7 @@ function wallToInstant(wall: number, offsetAt: (instant: number) => number): num
 
 export function isValidTimeZone(value: unknown): value is string {
   if (typeof value !== "string" || !value || value.length > 64) return false;
-  try { new Intl.DateTimeFormat("en-US", { timeZone: value }); return true; } catch { return false; }
+  try { getFormatter(value); return true; } catch { return false; }
 }
 
 /**
@@ -145,6 +173,19 @@ export function nextCronRun(expression: string, from: Date = new Date(), timeZon
   for (let day = firstDay; day <= limit; day += DAY_MS) {
     const calendarDay = new Date(day);
     if (!spec.months.includes(calendarDay.getUTCMonth() + 1) || !matchesDay(spec, calendarDay)) continue;
+    // Fast path: when offset is constant across the surrounding window, no DST transition affects this day.
+    const dayBefore = offsetAt(day - DAY_MS);
+    const dayAfter = offsetAt(day + 2 * DAY_MS);
+    if (dayBefore === dayAfter) {
+      for (const hour of spec.hours) {
+        const hourBase = day + hour * 60 * 60_000 - dayBefore;
+        for (const minute of spec.minutes) {
+          const candidate = hourBase + minute * 60_000;
+          if (candidate >= firstMinute) return new Date(candidate);
+        }
+      }
+      continue;
+    }
     let next = Infinity;
     for (const hour of spec.hours) {
       for (const minute of spec.minutes) {

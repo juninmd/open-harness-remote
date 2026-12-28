@@ -95,14 +95,13 @@ export function Inbox() {
   const allHidden = !showDismissed && allItems.length > 0 && counts.all === 0;
 
   const updateDismissed = useCallback((id: string) => {
-    const isDismissed = dismissed.has(id);
     setDismissed(current => {
       const next = toggleDismissedSet(current, id);
       saveDismissed(next);
+      setFeedback(current.has(id) ? "Sinal restaurado." : "Sinal dispensado. Ele reaparece se o problema mudar.");
       return next;
     });
-    setFeedback(isDismissed ? "Sinal restaurado." : "Sinal dispensado. Ele reaparece se o problema mudar.");
-  }, [dismissed]);
+  }, []);
 
   const reply = useCallback(async (item: InboxItem, value: PermissionReply) => {
     if (item.type !== "permission" || !item.permission || !item.sessionId) return;

@@ -80,13 +80,15 @@ test.skipIf(!testUrl)("migration 032 is idempotent, links children and enforces 
       SELECT delegation_result_delivered_at FROM harness_sessions WHERE id = ${first.id}`;
     expect(delivered?.delegation_result_delivered_at).not.toBeNull();
 
-    // A stopped parent defers delivery until it runs again.
+    // A stopped parent defers delivery until it runs again and does not occupy pendingDeliveries().
     await delegations.completeChild(second.id, "Logout invalidando o cache.");
     await db`UPDATE harness_sessions SET state = 'stopped', pod_uid = NULL WHERE id = ${root.id}`;
+    expect((await delegations.pendingDeliveries()).map(item => item.id)).not.toContain(second.id);
     const deferred: string[] = [];
     expect(await delegations.deliverResult(second.id, async (_target, text) => { deferred.push(text); })).toBe("deferred");
     expect(deferred).toEqual([]);
     await makeRunning(root.id, "pod-parent-2");
+    expect((await delegations.pendingDeliveries()).map(item => item.id)).toContain(second.id);
     expect(await delegations.deliverResult(second.id, async (_target, text) => { deferred.push(text); })).toBe("delivered");
     expect(deferred).toHaveLength(1);
 

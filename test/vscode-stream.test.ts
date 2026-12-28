@@ -17,7 +17,7 @@ test("streams a long response after the upstream header timeout is cleared", asy
       const body = new ReadableStream({
         async start(controller) {
           controller.enqueue(new TextEncoder().encode("first"));
-          await Bun.sleep(60);
+          await Bun.sleep(180);
           controller.enqueue(new TextEncoder().encode("second"));
           controller.close();
         },
@@ -27,7 +27,7 @@ test("streams a long response after the upstream header timeout is cleared", asy
   });
   try {
     const service = serviceFor(upstream.port!);
-    const proxy = new VsCodeProxy(service, 15);
+    const proxy = new VsCodeProxy(service, 80);
     await service.ensure({ id: "s1", pod_uid: "pod-1" });
     const response = await proxy.handleRequest(new Request("https://app.test/vscode/s1/stream"), "s1", () => false);
     expect(response?.status).toBe(200);
@@ -42,13 +42,13 @@ test("still returns 502 when headers exceed the upstream timeout", async () => {
     hostname: "127.0.0.1",
     port: 0,
     async fetch() {
-      await Bun.sleep(80);
+      await Bun.sleep(160);
       return new Response("late");
     },
   });
   try {
     const service = serviceFor(upstream.port!);
-    const proxy = new VsCodeProxy(service, 20);
+    const proxy = new VsCodeProxy(service, 40);
     await service.ensure({ id: "s1", pod_uid: "pod-1" });
     const response = await proxy.handleRequest(new Request("https://app.test/vscode/s1/slow"), "s1", () => false);
     expect(response?.status).toBe(502);

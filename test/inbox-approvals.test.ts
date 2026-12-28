@@ -122,6 +122,32 @@ describe("inbox approvals", () => {
     expect(empty.size).toBe(0);
     expect(calls).toBe(0);
   });
+
+  test("suppresses cancelled delegations even when last_error is present and falls back on missing error text", () => {
+    const items = buildInbox([
+      session({ id: "parent", title: "Pai" }),
+      session({
+        id: "cancelled",
+        title: "Cancelada",
+        parent_session_id: "parent",
+        delegation_status: "cancelled",
+        last_error: "erro antigo antes do cancelamento",
+      }),
+      session({
+        id: "failed-empty",
+        title: "Falha sem detalhe",
+        parent_session_id: "parent",
+        delegation_status: "failed",
+        delegation_error: null,
+        last_error: null,
+        last_activity_at: "not-a-date",
+      }),
+    ]);
+    expect(items.some(item => item.sessionId === "cancelled")).toBe(false);
+    const failed = items.find(item => item.sessionId === "failed-empty");
+    expect(failed?.type).toBe("delegation_failed");
+    expect(failed?.description).toContain("erro desconhecido.");
+  });
 });
 
 describe("permission reply handling", () => {

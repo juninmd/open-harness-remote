@@ -149,6 +149,7 @@ export function buildInbox(
     const base = { sessionId: session.id, repository: session.repository_url ?? null, createdAt };
     const parentTitle = session.parent_session_id ? titles.get(session.parent_session_id) ?? "sessão pai" : null;
     const parentNote = parentTitle ? `Subtarefa de "${parentTitle}"` : "";
+    if (parentTitle && session.delegation_status === "cancelled") continue;
     if (parentTitle && (session.delegation_status === "failed" || session.last_error)) {
       items.push({
         ...base,
@@ -156,7 +157,7 @@ export function buildInbox(
         type: "delegation_failed",
         severity: "warning",
         title: session.title,
-        description: `${parentNote} falhou: ${session.delegation_error ?? session.last_error} (${repository})`,
+        description: `${parentNote} falhou: ${session.delegation_error ?? session.last_error ?? "erro desconhecido."} (${repository})`,
         actionLabel: "Abrir subtarefa",
       });
       continue;
@@ -174,7 +175,6 @@ export function buildInbox(
       });
       continue;
     }
-    if (parentTitle && session.delegation_status === "cancelled") continue;
     if (session.last_error) {
       items.push({
         ...base,
@@ -266,8 +266,10 @@ export function buildInbox(
     });
   }
   const rank = (item: InboxItem) => item.type === "permission" ? 0 : SEVERITY_RANK[item.severity] + 1;
-  items.sort((a, b) =>
-    rank(a) - rank(b) ||
-    Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  return items.slice(0, 50);
+  const keyed = items.map(item => {
+    const parsed = Date.parse(item.createdAt);
+    return { item, rank: rank(item), time: Number.isFinite(parsed) ? parsed : 0 };
+  });
+  keyed.sort((a, b) => a.rank - b.rank || b.time - a.time);
+  return keyed.slice(0, 50).map(entry => entry.item);
 }

@@ -214,13 +214,17 @@ export class Delegations {
   }
 
   async pendingDeliveries(): Promise<Session[]> {
-    return this.db<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, owner_id, repository_url, default_branch, work_branch,
-      github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane,
-      parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error,
-      delegation_requested_at, delegation_completed_at, delegation_result_delivered_at FROM harness_sessions
-      WHERE environment_id = ${this.environment} AND parent_session_id IS NOT NULL
-        AND delegation_status IN ('completed', 'failed') AND delegation_result_delivered_at IS NULL
-      ORDER BY delegation_completed_at LIMIT 100`;
+    return this.db<Session[]>`SELECT child.id, child.title, child.state, child.pod_uid, child.last_error, child.failure_code, child.owner_id,
+        child.repository_url, child.default_branch, child.work_branch, child.github_pr_number, child.github_pr_url,
+        child.last_activity_at, child.pull_request_created_at, child.last_resumed_at, child.issue_url, child.issue_lane, child.board_lane,
+        child.parent_session_id, child.delegation_depth, child.delegation_status, child.delegation_task, child.delegation_result,
+        child.delegation_error, child.delegation_requested_at, child.delegation_completed_at, child.delegation_result_delivered_at
+      FROM harness_sessions child
+      JOIN harness_sessions parent ON parent.environment_id = child.environment_id AND parent.id = child.parent_session_id
+      WHERE child.environment_id = ${this.environment} AND child.parent_session_id IS NOT NULL
+        AND child.delegation_status IN ('completed', 'failed') AND child.delegation_result_delivered_at IS NULL
+        AND parent.state = 'running' AND parent.pod_uid IS NOT NULL
+      ORDER BY child.delegation_completed_at LIMIT 100`;
   }
 
   async markChildRunning(childId: string): Promise<void> {
@@ -240,28 +244,34 @@ export class Delegations {
       WHERE environment_id = ${this.environment} AND id = ${childId} AND delegation_status IN ('pending', 'running')`;
   }
 
-  /** Sends the result to the parent exactly once; waits when the parent is not running. */
+  private readonly inFlightDeliveries = new Set<string>();
+
+  /** Sends the result to the parent without holding DB row locks across network I/O; waits when the parent is not running. */
   async deliverResult(childId: string, send: (parent: Session, text: string) => Promise<unknown>): Promise<"delivered" | "already" | "deferred" | "missing"> {
-    return this.db.begin(async tx => {
-      const [child] = await tx<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, owner_id, repository_url, default_branch, work_branch,
-      github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane,
-      parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error,
-      delegation_requested_at, delegation_completed_at, delegation_result_delivered_at FROM harness_sessions
-        WHERE environment_id = ${this.environment} AND id = ${childId} FOR UPDATE`;
+    if (this.inFlightDeliveries.has(childId)) return "deferred";
+    this.inFlightDeliveries.add(childId);
+    try {
+      const [child] = await this.db<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, owner_id, repository_url, default_branch, work_branch,
+        github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane,
+        parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error,
+        delegation_requested_at, delegation_completed_at, delegation_result_delivered_at FROM harness_sessions
+        WHERE environment_id = ${this.environment} AND id = ${childId}`;
       if (!child || !child.parent_session_id) return "missing";
       if (child.delegation_result_delivered_at) return "already";
       if (child.delegation_status !== "completed" && child.delegation_status !== "failed") return "missing";
-      const [parent] = await tx<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, owner_id, repository_url, default_branch, work_branch,
-      github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane,
-      parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error,
-      delegation_requested_at, delegation_completed_at, delegation_result_delivered_at FROM harness_sessions
-        WHERE environment_id = ${this.environment} AND id = ${child.parent_session_id} FOR UPDATE`;
+      const [parent] = await this.db<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, owner_id, repository_url, default_branch, work_branch,
+        github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane,
+        parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error,
+        delegation_requested_at, delegation_completed_at, delegation_result_delivered_at FROM harness_sessions
+        WHERE environment_id = ${this.environment} AND id = ${child.parent_session_id}`;
       if (!parent || parent.state !== "running" || !parent.pod_uid) return "deferred";
       await send(parent, delegationMessage(child));
-      await tx`UPDATE harness_sessions SET delegation_result_delivered_at = now()
-        WHERE id = ${child.id} AND delegation_result_delivered_at IS NULL`;
+      await this.db`UPDATE harness_sessions SET delegation_result_delivered_at = now()
+        WHERE environment_id = ${this.environment} AND id = ${child.id} AND delegation_result_delivered_at IS NULL`;
       return "delivered";
-    });
+    } finally {
+      this.inFlightDeliveries.delete(childId);
+    }
   }
 }
 

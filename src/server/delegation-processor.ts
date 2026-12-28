@@ -18,7 +18,11 @@ export class DelegationProcessor {
 
   constructor(private readonly deps: DelegationProcessorDeps, private readonly intervalMs = 5_000) {}
 
-  start() { if (!this.timer) this.timer = setInterval(() => { void this.tick(); }, this.intervalMs); }
+  start() {
+    if (this.timer) return;
+    this.timer = setInterval(() => { void this.tick(); }, this.intervalMs);
+    this.timer.unref?.();
+  }
   stop() { if (this.timer) clearInterval(this.timer); this.timer = undefined; }
 
   async tick() {

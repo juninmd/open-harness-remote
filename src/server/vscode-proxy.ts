@@ -3,6 +3,20 @@ import type { VsCodeService } from "./vscode";
 
 const HOP_HEADERS = ["host", "connection", "upgrade", "keep-alive", "transfer-encoding", "cookie", "authorization"];
 const UPSTREAM_TIMEOUT_MS = 15_000;
+const utf8Encoder = new TextEncoder();
+
+function truncateUtf8(value: string, maxBytes: number): string {
+  if (!value || utf8Encoder.encode(value).byteLength <= maxBytes) return value;
+  let bytes = 0;
+  let out = "";
+  for (const ch of value) {
+    const size = utf8Encoder.encode(ch).byteLength;
+    if (bytes + size > maxBytes) break;
+    out += ch;
+    bytes += size;
+  }
+  return out;
+}
 
 export type VsCodeSocketData = {
   kind: "vscode";
@@ -121,8 +135,8 @@ export class VsCodeProxy {
     };
     upstream.onclose = (event) => {
       if (data.closed) return;
-      // 1005/1006 are reserved and cannot be sent on a close frame; reasons are capped at 123 bytes.
-      ws.close(event.code === 1000 || event.code >= 3000 ? event.code : 1000, event.reason.slice(0, 123));
+      // 1005/1006 are reserved and cannot be sent on a close frame; RFC 6455 caps reasons at 123 UTF-8 bytes.
+      ws.close(event.code === 1000 || event.code >= 3000 ? event.code : 1000, truncateUtf8(event.reason, 123));
     };
     upstream.onerror = () => {
       if (!data.closed) ws.close(1011, "upstream error");

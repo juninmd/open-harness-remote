@@ -521,42 +521,16 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
 
     if (path === "/api/auth") return json({ signedIn: true, providers: [], tokenEnabled: false, terminalEnabled: false, admin: false, account: "github:e2e" });
     if (path === "/api/inbox" && method === "GET") {
-      const items: Array<Record<string, unknown>> = [];
       const running = state.sessions.find(item => item.state === "running");
-      if (running) {
-        for (const permission of state.permissions) {
-          const action = permission.action ?? permission.permission ?? "ação do agente";
-          const resources = permission.resources ?? permission.patterns ?? [];
-          items.push({
-            id: `permission:${running.id}:${permission.id}`,
-            type: "permission",
-            severity: "critical",
-            title: `Autorização necessária · ${action}`,
-            description: `A sessão “${running.title}” aguarda sua autorização para ${action}.`,
-            sessionId: running.id,
-            sessionTitle: running.title,
-            repository: running.repository_url ?? null,
-            createdAt: running.last_activity_at ?? new Date().toISOString(),
-            actionLabel: "Abrir sessão",
-            permission: { id: permission.id, action, resources },
-          });
-        }
+      const permissionsBySession = new Map<string, Array<{ id: string; action: string; resources: string[] }>>();
+      if (running && state.permissions.length) {
+        permissionsBySession.set(running.id, state.permissions.map(permission => ({
+          id: permission.id,
+          action: permission.action ?? permission.permission ?? "ação do agente",
+          resources: permission.resources ?? permission.patterns ?? [],
+        })));
       }
-      for (const session of state.sessions) {
-        if (session.state !== "stopped") continue;
-        items.push({
-          id: `session_waiting:${session.id}`,
-          type: "session_waiting",
-          severity: "warning",
-          title: session.title,
-          description: `Sessão parada aguardando você em ${(session.repository_url ?? "").replace(/^https:\/\/[^/]+\//, "").replace(/\.git$/, "") || "workspace"}.`,
-          sessionId: session.id,
-          repository: session.repository_url ?? null,
-          createdAt: session.last_activity_at ?? new Date().toISOString(),
-          actionLabel: "Retomar",
-        });
-      }
-      return json(items);
+      return json(buildInbox(state.sessions, { permissionsBySession }));
     }
     if (path === "/api/settings/providers") {
       if (method === "POST" && body && typeof body === "object") Object.assign(providerView, body);
@@ -778,7 +752,6 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
       const active = state.sessions.filter(item => item.state === "running" || item.state === "starting").length;
       return json({ capacity: 2, occupied: active, sessions: state.sessions });
     }
-    if (path === "/api/inbox" && method === "GET") return json(buildInbox(state.sessions));
     if (path === "/api/lanes" && method === "GET") {
       return json({
         enabled: false,

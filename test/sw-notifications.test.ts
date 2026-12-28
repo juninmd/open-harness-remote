@@ -37,6 +37,7 @@ describe("service worker approval notifications", () => {
     await worker.dispatch("push", pushEvent({ ...approval, permission: { sessionId: "not-a-uuid", id: "per_1" } }));
     await worker.dispatch("push", pushEvent({ ...approval, kind: "completed" }));
     expect(worker.shown[0]!.options.actions).toEqual([{ action: "open", title: "Abrir para permitir" }, { action: "reject", title: "Recusar" }]);
+    expect(worker.shown[0]!.options.icon).toBe("/icons/icon-192.png");
     expect(worker.shown[1]!.options.actions).toBeUndefined();
     expect(worker.shown[2]!.options.actions).toBeUndefined();
   });

@@ -774,7 +774,7 @@ async function searchSkillCatalog(query: string): Promise<SkillCatalogEntry[]> {
 
 // The React client is built by Vite into dist/web (`bun run build:web`); the server only serves it.
 const webRoot = resolve(process.env.HARNESS_WEB_ROOT ?? fileURLToPath(new URL("../../dist/web", import.meta.url)));
-const spaRoutes = new Set(["/", "/session", "/settings", "/pull-requests", "/board", "/inbox", "/terminal", "/mobile"]);
+const spaRoutes = new Set(["/", "/session", "/settings", "/environment", "/pull-requests", "/board", "/inbox", "/terminal", "/mobile"]);
 if (!(await Bun.file(join(webRoot, "index.html")).exists())) throw new Error(`Web client not built: ${webRoot}/index.html is missing. Run "bun run build:web".`);
 
 const gzipCache = new GzipCache();
@@ -789,18 +789,23 @@ async function staticResponse(pathname: string, acceptEncoding: string | null): 
   if (relative === "sw.js") {
     headers["Service-Worker-Allowed"] = "/";
     headers["Cache-Control"] = "no-cache";
-  } else if (relative === "index.html") headers["Cache-Control"] = "no-cache";
+  } else if (relative === "index.html" || relative === "theme-init.js") headers["Cache-Control"] = "no-cache";
   else if (relative.startsWith("assets/")) headers["Cache-Control"] = "public, max-age=31536000, immutable";
-  if (relative === "manifest.webmanifest") headers["Content-Type"] = "application/manifest+json";
+  else if (relative.startsWith("icons/") || relative === "icon.svg" || relative === "favicon.ico" || relative === "favicon-32.png") {
+    headers["Cache-Control"] = "public, max-age=86400";
+  }
+  if (relative === "manifest.webmanifest") {
+    headers["Content-Type"] = "application/manifest+json";
+    headers["Cache-Control"] = "no-cache";
+  }
   if (relative.endsWith(".woff2")) {
     headers["Content-Type"] = "font/woff2";
-    if (relative.startsWith("fonts/")) headers["Cache-Control"] = "public, max-age=86400";
+    if (relative.startsWith("fonts/")) headers["Cache-Control"] = "public, max-age=604800";
   }
-  // Only hashed assets are compressed: index.html and sw.js must always reflect the current build.
-  if (!relative.startsWith("assets/")) return new Response(file, { headers });
-  headers.Vary = "Accept-Encoding";
+  // GzipCache keys by size:mtime, so rebuilt shell files invalidate automatically while no-cache keeps them fresh.
   const packed = await gzipCache.lookup(target, file, acceptEncoding);
   if (!packed) return new Response(file, { headers });
+  headers.Vary = "Accept-Encoding";
   headers["Content-Encoding"] = "gzip";
   headers["Content-Type"] ??= file.type;
   return new Response(packed, { headers });

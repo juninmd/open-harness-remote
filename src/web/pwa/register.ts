@@ -14,10 +14,23 @@ export function onServiceWorkerUpdate(listener: UpdateListener): () => void {
   return () => updateListeners.delete(listener);
 }
 
-/** Lets the waiting worker take over and reloads this page on the new build. */
+const UPDATE_CHECK_INTERVAL_MS = 5 * 60_000;
+let lastUpdateCheck = 0;
+
+/** Lets the waiting worker take over and reloads this page once it controls the client. */
 export function applyServiceWorkerUpdate(): void {
-  current?.waiting?.postMessage({ type: "SKIP_WAITING" });
-  window.location.reload();
+  const waiting = current?.waiting;
+  if (!waiting || !navigator.serviceWorker?.controller) {
+    window.location.reload();
+    return;
+  }
+  let reloading = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (reloading) return;
+    reloading = true;
+    window.location.reload();
+  }, { once: true });
+  waiting.postMessage({ type: "SKIP_WAITING" });
 }
 
 function announceUpdate(): void {
@@ -37,6 +50,7 @@ export function registerServiceWorker(): void {
       .register("/sw.js", { scope: "/" })
       .then(registration => {
         current = registration;
+        lastUpdateCheck = Date.now();
         if (registration.waiting && navigator.serviceWorker.controller) announceUpdate();
         registration.addEventListener("updatefound", () => {
           const installing = registration.installing;
@@ -44,6 +58,12 @@ export function registerServiceWorker(): void {
           installing.addEventListener("statechange", () => {
             if (installing.state === "installed" && navigator.serviceWorker.controller) announceUpdate();
           });
+        });
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState !== "visible") return;
+          if (Date.now() - lastUpdateCheck < UPDATE_CHECK_INTERVAL_MS) return;
+          lastUpdateCheck = Date.now();
+          void registration.update().catch(() => undefined);
         });
       })
       .catch(error => {

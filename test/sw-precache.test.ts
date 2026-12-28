@@ -54,7 +54,7 @@ test("install caches the shell and every chunk without taking over, and a failed
   const rendered = renderServiceWorker(source, ["/assets/a.js", "/assets/b.js"]);
   const ok = await install(rendered);
   expect(ok.added).toEqual([
-    "/", "/manifest.webmanifest", "/icon.svg", "/favicon.ico", "/favicon-32.png",
+    "/", "/theme-init.js", "/manifest.webmanifest", "/icon.svg", "/favicon.ico", "/favicon-32.png",
     "/icons/icon-192.png", "/icons/apple-touch-icon.png",
     "/fonts/instrument-sans-latin-wght-normal.woff2",
     "/fonts/instrument-sans-latin-ext-wght-normal.woff2",

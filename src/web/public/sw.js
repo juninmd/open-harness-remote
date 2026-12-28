@@ -12,7 +12,7 @@ const FONTS = [
   "/fonts/jetbrains-mono-latin-wght-normal.woff2",
   "/fonts/jetbrains-mono-latin-ext-wght-normal.woff2",
 ];
-const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/favicon.ico", "/favicon-32.png", "/icons/icon-192.png", "/icons/apple-touch-icon.png", ...FONTS];
+const SHELL = ["/", "/theme-init.js", "/manifest.webmanifest", "/icon.svg", "/favicon.ico", "/favicon-32.png", "/icons/icon-192.png", "/icons/apple-touch-icon.png", ...FONTS];
 const PRECACHE = /*PRECACHE*/ [];
 
 self.addEventListener("install", event => {
@@ -77,7 +77,7 @@ self.addEventListener("push", event => {
   event.waitUntil(self.registration.showNotification(title, {
     body,
     tag: typeof data.tag === "string" ? data.tag : undefined,
-    icon: "/icon.svg",
+    icon: "/icons/icon-192.png",
     badge: "/icon.svg",
     ...(permission ? { actions: APPROVAL_ACTIONS, requireInteraction: true } : {}),
     data: { url: typeof data.url === "string" && data.url.startsWith("/") && !data.url.startsWith("//") ? data.url : "/", permission, body },
@@ -115,7 +115,7 @@ async function answerApproval(data, reply) {
     return self.registration.showNotification(ANSWERED[reply], {
       body: typeof data.body === "string" ? data.body : "",
       tag: `answered-${permission.sessionId}`,
-      icon: "/icon.svg",
+      icon: "/icons/icon-192.png",
       badge: "/icon.svg",
       data: { url: data.url },
     });

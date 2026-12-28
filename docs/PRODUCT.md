@@ -13,11 +13,11 @@ Permitir que uma pessoa controle agentes OpenCode rodando em pods Kubernetes **d
 ## Fluxos principais
 
 1. **Entrar e começar:** login OAuth (GitHub, Google opcional, OIDC corporativo), escolher repositório GitHub/GitLab, abrir o workspace existente ou criar uma sessão nova e já entrar na conversa enquanto o executor sobe.
-2. **Conversar e aprovar:** chat sincronizado com o OpenCode via SSE, `/comandos`, `@menções`, anexos de imagem, fila de prompts, medidor de contexto e cartões de autorização (também por Web Push/Telegram). Modos de permissão por conta controlam quando o agente precisa perguntar.
+2. **Conversar e aprovar:** chat sincronizado com o OpenCode via SSE, `/comandos`, `@menções`, anexos de imagem, fila de prompts, medidor de contexto e cartões de autorização (também no `/inbox`, companion e Web Push/Telegram). Modos de permissão por conta controlam quando o agente precisa perguntar.
 3. **Revisar e voltar:** checkpoints por turno, aba Diff com árvore, escopo por turno, lado a lado, notas e progresso de revisão; “Voltar até aqui” restaura arquivos e trunca a conversa.
 4. **Inspecionar a sessão:** TUI real do OpenCode e shell via WebSocket, terminal persistente, prévia web em subdomínio isolado com token curto, VS Code opcional.
 5. **Entregar:** o agente chama a tool `create_pull_request`; o gerenciador envia a branch por um pod auxiliar e abre PR/MR sem expor token Git ao agente. Gate de validação determinística anexa evidências reais ao PR.
-6. **Acompanhar o fluxo:** quadro Kanban em `/board` com colunas derivadas do estado real e sync opcional com labels de issues; inbox unificado em `/inbox`; tela de PRs com checks/CI; notificações e rotinas agendadas.
+6. **Acompanhar o fluxo:** quadro Kanban em `/board` com colunas derivadas do estado real e sync opcional com labels de issues; inbox unificado em `/inbox` com aprovações pendentes centralizadas de todas as sessões ativas; tela de PRs com checks/CI; notificações e rotinas agendadas.
 7. **Configurar uma vez:** providers (incluindo OpenAI-compatible/LiteLLM), modelos, agentes, comandos, skills, plugins, MCPs e instruções globais por conta, com segredos cifrados no PostgreSQL.
 8. **Delegar subtarefas:** a sessão pai (chat ou tool `delegate_task` no MCP) cria sessões filhas com profundidade (padrão 2, configurável por `HARNESS_DELEGATION_MAX_DEPTH`) e concorrência limitadas por `HARNESS_CAPACITY`; o painel *Delegado* mostra cada filha, entrega o resultado no chat do pai de forma idempotente e sinaliza conclusão/falha em `/board` e `/inbox`.
 

@@ -2,22 +2,31 @@ import type { LaneSyncStatus } from "./lanes";
 
 export type InboxSeverity = "info" | "warning" | "critical" | "success";
 
+export type InboxPermission = {
+  id: string;
+  action: string;
+  resources: string[];
+};
+
 export type InboxItem = {
   id: string;
-  type: "session_error" | "session_waiting" | "session_running" | "pr_review" | "lane_sync" | "delegation_result" | "delegation_failed";
+  type: "session_error" | "session_waiting" | "session_running" | "pr_review" | "lane_sync" | "permission" | "delegation_result" | "delegation_failed";
   severity: InboxSeverity;
   title: string;
   description: string;
   sessionId: string | null;
+  sessionTitle?: string | null;
   repository: string | null;
   createdAt: string;
   actionLabel: string;
+  permission?: InboxPermission;
 };
 
 export type InboxSession = {
   id: string;
   title: string;
   state: string;
+  pod_uid?: string | null;
   repository_url?: string | null;
   last_error?: string | null;
   last_activity_at?: string;
@@ -39,17 +48,96 @@ const SEVERITY_RANK: Record<InboxSeverity, number> = {
   info: 3,
 };
 
+const PERMISSION_ID = /^[a-zA-Z0-9_-]{1,120}$/;
+const MAX_RESOURCES = 5;
+const MAX_RESOURCE_LENGTH = 300;
+const MAX_ACTION_LENGTH = 80;
+const MAX_PERMISSIONS_PER_SESSION = 20;
+
 function repoName(url: string | null | undefined): string {
   return url ? url.replace(/^https:\/\/[^/]+\//, "").replace(/\.git$/, "") : "workspace sem repositório";
 }
 
+function text(value: unknown, max: number, fallback: string, redact?: (value: string) => string): string {
+  const raw = typeof value === "string" ? value.trim() : "";
+  const safe = raw ? (redact ? redact(raw) : raw) : fallback;
+  return safe.slice(0, max);
+}
+
+function normalizePermission(
+  raw: Partial<InboxPermission> | undefined,
+  redact?: (value: string) => string,
+): InboxPermission | undefined {
+  if (!raw || typeof raw.id !== "string" || !PERMISSION_ID.test(raw.id)) return undefined;
+  const resources = (Array.isArray(raw.resources) ? raw.resources : [])
+    .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+    .slice(0, MAX_RESOURCES)
+    .map(item => text(item, MAX_RESOURCE_LENGTH, "", redact))
+    .filter(Boolean);
+  return {
+    id: raw.id,
+    action: text(raw.action, MAX_ACTION_LENGTH, "ação do agente", redact),
+    resources,
+  };
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), ms); }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 /**
- * Unified attention inbox derived from real session state: failures first, then stopped
- * sessions waiting for the operator, PRs ready for review, active runs and lane sync errors.
+ * Reads pending permissions from every running session with bounded concurrency and a
+ * per-session timeout. A pod that is starting, restarting or unreachable only omits its
+ * own approvals; it never hides the rest of the inbox.
+ */
+export async function collectPendingPermissions<T extends InboxSession>(
+  sessions: readonly T[],
+  peek: (session: T) => Promise<{ permissions?: readonly Partial<InboxPermission>[] }>,
+  options: { concurrency?: number; timeoutMs?: number; redact?: (value: string) => string } = {},
+): Promise<Map<string, InboxPermission[]>> {
+  const active = sessions.filter(session => session.state === "running" && Boolean(session.pod_uid));
+  if (!active.length) return new Map();
+  const concurrency = Math.min(Math.max(1, Math.trunc(options.concurrency ?? 4) || 1), 8);
+  const timeoutMs = Math.max(1, Math.trunc(options.timeoutMs ?? 2_500) || 2_500);
+  const pending = new Map<string, InboxPermission[]>();
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < active.length) {
+      const session = active[cursor++]!;
+      try {
+        const snapshot = await withTimeout(peek(session), timeoutMs);
+        const cleaned = (snapshot.permissions ?? [])
+          .map(permission => normalizePermission(permission as Partial<InboxPermission>, options.redact))
+          .filter((permission): permission is InboxPermission => Boolean(permission))
+          .slice(0, MAX_PERMISSIONS_PER_SESSION);
+        if (cleaned.length) pending.set(session.id, cleaned);
+      } catch { /* Unreachable pods are skipped this round. */ }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, active.length) }, () => worker()));
+  return pending;
+}
+
+/**
+ * Unified attention inbox derived from real session state: pending agent approvals first,
+ * then failures, stopped sessions waiting for the operator, PRs ready for review, active
+ * runs and lane sync errors.
  */
 export function buildInbox(
   sessions: InboxSession[],
-  options: { laneStatus?: LaneSyncStatus; now?: Date } = {},
+  options: {
+    laneStatus?: LaneSyncStatus;
+    permissionsBySession?: ReadonlyMap<string, readonly InboxPermission[]>;
+    now?: Date;
+  } = {},
 ): InboxItem[] {
   const now = options.now ?? new Date();
   const items: InboxItem[] = [];
@@ -97,6 +185,28 @@ export function buildInbox(
         description: `${session.last_error} (${repository})`,
         actionLabel: "Abrir sessão",
       });
+      continue;
+    }
+    const pendingPermissions = session.state === "running"
+      ? (options.permissionsBySession?.get(session.id) ?? [])
+        .map(permission => normalizePermission(permission))
+        .filter((permission): permission is InboxPermission => Boolean(permission))
+        .slice(0, MAX_PERMISSIONS_PER_SESSION)
+      : [];
+    if (pendingPermissions.length) {
+      for (const permission of pendingPermissions) {
+        items.push({
+          ...base,
+          id: `permission:${session.id}:${permission.id}`,
+          type: "permission",
+          severity: "critical",
+          title: `Autorização necessária · ${permission.action}`,
+          description: `A sessão “${session.title}” aguarda sua autorização para ${permission.action}.`,
+          sessionTitle: session.title,
+          permission,
+          actionLabel: "Abrir sessão",
+        });
+      }
       continue;
     }
     if (session.state === "running" || session.state === "starting" || session.state === "stopping") {
@@ -155,8 +265,9 @@ export function buildInbox(
       actionLabel: "Abrir quadro",
     });
   }
+  const rank = (item: InboxItem) => item.type === "permission" ? 0 : SEVERITY_RANK[item.severity] + 1;
   items.sort((a, b) =>
-    SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
+    rank(a) - rank(b) ||
     Date.parse(b.createdAt) - Date.parse(a.createdAt));
   return items.slice(0, 50);
 }

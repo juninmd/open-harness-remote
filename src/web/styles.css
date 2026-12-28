@@ -1838,7 +1838,7 @@ select {
 .board-sync-pill { display: inline-flex; align-items: center; min-height: 2rem; max-width: 24rem; padding: 0.2rem 0.7rem; border: 1px solid var(--border); border-radius: 999px; color: var(--text-faint); font-size: var(--fs-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-sync-pill.is-on { color: var(--live); border-color: color-mix(in srgb, var(--live) 30%, var(--border)); background: color-mix(in srgb, var(--live) 8%, transparent); }
 .board-chip { min-height: 2.1rem; padding: 0 0.7rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); color: var(--text-muted); font-size: var(--fs-caption); }
-.board-chip.is-on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.board-chip.is-on { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .board-status { flex-basis: 100%; color: var(--text-faint); font-size: var(--fs-caption); }
 .board-columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(17rem, 1fr); gap: 0.75rem; overflow-x: auto; padding-bottom: 0.35rem; scroll-snap-type: x proximity; }
 .board-column { display: flex; flex-direction: column; min-height: 18rem; padding: 0.65rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); scroll-snap-align: start; }
@@ -1880,6 +1880,14 @@ select {
 .inbox-list { display: grid; gap: 0.55rem; margin: 0; padding: 0; list-style: none; }
 .inbox-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.7rem; padding: 0.7rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .inbox-item.severity-critical { border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
+.inbox-item.is-permission { align-items: start; border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); background: color-mix(in srgb, var(--warn) 5%, var(--surface)); }
+.inbox-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; }
+.inbox-item.is-permission .inbox-actions { display: grid; gap: 0.45rem; justify-items: end; }
+.inbox-approval-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; }
+.inbox-approval-links { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; }
+.inbox-permission-detail { margin: 0.4rem 0 0; padding: 0.45rem 0.55rem; border: 1px solid var(--border); border-radius: 0.45rem; background: var(--surface-2); color: var(--text); font-family: var(--mono); font-size: var(--fs-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.inbox-session-link { color: var(--text-muted); font-weight: var(--fw-semibold); text-decoration: none; }
+.inbox-session-link:hover, .inbox-session-link:focus-visible { color: var(--text); text-decoration: underline; }
 .inbox-icon { display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: 0.6rem; background: var(--surface-2); color: var(--text-muted); }
 .inbox-icon.tone-critical { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
 .inbox-icon.tone-warning { color: var(--paused); background: color-mix(in srgb, var(--paused) 10%, transparent); }
@@ -1903,7 +1911,13 @@ select {
   .board-sync-pill { display: none; }
   .board-columns { grid-auto-columns: minmax(16rem, 86vw); }
   .inbox-item { grid-template-columns: auto minmax(0, 1fr); }
-  .inbox-item > .button { grid-column: 1 / -1; }
+  .inbox-item > .button, .inbox-item > .inbox-actions { grid-column: 1 / -1; }
+  .inbox-item.is-permission .inbox-actions { justify-items: stretch; }
+  .inbox-approval-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-content: stretch; }
+  .inbox-approval-actions .button { min-height: 2.75rem; white-space: normal; }
+  .inbox-approval-actions .button:first-child { grid-column: 1 / -1; }
+  .inbox-approval-links { justify-content: flex-start; }
+  .inbox-approval-links .button { min-height: 2.75rem; }
 }
 
 /* ---------- Session artifacts ---------- */

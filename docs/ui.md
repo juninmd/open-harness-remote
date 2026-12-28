@@ -42,7 +42,7 @@ A interface web foi reescrita em 2026 com a arquitetura de layout e a linguagem 
 ### Quadro (`/board`) e Inbox (`/inbox`)
 
 - Quadro em cinco colunas contíguas separadas por hairlines dentro de um painel único, cabeçalho com busca, filtros de PR e contagem por coluna; cards compactos com atividade, tempo e seletor "Mover para". No celular o quadro abre na primeira coluna com cards.
-- Inbox em lista de superfícies com ícone de severidade, metadados, descrição e ação alinhados à direita.
+- Inbox em lista de superfícies com ícone de severidade, metadados, descrição e ação alinhados à direita. Autorizações pendentes ficam no topo, com o comando/padrão em bloco monoespaçado e os botões Permitir uma vez / Permitir sempre / Recusar; no celular as ações viram grade de toque sem overflow horizontal.
 
 ### Pull requests (`/pull-requests`)
 

@@ -32,7 +32,7 @@ import { ArtifactStore, artifactContentSecurityPolicy, buildArtifactSrcdoc, hand
 import { parsePullRequestInput, pullRequestOpener } from "./pull-request-flow";
 import { ValidationStore } from "./validation-store";
 import { listGoModels } from "./go-models";
-import { buildInbox } from "./inbox";
+import { buildInbox, collectPendingPermissions } from "./inbox";
 import { issueLinkForRepository, type IssueCredentials } from "./issues";
 import { SqlLaneStore } from "./lane-store";
 import { LaneConfigError, LaneSyncService, validateLaneSettingsUpdate } from "./lanes";
@@ -1154,7 +1154,12 @@ Bun.serve<SessionSocket>({
       }
       if (request.method === "GET" && url.pathname === "/api/inbox") {
         const { sessions: owned } = await sessions.list(owner);
-        return Response.json(buildInbox(owned, { laneStatus: laneSync.status(owner) }), { headers: { "Cache-Control": "no-store" } });
+        const permissionsBySession = await collectPendingPermissions(
+          owned,
+          session => openCode.peek({ ...session, owner_id: owner }),
+          { redact: value => redactSecrets(value, owner) },
+        ).catch(() => new Map());
+        return Response.json(buildInbox(owned, { laneStatus: laneSync.status(owner), permissionsBySession }), { headers: { "Cache-Control": "no-store" } });
       }
       if (request.method === "GET" && url.pathname === "/api/lanes") {
         return Response.json(await laneSync.getSettings(owner), { headers: { "Cache-Control": "no-store" } });
@@ -1641,6 +1646,11 @@ Bun.serve<SessionSocket>({
         const response = await openCode.handle(await sessions.get(permission[1], owner), "reply", {
           permissionId: permission[2], reply: fields.reply,
         });
+        if (response.ok) {
+          void audit.record(owner, "session.permission", permission[1], {
+            permissionId: permission[2], reply: String(fields.reply),
+          });
+        }
         return response;
       }
       const secretRequestRoute = /^\/api\/sessions\/([^/]+)\/secret-requests(?:\/([^/]+))?$/.exec(url.pathname);

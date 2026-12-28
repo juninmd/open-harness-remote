@@ -74,7 +74,7 @@ export type MockArtifact = {
 export type MockApiState = {
   sessions: MockSession[];
   history: MockMessage[];
-  permissions: Array<{ id: string; permission?: string; patterns?: string[] }>;
+  permissions: Array<{ id: string; permission?: string; patterns?: string[]; action?: string; resources?: string[] }>;
   questions: PendingQuestion[];
   memories: AgentMemory[];
   goals: MockGoal[];
@@ -520,6 +520,44 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
     const json = (value: unknown, status = 200) => route.fulfill({ status, json: value });
 
     if (path === "/api/auth") return json({ signedIn: true, providers: [], tokenEnabled: false, terminalEnabled: false, admin: false, account: "github:e2e" });
+    if (path === "/api/inbox" && method === "GET") {
+      const items: Array<Record<string, unknown>> = [];
+      const running = state.sessions.find(item => item.state === "running");
+      if (running) {
+        for (const permission of state.permissions) {
+          const action = permission.action ?? permission.permission ?? "ação do agente";
+          const resources = permission.resources ?? permission.patterns ?? [];
+          items.push({
+            id: `permission:${running.id}:${permission.id}`,
+            type: "permission",
+            severity: "critical",
+            title: `Autorização necessária · ${action}`,
+            description: `A sessão “${running.title}” aguarda sua autorização para ${action}.`,
+            sessionId: running.id,
+            sessionTitle: running.title,
+            repository: running.repository_url ?? null,
+            createdAt: running.last_activity_at ?? new Date().toISOString(),
+            actionLabel: "Abrir sessão",
+            permission: { id: permission.id, action, resources },
+          });
+        }
+      }
+      for (const session of state.sessions) {
+        if (session.state !== "stopped") continue;
+        items.push({
+          id: `session_waiting:${session.id}`,
+          type: "session_waiting",
+          severity: "warning",
+          title: session.title,
+          description: `Sessão parada aguardando você em ${(session.repository_url ?? "").replace(/^https:\/\/[^/]+\//, "").replace(/\.git$/, "") || "workspace"}.`,
+          sessionId: session.id,
+          repository: session.repository_url ?? null,
+          createdAt: session.last_activity_at ?? new Date().toISOString(),
+          actionLabel: "Retomar",
+        });
+      }
+      return json(items);
+    }
     if (path === "/api/settings/providers") {
       if (method === "POST" && body && typeof body === "object") Object.assign(providerView, body);
       return json(providerView);

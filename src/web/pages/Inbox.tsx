@@ -8,6 +8,12 @@ import { pollWhileVisible } from "../app/poll";
 import { Link } from "../app/router";
 import { Shell } from "../app/Shell";
 import {
+  APPROVAL_OPTIONS,
+  PERMISSION_REPLY_ERROR,
+  replyToPermission,
+  type PermissionReply,
+} from "./approvalOptions";
+import {
   INBOX_SEVERITY_FILTERS,
   hiddenDismissedCount,
   inboxSeverityCounts,
@@ -25,6 +31,7 @@ const TYPE_ICON: Record<InboxItem["type"], IconName> = {
   session_running: "activity",
   pr_review: "git-pull-request",
   lane_sync: "columns",
+  permission: "key",
   delegation_result: "check",
   delegation_failed: "alert-triangle",
 };
@@ -36,13 +43,15 @@ const SEVERITY_LABEL: Record<InboxItem["severity"], string> = {
   info: "Atividade",
 };
 
+const TONE_CLASS = { primary: "primary", secondary: "ghost", danger: "danger" } as const;
+
 function target(item: InboxItem): string {
   if (item.type === "lane_sync") return "/settings#lanes-settings";
   if (item.sessionId) return `/session?id=${encodeURIComponent(item.sessionId)}`;
   return "/";
 }
 
-/** Unified attention inbox derived from real session state, PRs and lane sync failures. */
+/** Unified attention inbox derived from real session state, PRs, lane sync failures and pending approvals. */
 export function Inbox() {
   const [items, setItems] = useState<InboxItem[]>();
   const [error, setError] = useState("");
@@ -53,16 +62,17 @@ export function Inbox() {
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => loadDismissed());
   const [showDismissed, setShowDismissed] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const [replying, setReplying] = useState<{ itemId: string; reply: PermissionReply }>();
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (options?: { keepError?: boolean }) => {
     setRefreshing(true);
     try {
       const next = await api<InboxItem[]>("/api/inbox");
       setItems(next);
       setUpdatedAt(new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }));
-      setError("");
+      if (!options?.keepError) setError("");
     } catch (failure) {
-      setError(errorMessage(failure, "Não foi possível carregar o inbox."));
+      if (!options?.keepError) setError(errorMessage(failure, "Não foi possível carregar o inbox."));
     } finally {
       setRefreshing(false);
     }
@@ -93,6 +103,26 @@ export function Inbox() {
     });
     setFeedback(isDismissed ? "Sinal restaurado." : "Sinal dispensado. Ele reaparece se o problema mudar.");
   }, [dismissed]);
+
+  const reply = useCallback(async (item: InboxItem, value: PermissionReply) => {
+    if (item.type !== "permission" || !item.permission || !item.sessionId) return;
+    setReplying({ itemId: item.id, reply: value });
+    setError("");
+    try {
+      await replyToPermission(item.sessionId, item.permission.id, value);
+      // Drop the card immediately; the refresh confirms the pod state and picks up any other changes.
+      setItems(current => current?.filter(entry => entry.id !== item.id));
+      setFeedback(value === "reject" ? "Autorização recusada." : "Autorização respondida.");
+      await refresh();
+    } catch (failure) {
+      // A 409 means the permission was already answered elsewhere; refresh removes the stale card.
+      const message = errorMessage(failure, PERMISSION_REPLY_ERROR);
+      setError(message);
+      await refresh({ keepError: true });
+    } finally {
+      setReplying(undefined);
+    }
+  }, [refresh]);
 
   const status = items === undefined
     ? "Carregando…"
@@ -154,30 +184,76 @@ export function Inbox() {
         <ul id="inbox-list" className="inbox-list" aria-label="Sinais de atenção">
           {visible.map((item) => {
             const isDismissed = dismissed.has(item.id);
+            const isPermission = item.type === "permission" && Boolean(item.permission) && Boolean(item.sessionId);
+            const pendingReply = replying?.itemId === item.id;
+            const dismiss = (
+              <button
+                type="button"
+                className="button ghost small inbox-dismiss"
+                aria-label={`${isDismissed ? "Restaurar" : "Dispensar"} ${item.title}`}
+                title={isDismissed ? "Voltar a mostrar este sinal" : "Ocultar até o estado mudar"}
+                onClick={() => updateDismissed(item.id)}
+              >
+                <Icon name={isDismissed ? "undo" : "x"} />
+                <span className="button-label">{isDismissed ? "Restaurar" : "Dispensar"}</span>
+              </button>
+            );
             return (
-              <li key={item.id} className={`inbox-item severity-${item.severity}${isDismissed ? " is-dismissed" : ""}`} data-dismissed={isDismissed ? "true" : undefined}>
+              <li
+                key={item.id}
+                className={`inbox-item severity-${item.severity}${isDismissed ? " is-dismissed" : ""}${isPermission ? " is-permission" : ""}`}
+                data-dismissed={isDismissed ? "true" : undefined}
+              >
                 <span className={`inbox-icon tone-${item.severity}`} aria-hidden="true"><Icon name={TYPE_ICON[item.type]} /></span>
                 <div className="inbox-copy">
                   <span className="inbox-meta">
-                    <span className={`inbox-severity severity-${item.severity}`}>{SEVERITY_LABEL[item.severity]}</span>
+                    <span className={`inbox-severity severity-${item.severity}`}>
+                      {item.type === "permission" ? "Autorização pendente" : SEVERITY_LABEL[item.severity]}
+                    </span>
                     {isDismissed && <span className="inbox-dismissed-badge">Dispensado</span>}
+                    {isPermission && item.sessionTitle && (
+                      <Link className="inbox-session-link" href={target(item)}>{item.sessionTitle}</Link>
+                    )}
                     {item.repository && <small>{item.repository.replace(/^https:\/\/[^/]+\//, "").replace(/\.git$/, "")}</small>}
                   </span>
                   <strong>{item.title}</strong>
                   <p>{item.description}</p>
+                  {isPermission && item.permission && item.permission.resources.length > 0 && (
+                    <pre className="inbox-permission-detail">{item.permission.resources.join("\n")}</pre>
+                  )}
                 </div>
                 <div className="inbox-actions">
-                  <Link className="button ghost small" href={target(item)}>{item.actionLabel}</Link>
-                  <button
-                    type="button"
-                    className="button ghost small inbox-dismiss"
-                    aria-label={`${isDismissed ? "Restaurar" : "Dispensar"} ${item.title}`}
-                    title={isDismissed ? "Voltar a mostrar este sinal" : "Ocultar até o estado mudar"}
-                    onClick={() => updateDismissed(item.id)}
-                  >
-                    <Icon name={isDismissed ? "undo" : "x"} />
-                    <span className="button-label">{isDismissed ? "Restaurar" : "Dispensar"}</span>
-                  </button>
+                  {isPermission && item.permission ? (
+                    <>
+                      <div className="inbox-approval-actions" role="group" aria-label={`Responder autorização ${item.permission.action}`}>
+                        {APPROVAL_OPTIONS.map(option => {
+                          const busy = pendingReply && replying?.reply === option.reply;
+                          return (
+                            <button
+                              key={option.reply}
+                              type="button"
+                              className={`button small ${TONE_CLASS[option.tone]}`}
+                              disabled={pendingReply}
+                              aria-busy={busy ? "true" : undefined}
+                              onClick={() => void reply(item, option.reply)}
+                            >
+                              <Icon name={busy ? "loader" : option.icon} className={busy ? "icon spin" : "icon"} />
+                              <span className="button-label">{option.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="inbox-approval-links">
+                        <Link className="button ghost small" href={target(item)}>{item.actionLabel}</Link>
+                        {dismiss}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <Link className="button ghost small" href={target(item)}>{item.actionLabel}</Link>
+                      {dismiss}
+                    </>
+                  )}
                 </div>
               </li>
             );

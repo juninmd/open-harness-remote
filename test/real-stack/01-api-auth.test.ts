@@ -129,19 +129,33 @@ describeReal("real-stack API: auth, sessions, conversation and auto mode", () =>
     expect(valid.status).toBe(200);
   });
 
-  test("permissions: reject reply succeeds and invalid replies are refused", async () => {
-    const reply = await api(`/api/sessions/${state().ids.aliceRunning}/permissions/perm-ask`, {
-      method: "POST",
-      owner: "alice",
-      body: { reply: "reject" },
+  test("permissions: reject reply succeeds, invalid replies are refused and the inbox lists then drops it", async () => {
+    const before = await api("/api/inbox", { owner: "alice" });
+    expect(before.status).toBe(200);
+    const inboxBefore = before.json as Array<{ type: string; severity: string; sessionId: string; permission?: { id: string; action: string; resources: string[] } }>;
+    expect(inboxBefore[0]).toMatchObject({
+      type: "permission",
+      severity: "critical",
+      sessionId: state().ids.aliceRunning,
+      permission: { id: "perm-ask", action: "shell" },
     });
-    expect(reply.status).toBe(200);
+    expect(inboxBefore[0]!.permission!.resources[0]).toContain("git push");
+    const bob = await api("/api/inbox", { owner: "bob" });
+    expect((bob.json as Array<{ type: string }>).some(item => item.type === "permission")).toBe(false);
     const invalid = await api(`/api/sessions/${state().ids.aliceRunning}/permissions/perm-ask`, {
       method: "POST",
       owner: "alice",
       body: { reply: "maybe" },
     });
     expect([400, 404]).toContain(invalid.status);
+    const reply = await api(`/api/sessions/${state().ids.aliceRunning}/permissions/perm-ask`, {
+      method: "POST",
+      owner: "alice",
+      body: { reply: "reject" },
+    });
+    expect(reply.status).toBe(200);
+    const after = await api("/api/inbox", { owner: "alice" });
+    expect((after.json as Array<{ type: string }>).some(item => item.type === "permission")).toBe(false);
   });
 
   test("conversation: prompt reaches mock OpenCode and persists the new turn in history", async () => {

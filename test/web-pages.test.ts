@@ -37,6 +37,7 @@ const pages = {
       "artifacts-toggle", "artifacts-mode", "artifact-pane", "artifact-list", "artifact-viewer",
       "artifact-frame", "artifact-tab-preview", "artifact-tab-code", "artifact-copy", "artifact-download",
       "artifact-fullscreen", "artifact-fullscreen-dialog", "artifact-close", "artifact-code", "artifact-fullscreen-frame",
+      "delegation-panel", "delegation-status", "delegation-list",
     ],
   },
   Settings: {

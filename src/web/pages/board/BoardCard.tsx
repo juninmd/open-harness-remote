@@ -2,7 +2,8 @@ import { issueNumberFromUrl } from "../../../shared/lanes";
 import type { BoardCard } from "../../../shared/board";
 import { elapsed, prNumber } from "../../../shared/board";
 import { Icon } from "../../app/Icon";
-import { repoLabel } from "../../app/format";
+import { plural, repoLabel } from "../../app/format";
+import { Link } from "../../app/router";
 
 /** One kanban card: title, repository/branch, issue and PR links and the lane selector. */
 export function BoardCardView({
@@ -10,11 +11,15 @@ export function BoardCardView({
   now,
   onOpen,
   onMove,
+  parentTitle,
+  delegatedCount = 0,
 }: {
   card: BoardCard;
   now: number;
   onOpen: (id: string) => void;
   onMove: (id: string, lane: BoardCard["column"]) => void;
+  parentTitle?: string;
+  delegatedCount?: number;
 }) {
   const { session, pr, activity, column } = card;
   const number = prNumber(session.github_pr_url) ?? session.github_pr_number ?? null;
@@ -40,6 +45,16 @@ export function BoardCardView({
         {session.work_branch && <code className="board-card-branch">{session.work_branch}</code>}
       </button>
       <div className="board-card-links">
+        {session.parent_session_id && (
+          <Link className="board-delegation-parent" href={`/session?id=${encodeURIComponent(session.parent_session_id)}`}>
+            <Icon name="git-branch" /> Subtarefa de {parentTitle ?? "sessão pai"}
+          </Link>
+        )}
+        {delegatedCount > 0 && (
+          <span className="board-delegation-count">
+            <Icon name="git-branch" /> {plural(delegatedCount, "delegado", "delegados")}
+          </span>
+        )}
         {issueNumber !== null && session.issue_url && (
           <a href={session.issue_url} target="_blank" rel="noopener noreferrer">
             <Icon name="list" /> #{issueNumber}

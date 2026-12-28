@@ -541,8 +541,10 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 .status-chip.tone-paused .status-dot { background: var(--paused); }
 .status-chip.tone-archived .status-dot { background: var(--archived); }
 .status-chip.tone-error .status-dot { background: var(--danger); }
-.status-chip.tone-live, .status-chip.tone-busy, .status-chip.tone-paused, .status-chip.tone-archived, .status-chip.tone-error { color: var(--text-muted); }
+.status-chip.tone-delegating .status-dot { background: var(--accent); }
+.status-chip.tone-live, .status-chip.tone-busy, .status-chip.tone-paused, .status-chip.tone-archived, .status-chip.tone-error, .status-chip.tone-delegating { color: var(--text-muted); }
 .tone-live .status-dot { animation: pulse-dot 2s ease-out infinite; }
+.tone-delegating .status-dot { animation: pulse-dot 2s ease-out infinite; }
 
 @keyframes pulse-dot {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--live) 45%, transparent); }
@@ -2054,6 +2056,37 @@ select {
   .artifact-action, .artifact-view-tab, .artifact-version-pill { min-width: 44px; }
   .artifact-panel-wrap { padding: 0.55rem; }
   .artifact-fullscreen { padding: 0.55rem; }
+}
+
+.delegation-panel { display: grid; gap: 0.45rem; box-sizing: border-box; width: 100%; max-width: 50rem; margin: 0 auto 0.4rem; padding: 0.55rem 0.7rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elevated); }
+.delegation-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.35rem 0.6rem; }
+.delegation-title { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--text); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.delegation-title .icon { width: 0.95rem; height: 0.95rem; color: var(--accent); }
+.delegation-status { color: var(--text-faint); font-size: var(--fs-caption); }
+.delegation-error { margin: 0; color: var(--danger); font-size: var(--fs-caption); }
+.delegation-list { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+.delegation-chip { display: grid; gap: 0.35rem; min-width: 0; padding: 0.5rem 0.55rem; border: 1px solid var(--border); border-left: 3px solid var(--text-faint); border-radius: var(--radius); background: var(--surface); }
+.delegation-chip.tone-live { border-left-color: var(--busy); }
+.delegation-chip.tone-ok { border-left-color: var(--live); }
+.delegation-chip.tone-alert { border-left-color: var(--danger); }
+.delegation-chip-main { display: grid; gap: 0.2rem; min-width: 0; }
+.delegation-chip-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; }
+.delegation-chip-head strong { min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-small); font-weight: var(--fw-semibold); }
+.delegation-badge { padding: 0.05rem 0.45rem; border-radius: 999px; background: var(--surface-2); color: var(--text-muted); font-size: var(--fs-caption); font-weight: var(--fw-semibold); white-space: nowrap; }
+.delegation-badge.is-completed { color: var(--live); background: color-mix(in srgb, var(--live) 10%, transparent); }
+.delegation-badge.is-failed { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.delegation-badge.is-running, .delegation-badge.is-pending { color: var(--text); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.delegation-preview { margin: 0; color: var(--text-muted); font-size: var(--fs-caption); line-height: var(--lh-small); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.delegation-preview.is-result { color: var(--text); }
+.delegation-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.delegation-actions .button { min-height: 2rem; }
+.board-delegation-parent, .board-delegation-count { display: inline-flex; align-items: center; gap: 0.2rem; font-size: var(--fs-caption); }
+.board-card-links a.board-delegation-parent { color: var(--text); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 2px; overflow-wrap: anywhere; }
+.board-delegation-parent .icon { color: var(--accent); }
+.board-delegation-count { padding: 0.05rem 0.4rem; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); font-weight: var(--fw-semibold); }
+
+@media (max-width: 620px) {
+  .delegation-actions .button { min-height: 2.75rem; }
 }
 }
 

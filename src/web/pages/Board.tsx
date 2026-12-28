@@ -101,6 +101,15 @@ export function Board() {
 
   const all = useMemo(() => groupBoard(snapshot?.sessions ?? [], prs), [snapshot, prs]);
   const columns = useMemo(() => filterBoard(all, filters), [all, filters]);
+  const delegationMeta = useMemo(() => {
+    const titles = new Map((snapshot?.sessions ?? []).map(session => [session.id, session.title]));
+    const childCounts = new Map<string, number>();
+    for (const session of snapshot?.sessions ?? []) {
+      if (!session.parent_session_id || session.state === "archived" || session.state === "archiving") continue;
+      childCounts.set(session.parent_session_id, (childCounts.get(session.parent_session_id) ?? 0) + 1);
+    }
+    return { titles, childCounts };
+  }, [snapshot]);
   const total = BOARD_COLUMNS.reduce((sum, column) => sum + columns[column.id].length, 0);
   const boardRef = useRef<HTMLElement>(null);
   const scrolledToColumn = useRef(false);
@@ -203,7 +212,15 @@ export function Board() {
               <p className="board-column-hint">{hint}</p>
               <div className="board-column-cards">
                 {columns[id].map((card) => (
-                  <BoardCardView key={card.session.id} card={card} now={now} onOpen={(sessionId) => navigate(`/session?id=${encodeURIComponent(sessionId)}`)} onMove={(sessionId, lane) => void move(sessionId, lane)} />
+                  <BoardCardView
+                    key={card.session.id}
+                    card={card}
+                    now={now}
+                    parentTitle={card.session.parent_session_id ? delegationMeta.titles.get(card.session.parent_session_id) : undefined}
+                    delegatedCount={delegationMeta.childCounts.get(card.session.id) ?? 0}
+                    onOpen={(sessionId) => navigate(`/session?id=${encodeURIComponent(sessionId)}`)}
+                    onMove={(sessionId, lane) => void move(sessionId, lane)}
+                  />
                 ))}
                 {columns[id].length === 0 && <p className="board-column-empty">Nenhum card aqui.</p>}
               </div>

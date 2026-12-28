@@ -7,6 +7,9 @@ import type { Routine } from "../src/server/routines";
 import { ROUTINE_TEMPLATES, type RoutineTemplate } from "../src/server/routine-templates";
 import { ARTIFACT_RESPONSE_CSP } from "../src/shared/artifacts";
 import { buildArtifactSrcdoc } from "../src/shared/artifact-srcdoc";
+import { buildInbox } from "../src/server/inbox";
+import { defaultLaneLabels } from "../src/shared/lanes";
+import type { DelegationStatus } from "../src/shared/delegation";
 
 export type MockSession = {
   id: string;
@@ -22,6 +25,15 @@ export type MockSession = {
   last_activity_at?: string;
   pull_request_created_at?: string | null;
   last_resumed_at?: string | null;
+  parent_session_id?: string | null;
+  delegation_depth?: number;
+  delegation_status?: DelegationStatus | null;
+  delegation_task?: string | null;
+  delegation_result?: string | null;
+  delegation_error?: string | null;
+  delegation_requested_at?: string | null;
+  delegation_completed_at?: string | null;
+  delegation_result_delivered_at?: string | null;
 };
 
 export type MockMutation = { method: string; path: string; body: unknown };
@@ -727,6 +739,56 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
     if (path === "/api/sessions" && method === "GET") {
       const active = state.sessions.filter(item => item.state === "running" || item.state === "starting").length;
       return json({ capacity: 2, occupied: active, sessions: state.sessions });
+    }
+    if (path === "/api/inbox" && method === "GET") return json(buildInbox(state.sessions));
+    if (path === "/api/lanes" && method === "GET") {
+      return json({
+        enabled: false,
+        overrides: {},
+        defaults: { github: defaultLaneLabels("github"), gitlab: defaultLaneLabels("gitlab") },
+        status: { running: false, lastSyncAt: null, repos: [] },
+      });
+    }
+    const delegationListRoute = /^\/api\/sessions\/([^/]+)\/delegations$/.exec(path);
+    if (delegationListRoute) {
+      const parent = state.sessions.find(item => item.id === delegationListRoute[1]);
+      if (!parent) return json({ error: "Sessão não encontrada." }, 404);
+      const children = state.sessions.filter(item => item.parent_session_id === parent.id);
+      const activeCount = children.filter(item => item.delegation_status === "pending" || item.delegation_status === "running").length;
+      if (method === "GET") return json({ capacity: 2, maxDepth: 2, maxConcurrentChildren: 1, activeCount, children });
+      if (method === "POST") {
+        const fields = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
+        const task = typeof fields.task === "string" ? fields.task.trim() : "";
+        if (!task) return json({ error: "Descreva a subtarefa." }, 400);
+        const id = `99999999-0000-4000-8000-${String(state.sessions.length + 1).padStart(12, "0")}`;
+        const child: MockSession = {
+          id,
+          title: typeof fields.title === "string" && fields.title.trim() ? fields.title.trim() : `Delegado: ${task.slice(0, 80)}`,
+          state: "starting",
+          pod_uid: null,
+          last_error: null,
+          repository_url: parent.repository_url ?? null,
+          default_branch: parent.default_branch ?? null,
+          work_branch: `harness/${id.slice(0, 8)}`,
+          last_activity_at: new Date().toISOString(),
+          parent_session_id: parent.id,
+          delegation_depth: 1,
+          delegation_status: "pending",
+          delegation_task: task,
+          delegation_requested_at: new Date().toISOString(),
+        };
+        state.sessions.unshift(child);
+        return json({ child }, 202);
+      }
+    }
+    const delegationCancelRoute = /^\/api\/sessions\/([^/]+)\/delegations\/([^/]+)\/cancel$/.exec(path);
+    if (delegationCancelRoute && method === "POST") {
+      const child = state.sessions.find(item => item.id === delegationCancelRoute[2] && item.parent_session_id === delegationCancelRoute[1]);
+      if (!child) return json({ error: "Subtarefa não encontrada." }, 404);
+      child.delegation_status = "cancelled";
+      child.delegation_error = "Cancelada pelo usuário.";
+      child.state = "stopped";
+      return json({ child }, 202);
     }
     if (path === "/api/memories") {
       if (method === "GET") return json({ memories: state.memories });

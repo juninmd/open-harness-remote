@@ -25,6 +25,8 @@ const TYPE_ICON: Record<InboxItem["type"], IconName> = {
   session_running: "activity",
   pr_review: "git-pull-request",
   lane_sync: "columns",
+  delegation_result: "check",
+  delegation_failed: "alert-triangle",
 };
 
 const SEVERITY_LABEL: Record<InboxItem["severity"], string> = {

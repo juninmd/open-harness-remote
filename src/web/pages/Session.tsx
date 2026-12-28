@@ -40,6 +40,9 @@ import { PaneResizeHandle, usePaneResize } from "./session/PaneResizeHandle";
 import { VsCodeButton } from "./session/VsCodeButton";
 import { shortModel } from "./session/ModelChip";
 import { QueuedNotice } from "./session/QueuedNotice";
+import { DelegationPanel } from "./session/DelegationPanel";
+import { useSessionDelegations } from "./session/useSessionDelegations";
+import { isActiveDelegation } from "../../shared/delegation";
 import { Timeline } from "./session/Timeline";
 import { CONVERSATION_VIEW_MODES, readConversationViewMode, writeConversationViewMode, type ConversationViewMode } from "./session/conversationViewMode";
 import { TodoPanel } from "./session/TodoPanel";
@@ -158,6 +161,8 @@ export function Session() {
 
   const { rows, permissions, questions, working, awaiting, loaded, refresh } = useSessionPolling(id, running ? "live" : archived && phase === "ready" ? "once" : "off", showError);
   const secrets = useSecretRequests(id, running);
+  const delegations = useSessionDelegations(id, phase === "ready" && !archived);
+  const activeDelegations = delegations.view?.children.filter(child => isActiveDelegation(child.delegation_status)).length ?? 0;
   const attention = useSessionAttention({ sessionId: id, title: session?.title ?? "", loaded, working, awaiting: awaiting || secrets.requests.length > 0 });
   useEffect(() => {
     if (!session) return;
@@ -320,6 +325,7 @@ export function Session() {
   else if (archived) { tone = "archived"; stateText = "Transcrição somente leitura"; }
   else if (awaiting) { tone = "paused"; stateText = questions.length ? "Aguardando sua resposta" : "Aguardando sua autorização"; }
   else if (secrets.requests.length) { tone = "paused"; stateText = "Aguardando um segredo"; }
+  else if (activeDelegations > 0) { tone = "delegating"; stateText = working ? "Delegando tarefas" : "Aguardando delegado"; }
   else if (working) { tone = "live"; stateText = "Agente trabalhando"; }
   else { tone = "busy"; stateText = "Agente ocioso"; }
 
@@ -482,6 +488,12 @@ export function Session() {
           {running && (
             <SecretRequestCards requests={secrets.requests} sessionId={id} refresh={secrets.refresh} onError={showError} />
           )}
+          <DelegationPanel
+            view={delegations.view}
+            error={delegations.error}
+            cancelling={delegations.cancelling}
+            onCancel={childId => void delegations.cancel(childId)}
+          />
           {agentPr.request && <PullRequestNotice request={agentPr.request} onRetry={() => void pullRequest.open()} />}
           {queued && !running && <QueuedNotice text={queued} onCancel={() => { dropTask(id); setQueued(""); }} />}
           <Composer

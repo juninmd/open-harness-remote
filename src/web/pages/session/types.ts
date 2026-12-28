@@ -98,7 +98,7 @@ export type SessionValidation = {
   validation: ValidationRecord | null;
 };
 export type ViewName = "chat" | "terminal" | "both" | "split" | "preview" | "diff" | "artifacts";
-export type Tone = "live" | "busy" | "paused" | "archived" | "error";
+export type Tone = "live" | "busy" | "paused" | "archived" | "error" | "delegating";
 
 /** Local copy of the legacy session-state labels used by the inspector and inactive notice. */
 export function stateMetaLabel(value: string): string {

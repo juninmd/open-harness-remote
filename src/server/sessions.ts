@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import type { SessionFailureCode } from "../shared/failure-codes";
+import { delegationConcurrencyLimit, type DelegationStatus } from "../shared/delegation";
 import { EnvironmentSettingsUnreadableError } from "./environment-settings";
 import { classifyFailure, podFailureHint } from "./failure-code";
 import { fitTranscript } from "./transcript-fit";
@@ -28,6 +29,15 @@ export type Session = {
   issue_url?: string | null;
   issue_lane?: string | null;
   board_lane?: string | null;
+  parent_session_id?: string | null;
+  delegation_depth?: number;
+  delegation_status?: DelegationStatus | null;
+  delegation_task?: string | null;
+  delegation_result?: string | null;
+  delegation_error?: string | null;
+  delegation_requested_at?: string | null;
+  delegation_completed_at?: string | null;
+  delegation_result_delivered_at?: string | null;
 };
 export type SessionList = { capacity: number; occupied: number; sessions: Session[] };
 
@@ -85,6 +95,33 @@ export class SessionError extends Error {
   }
 }
 
+/**
+ * Resolves the child depth from the parent row plus its ancestor chain, rejecting cycles,
+ * self-parenting and delegation beyond the configured limit.
+ */
+export function resolveDelegationDepth(
+  chain: Array<{ id: string; parent_session_id: string | null; delegation_depth: number }>,
+  parentId: string,
+  maxDepth: number,
+): number {
+  if (!chain.length) throw new SessionError(404, "Sessão não encontrada.");
+  const byId = new Map(chain.map(row => [row.id, row]));
+  if (!byId.has(parentId)) throw new SessionError(409, "Ciclo de delegação detectado.");
+  const seen = new Set<string>();
+  let current: string | null = parentId;
+  while (current) {
+    if (seen.has(current)) throw new SessionError(409, "Ciclo de delegação detectado.");
+    seen.add(current);
+    const node = byId.get(current);
+    if (!node) throw new SessionError(409, "Ciclo de delegação detectado.");
+    if (node.parent_session_id === node.id) throw new SessionError(409, "Ciclo de delegação detectado.");
+    current = node.parent_session_id;
+  }
+  const parent = byId.get(parentId)!;
+  if (parent.delegation_depth >= maxDepth) throw new SessionError(409, "Profundidade máxima de delegação atingida.");
+  return parent.delegation_depth + 1;
+}
+
 export class Sessions {
   /** Active sessions one account may hold at once (0 = only the environment capacity applies). */
   maxPerAccount = 0;
@@ -116,7 +153,7 @@ export class Sessions {
   async list(owner = "local"): Promise<SessionList> {
     const [environment] = await this.db<{ capacity: number }[]>`
       SELECT capacity FROM harness_environments WHERE id = ${this.environment}`;
-    const sessions = await this.db<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane
+    const sessions = await this.db<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at
       FROM harness_sessions WHERE environment_id = ${this.environment} AND owner_id = ${owner}
       ORDER BY created_at DESC`;
     const [usage] = await this.db<{ occupied: number }[]>`SELECT count(*)::int AS occupied
@@ -135,27 +172,51 @@ export class Sessions {
   }
 
   async get(id: string, owner: string) {
-    const [session] = await this.db<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, owner_id, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane
+    const [session] = await this.db<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, owner_id, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at
       FROM harness_sessions WHERE environment_id = ${this.environment} AND id = ${id}
         AND owner_id = ${owner}`;
     if (!session) throw new SessionError(404, "Sessão não encontrada.");
     return session;
   }
 
-  async create(requestId: string, title: string, owner = "local", repository?: { url: string; defaultBranch: string }) {
+  async create(requestId: string, title: string, owner = "local", repository?: { url: string; defaultBranch: string }, delegation?: { parentSessionId: string; task: string; maxDepth: number }) {
     const effectiveTitle = title.trim() || untitledSessionTitle;
     return this.db.begin(async tx => {
       const [environment] = await tx<{ capacity: number }[]>`
         SELECT capacity FROM harness_environments WHERE id = ${this.environment} FOR UPDATE`;
-      const [existing] = await tx<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane
+      const [existing] = await tx<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at
         FROM harness_sessions WHERE environment_id = ${this.environment}
           AND request_id = ${requestId} AND owner_id = ${owner}`;
       if (existing) {
         if (existing.title !== effectiveTitle || (existing.repository_url ?? null) !== (repository?.url ?? null)
-          || (existing.default_branch ?? null) !== (repository?.defaultBranch ?? null)) {
+          || (existing.default_branch ?? null) !== (repository?.defaultBranch ?? null)
+          || (delegation && existing.parent_session_id !== delegation.parentSessionId)) {
           throw new SessionError(409, "A chave de solicitação já foi usada com outra configuração.");
         }
         return existing;
+      }
+      let delegationDepth = 0;
+      if (delegation) {
+        const [parent] = await tx<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, owner_id, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at
+          FROM harness_sessions WHERE environment_id = ${this.environment} AND id = ${delegation.parentSessionId} FOR UPDATE`;
+        if (!parent || parent.owner_id !== owner) throw new SessionError(404, "Sessão não encontrada.");
+        if (parent.state !== "running") throw new SessionError(409, "A sessão precisa estar em execução para delegar.");
+        const chain = await tx<{ id: string; parent_session_id: string | null; delegation_depth: number }[]>`
+          WITH RECURSIVE chain AS (
+            SELECT id, parent_session_id, delegation_depth FROM harness_sessions
+              WHERE environment_id = ${this.environment} AND id = ${parent.id}
+            UNION
+            SELECT ancestor.id, ancestor.parent_session_id, ancestor.delegation_depth FROM harness_sessions ancestor
+              JOIN chain ON ancestor.id = chain.parent_session_id
+              WHERE ancestor.environment_id = ${this.environment}
+          )
+          SELECT id, parent_session_id, delegation_depth FROM chain`;
+        delegationDepth = resolveDelegationDepth(chain, parent.id, delegation.maxDepth);
+        const maxConcurrentChildren = delegationConcurrencyLimit(environment.capacity);
+        const [children] = await tx<{ count: number }[]>`SELECT count(*)::int AS count FROM harness_sessions
+          WHERE environment_id = ${this.environment} AND parent_session_id = ${parent.id}
+            AND delegation_status IN ('pending', 'running')`;
+        if (children.count >= maxConcurrentChildren) throw new SessionError(409, "Todas as vagas estão ocupadas.", true);
       }
       const [usage] = await tx<{ occupied: number }[]>`SELECT count(*)::int AS occupied
         FROM harness_sessions WHERE environment_id = ${this.environment} AND state NOT IN ('stopped', 'archived')`;
@@ -164,9 +225,11 @@ export class Sessions {
       const id = crypto.randomUUID();
       const workBranch = `harness/${id.slice(0, 8)}`;
       const [session] = await tx<Session[]>`INSERT INTO harness_sessions
-        (id, environment_id, owner_id, request_id, title, state, repository_url, default_branch, work_branch)
-        VALUES (${id}, ${this.environment}, ${owner}, ${requestId}, ${effectiveTitle}, 'starting', ${repository?.url ?? null}, ${repository?.defaultBranch ?? null}, ${workBranch})
-        RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane`;
+        (id, environment_id, owner_id, request_id, title, state, repository_url, default_branch, work_branch,
+          parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_requested_at, last_activity_at)
+        VALUES (${id}, ${this.environment}, ${owner}, ${requestId}, ${effectiveTitle}, 'starting', ${repository?.url ?? null}, ${repository?.defaultBranch ?? null}, ${workBranch},
+          ${delegation?.parentSessionId ?? null}, ${delegationDepth}, ${delegation ? "pending" : null}, ${delegation?.task ?? null}, now(), now())
+        RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at`;
       return session;
     });
   }
@@ -176,7 +239,7 @@ export class Sessions {
     return this.db.begin(async tx => {
       const [environment] = await tx<{ capacity: number }[]>`
         SELECT capacity FROM harness_environments WHERE id = ${this.environment} FOR UPDATE`;
-      const [session] = await tx<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane
+      const [session] = await tx<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at
         FROM harness_sessions WHERE environment_id = ${this.environment} AND id = ${id}
           AND owner_id = ${owner} FOR UPDATE`;
       if (!session) throw new SessionError(404, "Sessão não encontrada.");
@@ -200,16 +263,16 @@ export class Sessions {
       const [updated] = action === "resume"
         ? await tx<Session[]>`UPDATE harness_sessions SET state = ${state}, last_error = NULL, failure_code = NULL, last_activity_at = now(),
             last_resumed_at = CASE WHEN ${automatic} THEN last_resumed_at ELSE now() END, board_lane = NULL
-            WHERE id = ${id} RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane`
+            WHERE id = ${id} RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at`
         : await tx<Session[]>`UPDATE harness_sessions SET state = ${state}, last_error = NULL, failure_code = NULL, last_activity_at = now()
-        WHERE id = ${id} RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane`;
+        WHERE id = ${id} RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at`;
       return updated;
     });
   }
 
   async archive(id: string, owner = "local", expiredAt?: Date) {
     return this.db.begin(async tx => {
-      const [session] = await tx<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane
+      const [session] = await tx<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at
         FROM harness_sessions WHERE environment_id = ${this.environment} AND id = ${id}
           AND owner_id = ${owner} FOR UPDATE`;
       if (!session) throw new SessionError(404, "Sessão não encontrada.");
@@ -247,7 +310,7 @@ export class Sessions {
         if (reason) throw new SessionError(409, reason);
       }
       const [updated] = await tx<Session[]>`UPDATE harness_sessions SET state = 'archiving', last_error = NULL, failure_code = NULL
-        WHERE id = ${id} RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane`;
+        WHERE id = ${id} RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at`;
       return updated;
     });
   }
@@ -283,7 +346,7 @@ export class Sessions {
     }
     const [updated] = await this.db<Session[]>`UPDATE harness_sessions SET title = ${clean}, last_activity_at = now()
       WHERE environment_id = ${this.environment} AND id = ${id} AND owner_id = ${owner}
-      RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane`;
+      RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at`;
     if (!updated) throw new SessionError(404, "Sessão não encontrada.");
     return updated;
   }
@@ -296,7 +359,7 @@ export class Sessions {
 
   async createPullRequest(id: string, owner: string, create: (session: Session) => Promise<{ number: number; url: string }>) {
     return this.db.begin(async tx => {
-      const [session] = await tx<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane
+      const [session] = await tx<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at
         FROM harness_sessions WHERE environment_id = ${this.environment} AND id = ${id} AND owner_id = ${owner} FOR UPDATE`;
       if (!session) throw new SessionError(404, "Sessão não encontrada.");
       if (!session.repository_url || !session.default_branch || !session.work_branch) {
@@ -308,7 +371,7 @@ export class Sessions {
       }
       const pullRequest = await create(session);
       const [updated] = await tx<Session[]>`UPDATE harness_sessions SET github_pr_number = ${pullRequest.number}, github_pr_url = ${pullRequest.url}, pull_request_created_at = now(), last_activity_at = now()
-        WHERE id = ${id} RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane`;
+        WHERE id = ${id} RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at`;
       return updated;
     });
   }
@@ -329,7 +392,7 @@ export class Sessions {
     const [session] = await this.db<Session[]>`UPDATE harness_sessions SET board_lane = ${lane}, last_activity_at = now()
       WHERE environment_id = ${this.environment} AND id = ${id} AND owner_id = ${owner}
         AND state NOT IN ('archiving', 'archived') AND (NOT ${onlyIfStopped}::boolean OR state = 'stopped')
-      RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane`;
+      RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at`;
     if (!session && onlyIfStopped) return this.get(id, owner);
     if (!session) throw new SessionError(404, "Sessão não encontrada.");
     return session;
@@ -344,7 +407,7 @@ export class Sessions {
     const [session] = await this.db<Session[]>`UPDATE harness_sessions SET issue_url = ${issueUrl}, issue_lane = NULL
       WHERE environment_id = ${this.environment} AND id = ${id} AND owner_id = ${owner}
         AND state NOT IN ('archiving', 'archived')
-      RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane`;
+      RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at`;
     if (!session) throw new SessionError(404, "Sessão não encontrada.");
     return session;
   }
@@ -358,7 +421,7 @@ export class Sessions {
     lane: string;
   }): Promise<{ session: Session; created: boolean }> {
     return this.db.begin(async tx => {
-      const [existing] = await tx<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane
+      const [existing] = await tx<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at
         FROM harness_sessions WHERE environment_id = ${this.environment} AND owner_id = ${owner}
           AND issue_url = ${input.issueUrl} AND state NOT IN ('archived', 'archiving') FOR UPDATE`;
       if (existing) return { session: existing, created: false };
@@ -370,7 +433,7 @@ export class Sessions {
          issue_url, issue_lane, board_lane, last_activity_at)
         VALUES (${id}, ${this.environment}, ${owner}, ${crypto.randomUUID()}, ${title}, 'stopped',
           ${input.repositoryUrl}, ${input.defaultBranch}, ${workBranch}, ${input.issueUrl}, ${input.lane}, ${input.lane}, now())
-        RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane`;
+        RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at`;
       return { session, created: true };
     });
   }

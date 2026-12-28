@@ -75,7 +75,7 @@ describe("MCP protocol", () => {
   test("answers initialize and lists the tools with JSON schemas", async () => {
     expect((await call({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } }) as { result: { protocolVersion: string } }).result.protocolVersion).toBe("2025-03-26");
     const listed = await call({ jsonrpc: "2.0", id: 2, method: "tools/list" }) as { result: { tools: { name: string; inputSchema: { required: string[]; properties: Record<string, unknown> } }[] } };
-    expect(listed.result.tools.map(tool => tool.name)).toEqual(["create_pull_request", "publish_artifact", "request_secret"]);
+    expect(listed.result.tools.map(tool => tool.name)).toEqual(["create_pull_request", "publish_artifact", "request_secret", "delegate_task"]);
     expect(listed.result.tools[0]!.inputSchema.required).toEqual(["title"]);
     const artifactTool = listed.result.tools[1]!;
     expect(artifactTool.inputSchema.required).toEqual(["slug", "kind"]);

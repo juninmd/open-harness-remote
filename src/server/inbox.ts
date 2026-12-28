@@ -4,7 +4,7 @@ export type InboxSeverity = "info" | "warning" | "critical" | "success";
 
 export type InboxItem = {
   id: string;
-  type: "session_error" | "session_waiting" | "session_running" | "pr_review" | "lane_sync";
+  type: "session_error" | "session_waiting" | "session_running" | "pr_review" | "lane_sync" | "delegation_result" | "delegation_failed";
   severity: InboxSeverity;
   title: string;
   description: string;
@@ -24,6 +24,12 @@ export type InboxSession = {
   github_pr_number?: number | null;
   github_pr_url?: string | null;
   issue_url?: string | null;
+  parent_session_id?: string | null;
+  delegation_depth?: number;
+  delegation_status?: string | null;
+  delegation_task?: string | null;
+  delegation_result?: string | null;
+  delegation_error?: string | null;
 };
 
 const SEVERITY_RANK: Record<InboxSeverity, number> = {
@@ -47,11 +53,40 @@ export function buildInbox(
 ): InboxItem[] {
   const now = options.now ?? new Date();
   const items: InboxItem[] = [];
+  const titles = new Map(sessions.map(session => [session.id, session.title]));
   for (const session of sessions) {
     if (session.state === "archived" || session.state === "archiving") continue;
     const createdAt = session.last_activity_at ?? now.toISOString();
     const repository = repoName(session.repository_url);
     const base = { sessionId: session.id, repository: session.repository_url ?? null, createdAt };
+    const parentTitle = session.parent_session_id ? titles.get(session.parent_session_id) ?? "sessão pai" : null;
+    const parentNote = parentTitle ? `Subtarefa de "${parentTitle}"` : "";
+    if (parentTitle && (session.delegation_status === "failed" || session.last_error)) {
+      items.push({
+        ...base,
+        id: `delegation_failed:${session.id}`,
+        type: "delegation_failed",
+        severity: "warning",
+        title: session.title,
+        description: `${parentNote} falhou: ${session.delegation_error ?? session.last_error} (${repository})`,
+        actionLabel: "Abrir subtarefa",
+      });
+      continue;
+    }
+    if (parentTitle && session.delegation_status === "completed") {
+      const summary = (session.delegation_result ?? "Resultado pronto.").replace(/\s+/g, " ").slice(0, 240);
+      items.push({
+        ...base,
+        id: `delegation_result:${session.id}`,
+        type: "delegation_result",
+        severity: "success",
+        title: session.title,
+        description: `${parentNote} concluída: ${summary} (${repository})`,
+        actionLabel: "Ver resultado",
+      });
+      continue;
+    }
+    if (parentTitle && session.delegation_status === "cancelled") continue;
     if (session.last_error) {
       items.push({
         ...base,
@@ -65,13 +100,16 @@ export function buildInbox(
       continue;
     }
     if (session.state === "running" || session.state === "starting" || session.state === "stopping") {
+      const activity = session.state === "running"
+        ? `${parentNote ? `${parentNote} em execução` : "Execução ativa"} em ${repository}.`
+        : `Executor ${session.state === "starting" ? "iniciando" : "parando"} em ${repository}.`;
       items.push({
         ...base,
         id: `session_running:${session.id}`,
         type: "session_running",
         severity: "info",
         title: session.title,
-        description: session.state === "running" ? `Execução ativa em ${repository}.` : `Executor ${session.state === "starting" ? "iniciando" : "parando"} em ${repository}.`,
+        description: activity,
         actionLabel: "Abrir sessão",
       });
       continue;
@@ -96,8 +134,10 @@ export function buildInbox(
         type: "session_waiting",
         severity: "warning",
         title: session.title,
-        description: `Sessão parada aguardando você em ${repository}.`,
-        actionLabel: "Retomar",
+        description: parentTitle
+          ? `${parentNote} aguardando você em ${repository}.`
+          : `Sessão parada aguardando você em ${repository}.`,
+        actionLabel: parentTitle ? "Abrir subtarefa" : "Retomar",
       });
     }
   }

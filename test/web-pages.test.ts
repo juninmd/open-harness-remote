@@ -38,6 +38,7 @@ const pages = {
       "artifact-frame", "artifact-tab-preview", "artifact-tab-code", "artifact-copy", "artifact-download",
       "artifact-fullscreen", "artifact-fullscreen-dialog", "artifact-close", "artifact-code", "artifact-fullscreen-frame",
       "delegation-panel", "delegation-status", "delegation-list",
+      "acceptance-criteria", "acceptance-criteria-input", "acceptance-criteria-count", "acceptance-criteria-save", "acceptance-criteria-status",
     ],
   },
   Settings: {

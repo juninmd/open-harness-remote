@@ -8,6 +8,7 @@ import { splitModel, useModelOptions } from "../../app/models";
 import { useFavoriteModels } from "../../app/useFavoriteModels";
 import { formatNumber, repoLabel } from "../../app/format";
 import { formatCompact, contextPercent, breakdownEntries } from "../../app/context-usage";
+import { AcceptanceCriteriaPanel } from "./AcceptanceCriteriaPanel";
 import { TodoPanel } from "./TodoPanel";
 import type { Todo } from "./todos";
 import { permissionModeMeta, type PermissionMode } from "../../app/permission-modes";
@@ -96,6 +97,7 @@ export function Inspector({ open, session, sessionId, model, permissionMode, con
       </div>
       <div id="inspector-fields" className="inspector-fields">
         <TodoPanel todos={todos} />
+        <AcceptanceCriteriaPanel sessionId={session?.id === sessionId ? sessionId : ""} onError={onError} />
         {groups.map(group => (
           <section key={group.title} className="inspector-section">
             <h3>{group.title}</h3>

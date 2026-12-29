@@ -84,6 +84,7 @@ export type MockApiState = {
   secretRequests: SecretRequestView[];
   routineTemplates: RoutineTemplate[];
   artifacts: MockArtifact[];
+  acceptanceCriteria: string | null;
   appTheme?: "auto" | "dark" | "light" | "midnight" | "forest";
   permissionMode?: "default" | "ask" | "auto" | "readonly" | "full";
   autoPermissionModel?: string;
@@ -468,6 +469,7 @@ Veja também a [documentação de sessões](https://example.com/docs/session).
         versions: [version(1, markdown, "Spec revisada")],
       },
     ],
+    acceptanceCriteria: "- [ ] Login funciona em 390 px\n- [ ] Testes passam sem regressão",
     mutations: [],
     working: true,
   };
@@ -817,6 +819,21 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
       child.delegation_error = "Cancelada pelo usuário.";
       child.state = "stopped";
       return json({ child }, 202);
+    }
+    const acceptanceCriteriaRoute = /^\/api\/sessions\/([^/]+)\/acceptance-criteria$/.exec(path);
+    if (acceptanceCriteriaRoute && (method === "GET" || method === "PUT")) {
+      const id = acceptanceCriteriaRoute[1];
+      if (id !== SESSION_ID && id !== STOPPED_SESSION_ID) return json({ error: "Sessão não encontrada." }, 404);
+      if (method === "GET") return json({ criteria: state.acceptanceCriteria });
+      const fields = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
+      const raw = fields.criteria;
+      if (raw !== null && raw !== undefined && typeof raw !== "string") {
+        return json({ error: "Informe os critérios de aceite como texto." }, 400);
+      }
+      const criteria = typeof raw === "string" ? raw.trim() : "";
+      if (criteria.length > 4000) return json({ error: "Os critérios de aceite excedem 4 mil caracteres." }, 400);
+      state.acceptanceCriteria = criteria || null;
+      return json({ criteria: state.acceptanceCriteria });
     }
     if (path === "/api/memories") {
       if (method === "GET") return json({ memories: state.memories });

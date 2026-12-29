@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { mockApi, SESSION_ID } from "./fixtures";
+import { createMockState, mockApi, SESSION_ID } from "./fixtures";
 
 const require = createRequire(import.meta.url);
 const AXE_PATH = require.resolve("axe-core/axe.min.js");
@@ -30,7 +30,11 @@ const SCREENS: Array<{ id: string; path: string; waitFor: (page: Page) => Promis
   {
     id: "inbox",
     path: "/inbox",
-    waitFor: async page => { await expect(page.locator("#inbox-list")).toContainText("Autorização necessária"); },
+    waitFor: async page => {
+      await expect(page.locator("#inbox-list")).toContainText("Autorização necessária");
+      await expect(page.locator("#inbox-list")).toContainText("O agente tem uma pergunta");
+      await expect(page.locator("#inbox-list")).toContainText("Segredo solicitado");
+    },
   },
 ];
 
@@ -100,7 +104,15 @@ test.describe("auditoria visual e acessibilidade", () => {
   ] as const) {
     test(`1440/390 sem overflow, clipping ou violações axe (${viewportName})`, async ({ page }) => {
       await page.setViewportSize(viewport);
-      await mockApi(page);
+      const state = createMockState();
+      state.secretRequests = [{
+        id: "77777777-7777-4777-8777-777777777777",
+        name: "STRIPE_API_KEY",
+        reason: "Consultar cobranças de teste no ambiente de staging",
+        requestedAt: new Date().toISOString(),
+        replaces: false,
+      }];
+      await mockApi(page, state);
       const results: AuditResult[] = [];
       for (const screen of SCREENS) {
         await page.goto(screen.path);

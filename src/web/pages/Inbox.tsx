@@ -17,6 +17,8 @@ import {
   INBOX_SEVERITY_FILTERS,
   hiddenDismissedCount,
   inboxSeverityCounts,
+  inboxTypeLabel,
+  isBlockingInboxRequest,
   loadDismissed,
   presentDismissedCount,
   saveDismissed,
@@ -32,15 +34,10 @@ const TYPE_ICON: Record<InboxItem["type"], IconName> = {
   pr_review: "git-pull-request",
   lane_sync: "columns",
   permission: "key",
+  question: "message-square",
+  secret_request: "key",
   delegation_result: "check",
   delegation_failed: "alert-triangle",
-};
-
-const SEVERITY_LABEL: Record<InboxItem["severity"], string> = {
-  critical: "Crítico",
-  warning: "Atenção",
-  success: "Revisão",
-  info: "Atividade",
 };
 
 const TONE_CLASS = { primary: "primary", secondary: "ghost", danger: "danger" } as const;
@@ -139,7 +136,7 @@ export function Inbox() {
       </button>
     }>
       <div className="page-stack inbox-shell">
-        <PageHeader title="Inbox" description="Falhas de sessão, aprovações pendentes, PRs e erros do sync de labels reunidos em um só lugar." />
+        <PageHeader title="Inbox" description="Falhas de sessão, aprovações, perguntas e segredos pendentes, PRs e erros do sync de labels reunidos em um só lugar." />
         <p id="error" role="alert" hidden={!error}>{error}</p>
         <div className="board-filters inbox-toolbar">
           <label className="board-search">
@@ -184,6 +181,8 @@ export function Inbox() {
           {visible.map((item) => {
             const isDismissed = dismissed.has(item.id);
             const isPermission = item.type === "permission" && Boolean(item.permission) && Boolean(item.sessionId);
+            const blockingRequest = isBlockingInboxRequest(item);
+            const showSessionLink = (isPermission || blockingRequest) && Boolean(item.sessionTitle);
             const pendingReply = replying?.itemId === item.id;
             const dismiss = (
               <button
@@ -200,17 +199,18 @@ export function Inbox() {
             return (
               <li
                 key={item.id}
-                className={`inbox-item severity-${item.severity}${isDismissed ? " is-dismissed" : ""}${isPermission ? " is-permission" : ""}`}
+                className={`inbox-item severity-${item.severity}${isDismissed ? " is-dismissed" : ""}${isPermission ? " is-permission" : ""}${blockingRequest ? " is-request" : ""}`}
+                data-type={item.type}
                 data-dismissed={isDismissed ? "true" : undefined}
               >
                 <span className={`inbox-icon tone-${item.severity}`} aria-hidden="true"><Icon name={TYPE_ICON[item.type]} /></span>
                 <div className="inbox-copy">
                   <span className="inbox-meta">
                     <span className={`inbox-severity severity-${item.severity}`}>
-                      {item.type === "permission" ? "Autorização pendente" : SEVERITY_LABEL[item.severity]}
+                      {inboxTypeLabel(item)}
                     </span>
                     {isDismissed && <span className="inbox-dismissed-badge">Dispensado</span>}
-                    {isPermission && item.sessionTitle && (
+                    {showSessionLink && item.sessionTitle && (
                       <Link className="inbox-session-link" href={target(item)}>{item.sessionTitle}</Link>
                     )}
                     {item.repository && <small>{item.repository.replace(/^https:\/\/[^/]+\//, "").replace(/\.git$/, "")}</small>}
@@ -250,7 +250,7 @@ export function Inbox() {
                   ) : (
                     <>
                       <Link className="button ghost small" href={target(item)}>{item.actionLabel}</Link>
-                      {dismiss}
+                      {!blockingRequest && dismiss}
                     </>
                   )}
                 </div>
@@ -269,7 +269,7 @@ export function Inbox() {
             ) : allItems.length === 0 ? (
               <>
                 <h3>Nada pedindo atenção</h3>
-                <p className="muted">Falhas de sessão, sessões paradas, PRs e erros do sync de labels aparecem aqui.</p>
+                <p className="muted">Falhas de sessão, aprovações, perguntas e pedidos de segredo, sessões paradas, PRs e erros do sync de labels aparecem aqui.</p>
               </>
             ) : (
               <>

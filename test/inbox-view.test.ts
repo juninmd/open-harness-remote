@@ -4,6 +4,8 @@ import {
   INBOX_DISMISSED_STORAGE_KEY,
   hiddenDismissedCount,
   inboxSeverityCounts,
+  inboxTypeLabel,
+  isBlockingInboxRequest,
   loadDismissed,
   matchesInboxQuery,
   parseDismissed,
@@ -99,6 +101,43 @@ describe("inbox triage state", () => {
     expect(matchesInboxQuery(approval, "git pull")).toBe(false);
     expect(visibleInboxItems([approval], { severity: "critical", query: "origin", dismissed: new Set(), showDismissed: false })).toEqual([approval]);
     expect(inboxSeverityCounts([approval], new Set(), false)).toEqual({ all: 1, critical: 1, warning: 0, success: 0, info: 0 });
+  });
+
+  test("searches question and secret request cards by type, text and secret name", () => {
+    const question = item({
+      id: "question:s1:q-1",
+      type: "question",
+      severity: "critical",
+      title: "O agente tem uma pergunta",
+      description: "Qual banco devo usar no teste?",
+      sessionTitle: "Corrigir login",
+      actionLabel: "Responder",
+      question: { id: "q-1", text: "Qual banco devo usar no teste?" },
+    });
+    const secret = item({
+      id: "secret_request:s1:s-1",
+      type: "secret_request",
+      severity: "critical",
+      title: "Segredo solicitado · STRIPE_API_KEY",
+      description: "Consultar cobranças de teste",
+      sessionTitle: "Corrigir login",
+      actionLabel: "Responder segredo",
+      secretRequest: { id: "s-1", name: "STRIPE_API_KEY", reason: "Consultar cobranças de teste" },
+    });
+    expect(matchesInboxQuery(question, "question pergunta")).toBe(true);
+    expect(matchesInboxQuery(question, "banco")).toBe(true);
+    expect(matchesInboxQuery(secret, "secret_request")).toBe(true);
+    expect(matchesInboxQuery(secret, "stripe_api_key")).toBe(true);
+    expect(matchesInboxQuery(secret, "cobrancas")).toBe(true);
+    expect(matchesInboxQuery(secret, "banco")).toBe(false);
+    expect(inboxSeverityCounts([question, secret], new Set(), false)).toEqual({ all: 2, critical: 2, warning: 0, success: 0, info: 0 });
+    expect(visibleInboxItems([question, secret], { severity: "critical", query: "segredo", dismissed: new Set(), showDismissed: false })).toEqual([secret]);
+    expect(inboxTypeLabel(question)).toBe("Pergunta pendente");
+    expect(inboxTypeLabel(secret)).toBe("Segredo pendente");
+    expect(inboxTypeLabel(ITEMS[2]!)).toBe("Revisão");
+    expect(isBlockingInboxRequest(question)).toBe(true);
+    expect(isBlockingInboxRequest(secret)).toBe(true);
+    expect(isBlockingInboxRequest(ITEMS[0]!)).toBe(false);
   });
 
   test("counts follow dismissal visibility and report hidden dismissed items", () => {

@@ -60,6 +60,16 @@ export class SecretRequestStore {
       WHERE session_id = ${sessionId} AND owner_id = ${owner} AND state = 'pending' ORDER BY requested_at`;
   }
 
+  /** Pending requests from the current executor of the owner's sessions; never carries a value. */
+  async pendingForOwner(owner: string): Promise<Array<{ sessionId: string; id: string; name: string; reason: string }>> {
+    const rows = await this.db<{ session_id: string; id: string; name: string; reason: string }[]>`SELECT request.session_id, request.id, request.name, request.reason
+      FROM harness_secret_requests request JOIN harness_sessions session ON session.id = request.session_id
+      WHERE request.owner_id = ${owner} AND request.state = 'pending' AND request.asked_pod_uid = session.pod_uid
+        AND session.environment_id = ${this.environment}
+      ORDER BY request.requested_at`;
+    return rows.map(row => ({ sessionId: row.session_id, id: row.id, name: row.name, reason: row.reason }));
+  }
+
   /** Whether the agent of the current executor waits for an answer. */
   async hasPending(sessionId: string): Promise<boolean> {
     const [row] = await this.db<{ pending: boolean }[]>`SELECT EXISTS (

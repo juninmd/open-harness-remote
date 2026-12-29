@@ -84,18 +84,19 @@ export function AcceptanceCriteriaPanel({ sessionId, onError }: { sessionId: str
         <textarea
           id="acceptance-criteria-input"
           rows={5}
-          maxLength={MAX_LENGTH}
+          aria-describedby="acceptance-criteria-hint acceptance-criteria-count"
           placeholder={"- [ ] Login funciona\n- [ ] Testes passam"}
           value={draft}
           disabled={loading || saving}
           onChange={event => {
-            setDraft(event.target.value);
+            // Clamp in JS instead of maxLength so no browser countdown overlay sits on top of the text.
+            setDraft(event.target.value.slice(0, MAX_LENGTH));
             setStatus("");
           }}
         />
         <div className="acceptance-criteria-meta">
-          <small className="muted">Itens <code>- [ ]</code> são verificados no diff do PR; os não cumpridos voltam ao agente.</small>
-          <span className="acceptance-criteria-count" aria-hidden="true">{draft.length}/{MAX_LENGTH}</span>
+          <small id="acceptance-criteria-hint" className="muted">Itens <code>- [ ]</code> são verificados no diff do PR; os não cumpridos voltam ao agente.</small>
+          <span id="acceptance-criteria-count" className="acceptance-criteria-count">{draft.length}/{MAX_LENGTH}</span>
         </div>
         <div className="acceptance-criteria-actions">
           <button

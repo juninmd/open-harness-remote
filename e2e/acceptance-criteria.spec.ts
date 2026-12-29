@@ -22,10 +22,46 @@ async function openSession(page: Page, state: MockApiState, id: string, title: s
 async function axeViolations(page: Page) {
   await page.addScriptTag({ path: AXE_PATH });
   return page.evaluate(async () => {
-    const axe = (window as unknown as { axe: { run: (context: unknown, options: unknown) => Promise<{ violations: Array<{ id: string; help: string; nodes: unknown[] }> }> } }).axe;
+    const axe = (window as unknown as { axe: { run: (context: unknown, options: unknown) => Promise<{ violations: Array<{ id: string; help: string; nodes: { length: number }[] }> }> } }).axe;
     const result = await axe.run({ exclude: [["svg"], [".xterm"]] }, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa"] } });
     return result.violations.map(item => ({ id: item.id, help: item.help, nodes: item.nodes.length }));
   });
+}
+
+/** The textarea must have no overlaid counter/widget and its own count must sit below it. */
+async function expectReadableTextarea(page: Page) {
+  const report = await page.evaluate(() => {
+    const input = document.querySelector("#acceptance-criteria-input") as HTMLTextAreaElement;
+    const count = document.querySelector("#acceptance-criteria-count") as HTMLElement;
+    const rect = input.getBoundingClientRect();
+    const countRect = count.getBoundingClientRect();
+    const points: Array<{ x: number; y: number }> = [];
+    for (const fx of [0.5, 0.85, 0.95, 0.98]) {
+      for (const fy of [0.08, 0.2, 0.5, 0.85, 0.95]) points.push({ x: rect.left + rect.width * fx, y: rect.top + rect.height * fy });
+    }
+    const covered = points
+      .map(point => ({ point, hit: document.elementFromPoint(point.x, point.y) }))
+      .filter(({ hit }) => hit !== input)
+      .map(({ point, hit }) => `${Math.round(point.x)},${Math.round(point.y)} -> ${hit?.tagName ?? "null"}#${hit?.id ?? ""}`);
+    const intersects = !(countRect.bottom <= rect.top || countRect.top >= rect.bottom
+      || countRect.right <= rect.left || countRect.left >= rect.right);
+    return {
+      covered,
+      intersects,
+      countBelow: countRect.top >= rect.bottom - 0.5,
+      countText: count.textContent?.trim() ?? "",
+      paddingRight: parseFloat(getComputedStyle(input).paddingRight),
+      maxLengthAttr: input.getAttribute("maxlength"),
+      clippedText: input.scrollHeight > input.clientHeight + 2,
+    };
+  });
+  expect(report.covered, "nothing may overlap the textarea").toEqual([]);
+  expect(report.intersects, "the panel counter must not overlap the textarea").toBe(false);
+  expect(report.countBelow, "the panel counter must render below the textarea").toBe(true);
+  expect(report.countText).toMatch(/^\d+\/4000$/);
+  expect(report.paddingRight).toBeGreaterThanOrEqual(8);
+  expect(report.maxLengthAttr, "native maxlength overlay must not be used").toBeNull();
+  expect(report.clippedText, "textarea must show all its text without clipping").toBe(false);
 }
 
 test.describe("critérios de aceite na sessão", () => {
@@ -43,13 +79,21 @@ test.describe("critérios de aceite na sessão", () => {
     await expect(section.getByRole("heading", { name: "Critérios de aceite" })).toBeVisible();
     await expect(input).toHaveValue(SEEDED);
     await expect(input).toHaveAttribute("placeholder", /- \[ \] Login funciona/);
-    await expect(input).toHaveAttribute("maxlength", "4000");
+    await expect(input).not.toHaveAttribute("maxlength");
+    await expect(page.locator("#acceptance-criteria-count")).toHaveText(`${SEEDED.length}/4000`);
     await expect(save).toHaveText("Salvar critérios");
     await expect(save).toBeDisabled();
     await expect(status).toHaveAttribute("aria-live", "polite");
+    await expectReadableTextarea(page);
+
+    await input.fill("x".repeat(4001));
+    await expect.poll(async () => (await input.inputValue()).length).toBe(4000);
+    await expect(page.locator("#acceptance-criteria-count")).toHaveText("4000/4000");
 
     const updated = "- [ ] Login funciona em 390 px\n- [ ] Testes passam sem regressão\n- [ ] Sessão permanece após recarregar";
     await input.fill(`${updated}\n`);
+    await expect(page.locator("#acceptance-criteria-count")).toHaveText(`${updated.length + 1}/4000`);
+    await expectReadableTextarea(page);
     await expect(save).toBeEnabled();
     const putResponse = page.waitForResponse(response => response.request().method() === "PUT"
       && response.url().endsWith(`/api/sessions/${SESSION_ID}/acceptance-criteria`) && response.status() === 200);
@@ -63,6 +107,7 @@ test.describe("critérios de aceite na sessão", () => {
     });
     await expect(status).toContainText("Salvo");
     await expect(save).toBeDisabled();
+    await expectReadableTextarea(page);
     await page.screenshot({ path: join(EVIDENCE, "after.png") });
 
     const getResponse = page.waitForResponse(response => response.request().method() === "GET"
@@ -73,6 +118,7 @@ test.describe("critérios de aceite na sessão", () => {
     if (!(await page.locator("#inspector").isVisible())) await page.locator("#inspector-toggle").click();
     await expect(page.locator("#acceptance-criteria")).toBeVisible();
     await expect(page.locator("#acceptance-criteria-input")).toHaveValue(updated);
+    await expectReadableTextarea(page);
     expect(await axeViolations(page)).toEqual([]);
 
     await page.locator("#acceptance-criteria-input").fill("   ");
@@ -126,6 +172,39 @@ test.describe("critérios de aceite na sessão", () => {
     expect(state.acceptanceCriteria).toBe(SEEDED);
   });
 
+  test("sessão indisponível não consulta critérios nem gera 404 (carga direta e navegação interna)", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const state = createMockState();
+    await mockApi(page, state);
+    const missing = "99999999-9999-4999-8999-999999999999";
+    const criteriaRequests: string[] = [];
+    const criteriaResponses: string[] = [];
+    page.on("request", request => { if (request.url().includes("/acceptance-criteria")) criteriaRequests.push(request.url()); });
+    page.on("response", response => { if (response.url().includes("/acceptance-criteria")) criteriaResponses.push(`${response.status()} ${response.url()}`); });
+
+    await page.goto(`/session?id=${missing}`);
+    await expect(page.locator("body")).toContainText("Sessão não encontrada ou sem autorização");
+    await expect(page.locator("#acceptance-criteria")).toHaveCount(0);
+    expect(criteriaRequests.filter(url => url.includes(missing))).toEqual([]);
+    expect(criteriaResponses.filter(entry => entry.includes(missing))).toEqual([]);
+
+    await page.goto(`/session?id=${SESSION_ID}`);
+    await expect(page.locator("#messages")).toContainText("Qual é o erro?");
+    if (!(await page.locator("#inspector").isVisible())) await page.locator("#inspector-toggle").click();
+    await expect(page.locator("#acceptance-criteria-input")).toHaveValue(SEEDED);
+    criteriaRequests.length = 0;
+    criteriaResponses.length = 0;
+
+    await page.evaluate(target => {
+      history.pushState(null, "", `/session?id=${target}`);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }, missing);
+    await expect(page.locator("body")).toContainText("Sessão não encontrada");
+    await expect(page.locator("#acceptance-criteria")).toHaveCount(0);
+    expect(criteriaRequests.filter(url => url.includes(missing))).toEqual([]);
+    expect(criteriaResponses.filter(entry => entry.includes(missing))).toEqual([]);
+  });
+
   test("mobile 390x844: painel cabe, botão tem 44 px e salva; sessão parada mostra o painel", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const state = createMockState();
@@ -144,12 +223,14 @@ test.describe("critérios de aceite na sessão", () => {
     await expect(input).toBeVisible();
     await expect(save).toBeVisible();
     await expect(input).toHaveValue(SEEDED);
+    await expectReadableTextarea(page);
     const updated = "- [ ] Layout móvel cabe em 390 px\n- [ ] Testes passam";
     await input.fill(updated);
     await expect(save).toBeEnabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     const box = await save.boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await expectReadableTextarea(page);
     expect(await axeViolations(page)).toEqual([]);
     const putResponse = page.waitForResponse(response => response.request().method() === "PUT"
       && response.url().endsWith(`/api/sessions/${SESSION_ID}/acceptance-criteria`) && response.status() === 200);
@@ -169,6 +250,7 @@ test.describe("critérios de aceite na sessão", () => {
     if (!(await page.locator("#inspector").isVisible())) await page.locator("#inspector-toggle").click();
     await expect(page.locator("#acceptance-criteria")).toBeVisible();
     await expect(page.locator("#acceptance-criteria-input")).toHaveValue(updated);
+    await expectReadableTextarea(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     expect(await axeViolations(page)).toEqual([]);
   });

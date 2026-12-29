@@ -97,7 +97,7 @@ export function Inspector({ open, session, sessionId, model, permissionMode, con
       </div>
       <div id="inspector-fields" className="inspector-fields">
         <TodoPanel todos={todos} />
-        <AcceptanceCriteriaPanel sessionId={sessionId} onError={onError} />
+        <AcceptanceCriteriaPanel sessionId={session?.id === sessionId ? sessionId : ""} onError={onError} />
         {groups.map(group => (
           <section key={group.title} className="inspector-section">
             <h3>{group.title}</h3>

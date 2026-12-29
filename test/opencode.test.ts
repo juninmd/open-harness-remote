@@ -322,6 +322,19 @@ test("peek reports pending agent questions, including forms only the TUI can ren
   expect(await openCode.peek({ ...session, state: "stopped" })).toEqual({ working: false, permissionIds: [], permissions: [], questions: [] });
 });
 
+test("peek forwards the abort signal to every pod request", async () => {
+  const session: Session = { id: "b1e8c49f-9ca7-4d2d-889c-ebbf6e731abc", state: "running", title: "T", pod_uid: "pod-a", last_error: null };
+  const controller = new AbortController();
+  const signals: Array<AbortSignal | undefined> = [];
+  const openCode = new OpenCode(async (_id, _uid, path, _body, _method, signal) => {
+    signals.push(signal);
+    return { status: 200, body: path.endsWith("/form") || path.endsWith("/permission") ? '{"data":[]}' : '{"data":{}}' };
+  });
+  await openCode.peek(session, { questions: true, signal: controller.signal });
+  expect(signals).toHaveLength(3);
+  expect(signals.every(signal => signal === controller.signal)).toBe(true);
+});
+
 test("peek describes pending approvals so a notification can show them", async () => {
   const session: Session = { id: "b1e8c49f-9ca7-4d2d-889c-ebbf6e731abc", state: "running", title: "T", pod_uid: "pod-a", last_error: null };
   // Row recorded from OpenCode 2.4.5 with the "ask" permission mode.

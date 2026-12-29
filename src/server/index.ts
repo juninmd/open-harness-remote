@@ -19,7 +19,7 @@ import { OpenCode } from "./opencode";
 import { ProviderConfigurationError, ProviderRequestError, ProviderSettings, ProviderSettingsInputError, validateProviderUpdate } from "./providers";
 import { EnvironmentSettings, EnvironmentSettingsInputError, EnvironmentSettingsStaleError, EnvironmentSettingsUnreadableError, SqlEnvironmentSettingsStore, validateEnvironmentSettingsUpdate } from "./environment-settings";
 import { SKILL_TOPICS, marketplaceHttpError, mergeSkillResults, parseMcpCatalog, parsePluginCatalog, parseSkillCatalog, type McpCatalogEntry, type PluginCatalogEntry, type SkillCatalogEntry } from "./catalogs";
-import { SessionError, Sessions } from "./sessions";
+import { SessionError, Sessions, type Session } from "./sessions";
 import { answerProblem, parseQuestionAnswers } from "../shared/questions";
 import { MemoryError, Memories, SqlMemoryStore } from "./memories";
 import { parseTurnInput, PgTurnStore, SessionTurns } from "./session-turns";
@@ -32,7 +32,8 @@ import { ArtifactStore, artifactContentSecurityPolicy, buildArtifactSrcdoc, hand
 import { parsePullRequestInput, pullRequestOpener } from "./pull-request-flow";
 import { ValidationStore } from "./validation-store";
 import { listGoModels } from "./go-models";
-import { buildInbox, collectPendingPermissions } from "./inbox";
+import { buildInbox, collectPendingAttention, type InboxSecretRequest } from "./inbox";
+import { PeekCache } from "./peek-cache";
 import { issueLinkForRepository, type IssueCredentials } from "./issues";
 import { SqlLaneStore } from "./lane-store";
 import { LaneConfigError, LaneSyncService, validateLaneSettingsUpdate } from "./lanes";
@@ -224,6 +225,13 @@ const laneSync = new LaneSyncService({ store: laneStore, sessions, issues: provi
 laneSync.start();
 const permissionGate = new AutoPermissionGate({ providers: providerSettings, audit });
 const openCode = new OpenCode(executor.openCode.bind(executor), executor.openCodeEvents.bind(executor), permissionGate);
+const peekCache = new PeekCache<Awaited<ReturnType<OpenCode["peek"]>>>();
+const peekSession = (session: Session, options: { questions?: boolean } = {}, signal?: AbortSignal) =>
+  peekCache.peek(
+    `${session.id}:${session.pod_uid ?? "no-pod"}:${options.questions ? "full" : "status"}`,
+    probeSignal => openCode.peek(session, { ...options, signal: probeSignal }),
+    signal,
+  );
 const delegations = new Delegations(db, namespace, sessions, audit, parseDelegationMaxDepth(process.env.HARNESS_DELEGATION_MAX_DEPTH));
 const sessionTurns = new SessionTurns(new PgTurnStore(db), executor, (session, messageId) => openCode.revert(session, messageId));
 sessions.maxPerAccount = nonNegativeInteger("HARNESS_MAX_SESSIONS_PER_ACCOUNT", 0);
@@ -241,7 +249,7 @@ const push = new PushService(db, process.env.HARNESS_AUTH_SECRET ?? "", publicUr
   await telegram.sendPayload(owner, payload);
 });
 await push.initialize();
-const watcher = new SessionWatcher(push, () => sessions.listRunning(), async (id, owner) => openCode.peek(await sessions.get(id, owner), { questions: true }));
+const watcher = new SessionWatcher(push, () => sessions.listRunning(), async (id, owner) => peekSession(await sessions.get(id, owner), { questions: true }));
 // Auto permission mode needs background observation even when push notifications are disabled.
 watcher.start(true);
 const pullRequestRequests = new PullRequestRequests(db, namespace);
@@ -1159,12 +1167,25 @@ Bun.serve<SessionSocket>({
       }
       if (request.method === "GET" && url.pathname === "/api/inbox") {
         const { sessions: owned } = await sessions.list(owner);
-        const permissionsBySession = await collectPendingPermissions(
+        const redact = (value: string) => redactSecrets(value, owner);
+        const attention = await collectPendingAttention(
           owned,
-          session => openCode.peek({ ...session, owner_id: owner }),
-          { redact: value => redactSecrets(value, owner) },
-        ).catch(() => new Map());
-        return Response.json(buildInbox(owned, { laneStatus: laneSync.status(owner), permissionsBySession }), { headers: { "Cache-Control": "no-store" } });
+          (session, options) => peekSession({ ...session, owner_id: owner }, { questions: true }, options.signal),
+          { redact },
+        ).catch(() => undefined);
+        const secretRequestsBySession = new Map<string, InboxSecretRequest[]>();
+        for (const item of await secretRequestStore.pendingForOwner(owner).catch(() => [])) {
+          const list = secretRequestsBySession.get(item.sessionId) ?? [];
+          list.push({ id: item.id, name: item.name, reason: item.reason });
+          secretRequestsBySession.set(item.sessionId, list);
+        }
+        return Response.json(buildInbox(owned, {
+          laneStatus: laneSync.status(owner),
+          permissionsBySession: attention?.permissions ?? new Map(),
+          questionsBySession: attention?.questions ?? new Map(),
+          secretRequestsBySession,
+          redact,
+        }), { headers: { "Cache-Control": "no-store" } });
       }
       if (request.method === "GET" && url.pathname === "/api/lanes") {
         return Response.json(await laneSync.getSettings(owner), { headers: { "Cache-Control": "no-store" } });
@@ -1636,6 +1657,7 @@ Bun.serve<SessionSocket>({
               const messageId = typeof payload?.data?.id === "string" ? payload.data.id : undefined;
               if (messageId) await sessionTurns.attachMessage(turn.id, owner, messageId).catch(() => {});
             }
+            if (response.ok && operation !== "model") peekCache.invalidate(id);
             return response;
           } catch (failure) {
             if (turn) await sessionTurns.discard(turn.id, owner).catch(() => {});
@@ -1651,6 +1673,7 @@ Bun.serve<SessionSocket>({
         const response = await openCode.handle(await sessions.get(permission[1], owner), "reply", {
           permissionId: permission[2], reply: fields.reply,
         });
+        peekCache.invalidate(permission[1]);
         if (response.ok) {
           void audit.record(owner, "session.permission", permission[1], {
             permissionId: permission[2], reply: String(fields.reply),
@@ -1669,6 +1692,7 @@ Bun.serve<SessionSocket>({
           server.timeout(request, 120);
           const answer = parseSecretAnswer(await request.json().catch(() => null));
           const result = await secretRequests.answer(id, owner, requestId, answer);
+          peekCache.invalidate(id);
           await sessions.recordActivity(id, owner);
           void audit.record(owner, "session.secret-request", id, { name: result.name, state: result.state });
           return Response.json(result, { headers: { "Cache-Control": "no-store" } });
@@ -1680,7 +1704,9 @@ Bun.serve<SessionSocket>({
         const session = await sessions.get(id, owner);
         await sessions.recordActivity(id, owner);
         if (action === "reject") {
-          return openCode.handle(session, "questionReject", { questionId });
+          const response = await openCode.handle(session, "questionReject", { questionId });
+          peekCache.invalidate(id);
+          return response;
         }
         const input: unknown = await request.json().catch(() => null);
         const fields = typeof input === "object" && input !== null && !Array.isArray(input)
@@ -1693,7 +1719,9 @@ Bun.serve<SessionSocket>({
         if (!pendingQuestion) throw new SessionError(404, "A pergunta não está mais pendente.");
         const problem = answerProblem(pendingQuestion.questions, answers);
         if (problem) throw new SessionError(400, problem);
-        return openCode.handle(session, "questionReply", { questionId, answers });
+        const result = await openCode.handle(session, "questionReply", { questionId, answers });
+        peekCache.invalidate(id);
+        return result;
       }
       if (request.method === "PUT" && criteriaRoute && uuid.test(criteriaRoute[1])) {
         const body: unknown = await request.json().catch(() => null);
@@ -1869,6 +1897,7 @@ Bun.serve<SessionSocket>({
         const match = /^\/api\/sessions\/([^/]+)\/(stop|resume)$/.exec(url.pathname);
         if (match && uuid.test(match[1])) {
           const session = await sessions.change(match[1], match[2] === "stop" ? "stop" : "resume", owner);
+          peekCache.invalidate(match[1]);
           if (match[2] === "stop") void vscodeService.stop(session.id, session.pod_uid);
           void audit.record(owner, `session.${match[2]}`, match[1]);
           void reconcile();
@@ -1879,6 +1908,7 @@ Bun.serve<SessionSocket>({
         if (archive && uuid.test(archive[1])) {
           const existing = await sessions.get(archive[1], owner);
           const session = await sessions.archive(archive[1], owner);
+          peekCache.invalidate(archive[1]);
           void vscodeService.stop(existing.id, existing.pod_uid);
           void laneSync.forget(owner, existing).catch(() => {});
           void audit.record(owner, "session.archive", archive[1]);

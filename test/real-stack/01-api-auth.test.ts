@@ -114,6 +114,48 @@ describeReal("real-stack API: auth, sessions, conversation and auto mode", () =>
     expect(response.json.data[0].questions[0].question).toContain("Qual banco");
   });
 
+  test("inbox: pending question and secret request surface to the owner without exposing secret values", async () => {
+    const { ids, baseUrl } = state();
+    const ask = await fetch(`${baseUrl}/internal/sessions/${ids.aliceRunning}/secret-request`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${callbackTokenFor(ids.aliceRunning)}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "STRIPE_TEST_KEY", reason: "Consultar cobranças de teste" }),
+    });
+    expect(ask.status).toBe(202);
+    const response = await api("/api/inbox", { owner: "alice" });
+    expect(response.status).toBe(200);
+    const items = response.json as Array<{
+      type: string; severity: string; title: string; description: string; sessionId: string; actionLabel: string;
+      question?: { id: string; text: string };
+      secretRequest?: { id: string; name: string; reason: string };
+    }>;
+    const question = items.find(item => item.type === "question");
+    expect(question).toMatchObject({
+      severity: "critical",
+      title: "O agente tem uma pergunta",
+      sessionId: ids.aliceRunning,
+      actionLabel: "Responder",
+      question: { id: "form-db" },
+    });
+    expect(question?.description).toContain("Qual banco devo usar no teste?");
+    const secret = items.find(item => item.type === "secret_request");
+    expect(secret).toMatchObject({
+      severity: "critical",
+      title: "Segredo solicitado · STRIPE_TEST_KEY",
+      sessionId: ids.aliceRunning,
+      actionLabel: "Responder segredo",
+      secretRequest: { name: "STRIPE_TEST_KEY", reason: "Consultar cobranças de teste" },
+    });
+    const bob = await api("/api/inbox", { owner: "bob" });
+    expect((bob.json as Array<{ type: string }>).some(item => item.type === "question" || item.type === "secret_request")).toBe(false);
+    const dismissed = await api(`/api/sessions/${ids.aliceRunning}/secret-requests/${secret!.secretRequest!.id}`, {
+      method: "POST",
+      owner: "alice",
+      body: { dismiss: true },
+    });
+    expect(dismissed.status).toBe(200);
+  });
+
   test("questions: foreign option is rejected and an offered option answers the form", async () => {
     const invalid = await api(`/api/sessions/${state().ids.aliceRunning}/questions/form-db/reply`, {
       method: "POST",

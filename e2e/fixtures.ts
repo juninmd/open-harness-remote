@@ -85,6 +85,8 @@ export type MockApiState = {
   routineTemplates: RoutineTemplate[];
   artifacts: MockArtifact[];
   appTheme?: "auto" | "dark" | "light" | "midnight" | "forest";
+  permissionMode?: "default" | "ask" | "auto" | "readonly" | "full";
+  autoPermissionModel?: string;
   mutations: MockMutation[];
   working: boolean;
 };
@@ -483,8 +485,8 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
     litellm: { baseUrl: "", configured: false, models: [] },
     defaultModel: "",
     appTheme: state.appTheme ?? "dark",
-    permissionMode: "default",
-    autoPermissionModel: "",
+    permissionMode: state.permissionMode ?? "default",
+    autoPermissionModel: state.autoPermissionModel ?? "",
     mcpTokens: {},
     telegram: { configured: false, chatId: "", enabled: true },
   };
@@ -530,7 +532,22 @@ export async function mockApi(page: Page, state: MockApiState = createMockState(
           resources: permission.resources ?? permission.patterns ?? [],
         })));
       }
-      return json(buildInbox(state.sessions, { permissionsBySession }));
+      const questionsBySession = new Map<string, Array<{ id: string; text: string }>>();
+      if (running && state.questions.length) {
+        questionsBySession.set(running.id, state.questions.map(question => ({
+          id: question.id,
+          text: question.questions[0]?.question ?? "",
+        })));
+      }
+      const secretRequestsBySession = new Map<string, Array<{ id: string; name: string; reason: string }>>();
+      if (running && state.secretRequests.length) {
+        secretRequestsBySession.set(running.id, state.secretRequests.map(request => ({
+          id: request.id,
+          name: request.name,
+          reason: request.reason,
+        })));
+      }
+      return json(buildInbox(state.sessions, { permissionsBySession, questionsBySession, secretRequestsBySession }));
     }
     if (path === "/api/settings/providers") {
       if (method === "POST" && body && typeof body === "object") Object.assign(providerView, body);

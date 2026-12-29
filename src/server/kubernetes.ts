@@ -190,18 +190,19 @@ export class Kubernetes implements Executor {
     return applyPlacement(spec, this.placement);
   }
 
-  private async kubectl(args: string[], body?: object | string) {
+  private async kubectl(args: string[], body?: object | string, signal?: AbortSignal) {
     // No --request-timeout flag here: placed before/after the subcommand it
     // breaks in-cluster discovery in some kubectl builds (falls back to
     // localhost:8080). The spawn AbortSignal below bounds every call instead.
     const command = ["kubectl", "-n", this.namespace, ...args];
+    const timeout = AbortSignal.timeout(20_000);
     const process = Bun.spawn(this.sshHost
       ? ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5", this.sshHost, command.map(shellQuote).join(" ")]
       : command, {
       stdin: body === undefined ? "ignore" : new Blob([typeof body === "string" ? body : JSON.stringify(body)]),
       stdout: "pipe",
       stderr: "ignore",
-      signal: AbortSignal.timeout(20_000),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     const reader = process.stdout.getReader();
     const decoder = new TextDecoder();
@@ -904,7 +905,7 @@ export class Kubernetes implements Executor {
     return version;
   }
 
-  async openCode(id: string, uid: string, path: string, body?: object, method: "GET" | "POST" | "DELETE" = body === undefined ? "GET" : "POST") {
+  async openCode(id: string, uid: string, path: string, body?: object, method: "GET" | "POST" | "DELETE" = body === undefined ? "GET" : "POST", signal?: AbortSignal) {
     const pod = await this.getPod(id);
     if (!pod?.ready || pod.terminating || pod.uid !== uid) throw new Error("The session executor has changed");
     const cacheKey = `${id}:${uid}`;
@@ -937,7 +938,7 @@ export class Kubernetes implements Executor {
     const output = await this.kubectl([
       "exec", "-i", this.name(id), "-c", "opencode", "--", "sh", "-c", script,
       "harness-opencode", `http://127.0.0.1:4096${path}`, method,
-    ], authorization + "\n" + (body === undefined ? "" : JSON.stringify(body)));
+    ], authorization + "\n" + (body === undefined ? "" : JSON.stringify(body)), signal);
     const [statusText, ...lines] = output.split("\n");
     const status = Number(statusText);
     if (!Number.isInteger(status) || status < 200 || status > 599) throw new Error("OpenCode response unavailable");

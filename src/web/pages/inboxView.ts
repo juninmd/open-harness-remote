@@ -4,6 +4,25 @@ export const INBOX_DISMISSED_STORAGE_KEY = "harness.inboxDismissed";
 
 export type InboxSeverityFilter = "all" | InboxSeverity;
 
+const SEVERITY_LABEL: Record<InboxSeverity, string> = {
+  critical: "Crítico",
+  warning: "Atenção",
+  success: "Revisão",
+  info: "Atividade",
+};
+
+export function inboxTypeLabel(item: InboxItem): string {
+  if (item.type === "permission") return "Autorização pendente";
+  if (item.type === "question") return "Pergunta pendente";
+  if (item.type === "secret_request") return "Segredo pendente";
+  return SEVERITY_LABEL[item.severity];
+}
+
+/** Questions and secret requests block the agent and cannot be dismissed locally. */
+export function isBlockingInboxRequest(item: InboxItem): boolean {
+  return item.type === "question" || item.type === "secret_request";
+}
+
 export const INBOX_SEVERITY_FILTERS: { key: InboxSeverityFilter; label: string }[] = [
   { key: "all", label: "Todos" },
   { key: "critical", label: "Críticos" },
@@ -67,6 +86,9 @@ export function matchesInboxQuery(item: InboxItem, query: string): boolean {
     item.actionLabel,
     item.permission?.action ?? "",
     ...(item.permission?.resources ?? []),
+    item.question?.text ?? "",
+    item.secretRequest?.name ?? "",
+    item.secretRequest?.reason ?? "",
   ].join(" "));
   return tokens.every(token => haystack.includes(token));
 }

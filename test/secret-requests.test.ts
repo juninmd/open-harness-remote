@@ -99,11 +99,14 @@ describe.skipIf(!testUrl)("secret requests", () => {
     expect(w.notes).toHaveLength(1);
     expect(w.notes[0]!.plainBody).not.toContain("Consultar");
     expect(await w.store.hasPending(w.id)).toBe(true);
+    expect(await w.store.pendingForOwner(w.owner)).toEqual([{ sessionId: w.id, id: request!.id, name: "API_KEY", reason: "Consultar pedidos de teste" }]);
+    expect(await w.store.pendingForOwner("github:outro")).toEqual([]);
 
     expect(await w.requests.answer(w.id, w.owner, request!.id, { value: "batata-frita-42" })).toEqual({ name: "API_KEY", state: "saved", delivered: true });
     expect(await w.settings.runtimeEnv(w.owner)).toEqual({ REGIAO: "sul", API_KEY: "batata-frita-42" });
     expect(w.delivered).toEqual([{ API_KEY: "batata-frita-42" }]);
     expect(await w.store.hasPending(w.id)).toBe(false);
+    expect(await w.store.pendingForOwner(w.owner)).toEqual([]);
     const [prompt] = await w.prompts();
     expect(prompt).toContain("$API_KEY");
     expect(prompt).not.toContain("batata");

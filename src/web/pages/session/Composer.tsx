@@ -53,6 +53,7 @@ type Props = {
   permissionMode?: PermissionMode;
   autoPermissionModel?: string;
   permissionSaving?: boolean;
+  permissionLoaded?: boolean;
   onPickPermissionMode?: (mode: PermissionMode) => void | Promise<void>;
   /** The executor is still starting: the prompt is queued and sent once it runs. */
   queueing: boolean;
@@ -69,7 +70,7 @@ export type ComposerHandle = {
 };
 
 export const Composer = forwardRef<ComposerHandle, Props>(function Composer({
-  sessionId, hidden, suggestions, onError, onSent, model, onPickModel, permissionMode, autoPermissionModel, permissionSaving, onPickPermissionMode = () => undefined, queueing, onQueued, working, canAttach, onInterrupt,
+  sessionId, hidden, suggestions, onError, onSent, model, onPickModel, permissionMode, autoPermissionModel, permissionSaving, permissionLoaded = true, onPickPermissionMode = () => undefined, queueing, onQueued, working, canAttach, onInterrupt,
 }, ref) {
   const [draft, setDraftState] = useState(() => loadDraft(sessionId));
   const [history, setHistory] = useState<string[]>(() => promptHistory.load());
@@ -569,12 +570,14 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({
         <div className="composer-toolbar">
             <div className="composer-chips">
               <ModelChip value={model} onSelect={onPickModel} />
-              <PermissionChip
-                value={permissionMode ?? "default"}
-                autoModel={autoPermissionModel}
-                saving={permissionSaving}
-                onSelect={onPickPermissionMode ?? (() => undefined)}
-              />
+              {permissionLoaded && (
+                <PermissionChip
+                  value={permissionMode ?? "default"}
+                  autoModel={autoPermissionModel}
+                  saving={permissionSaving}
+                  onSelect={onPickPermissionMode ?? (() => undefined)}
+                />
+              )}
             </div>
             <div className="composer-hints">Enter envia · Shift+Enter quebra linha · ↑/↓ histórico · Alt+S stash</div>
             <div className="composer-buttons">

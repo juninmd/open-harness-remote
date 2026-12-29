@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildInbox, collectPendingPermissions, type InboxPermission, type InboxSession } from "../src/server/inbox";
+import { buildInbox, collectPendingAttention, collectPendingPermissions, type InboxPermission, type InboxSession } from "../src/server/inbox";
 import { OpenCode } from "../src/server/opencode";
 import type { Session } from "../src/server/sessions";
 
@@ -121,6 +121,93 @@ describe("inbox approvals", () => {
     );
     expect(empty.size).toBe(0);
     expect(calls).toBe(0);
+  });
+
+  test("collects permissions and questions together, redacts, caps questions and aborts timed-out probes", async () => {
+    const sessions = [session({ id: "run" }), session({ id: "slow" })];
+    let slowAborted = false;
+    const snapshot = await collectPendingAttention(sessions, async (current, options) => {
+      expect(options.questions).toBe(true);
+      if (current.id === "slow") {
+        options.signal.addEventListener("abort", () => { slowAborted = true; });
+        await new Promise(() => {});
+      }
+      return {
+        permissions: [permission({ id: "perm-1", action: "shell token=supersecret", resources: [] })],
+        questions: [
+          ...Array.from({ length: 7 }, (_, index) => ({ id: `q-${index}`, text: `Pergunta ${index} token=supersecret` })),
+          { id: "bad/id", text: "inválida" },
+        ],
+      };
+    }, { timeoutMs: 30, redact: value => value.replace(/supersecret/g, "[REDACTED]") });
+
+    expect(slowAborted).toBe(true);
+    expect(snapshot.permissions.get("run")?.[0]).toEqual({
+      id: "perm-1",
+      action: "shell token=[REDACTED]",
+      resources: [],
+    });
+    expect(snapshot.questions.get("run")).toHaveLength(5);
+    expect(snapshot.questions.get("run")?.[0]).toEqual({ id: "q-0", text: "Pergunta 0 token=[REDACTED]" });
+    expect(snapshot.permissions.has("slow")).toBe(false);
+    expect(snapshot.questions.has("slow")).toBe(false);
+  });
+
+  test("surfaces pending questions and secret requests before failures and active runs", () => {
+    const now = new Date("2026-12-17T12:00:00Z");
+    const longQuestion = `Qual banco? token=supersecret ${"q".repeat(600)}`;
+    const longReason = `Usar token=supersecret ${"r".repeat(600)}`;
+    const items = buildInbox([
+      session({ id: "run", title: "Corrigir login", last_activity_at: "2026-12-17T09:00:00Z" }),
+      session({ id: "other", title: "Rodando", last_activity_at: "2026-12-17T10:00:00Z" }),
+      session({ id: "fail", title: "Falha", state: "stopped", last_error: "Pod não subiu", last_activity_at: "2026-12-17T11:00:00Z" }),
+    ], {
+      now,
+      questionsBySession: new Map([["run", [
+        { id: "q-1", text: longQuestion },
+        { id: "bad/id", text: "inválida" },
+      ]]]),
+      secretRequestsBySession: new Map([["run", [{ id: "s-1", name: "STRIPE_API_KEY", reason: longReason }]]]),
+      redact: value => value.replace(/supersecret/g, "[REDACTED]"),
+    });
+
+    const question = items.find(item => item.type === "question")!;
+    expect(question).toMatchObject({
+      id: "question:run:q-1",
+      type: "question",
+      severity: "critical",
+      title: "O agente tem uma pergunta",
+      sessionId: "run",
+      sessionTitle: "Corrigir login",
+      repository: "https://github.com/acme/site.git",
+      actionLabel: "Responder",
+      question: { id: "q-1" },
+    });
+    expect(question.description).toHaveLength(240);
+    expect(question.description).not.toContain("supersecret");
+    expect(question.question?.text).toHaveLength(500);
+    expect(question.question?.text).toContain("[REDACTED]");
+
+    const secret = items.find(item => item.type === "secret_request")!;
+    expect(secret).toMatchObject({
+      id: "secret_request:run:s-1",
+      type: "secret_request",
+      severity: "critical",
+      title: "Segredo solicitado · STRIPE_API_KEY",
+      description: secret.secretRequest?.reason,
+      sessionId: "run",
+      sessionTitle: "Corrigir login",
+      actionLabel: "Responder segredo",
+      secretRequest: { id: "s-1", name: "STRIPE_API_KEY" },
+    });
+    expect(secret.secretRequest?.reason).toHaveLength(500);
+    expect(secret.secretRequest?.reason).not.toContain("supersecret");
+    expect(secret.description).not.toContain("supersecret");
+
+    expect(items.some(item => item.id === "session_running:run")).toBe(false);
+    expect(items.slice(0, 3).map(item => item.type)).toEqual(["question", "secret_request", "session_error"]);
+    expect(items.map(item => item.type)).toContain("session_running");
+    expect(items.every(item => item.sessionId === "run" || item.sessionId === "fail" || item.sessionId === "other")).toBe(true);
   });
 
   test("suppresses cancelled delegations even when last_error is present and falls back on missing error text", () => {

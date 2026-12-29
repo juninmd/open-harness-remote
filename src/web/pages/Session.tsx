@@ -503,6 +503,11 @@ export function Session() {
             hidden={composerHidden}
             model={picker.model}
             onPickModel={model => void picker.choose(model)}
+            permissionMode={permissionsMode.mode}
+            autoPermissionModel={permissionsMode.autoModel}
+            permissionSaving={permissionsMode.saving}
+            permissionLoaded={permissionsMode.loaded}
+            onPickPermissionMode={mode => void permissionsMode.choose(mode)}
             queueing={queueing}
             onQueued={setQueued}
             working={working}

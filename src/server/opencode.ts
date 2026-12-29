@@ -8,7 +8,7 @@ import type { DoctorCatalog } from "./opencode-doctor";
 import type { AutoPermissionGate, PendingPermission, PermissionDecisionValue } from "./permission-policy";
 import { redactJson, redactSecrets } from "./utils/secret-redactor";
 
-type Transport = (id: string, uid: string, path: string, body?: object, method?: "DELETE") => Promise<{ status: number; body: string }>;
+type Transport = (id: string, uid: string, path: string, body?: object, method?: "DELETE", signal?: AbortSignal) => Promise<{ status: number; body: string }>;
 export type EventTransport = (id: string, uid: string, signal?: AbortSignal) => Promise<ReadableStream<Uint8Array>>;
 type MessagePart = { type?: string; text?: string; [key: string]: unknown };
 type Message = {
@@ -186,7 +186,7 @@ export class OpenCode {
    * Read-only snapshot used by the push watcher. Unlike `handle`, it never creates the
    * conversation: a session that has not started one simply reports idle with nothing pending.
    */
-  async peek(session: Session, options: { questions?: boolean } = {}): Promise<{
+  async peek(session: Session, options: { questions?: boolean; signal?: AbortSignal } = {}): Promise<{
     working: boolean;
     permissionIds: string[];
     permissions: { id: string; action: string; resources: string[] }[];
@@ -194,12 +194,12 @@ export class OpenCode {
   }> {
     if (session.state !== "running" || !session.pod_uid) return { working: false, permissionIds: [], permissions: [], questions: [] };
     const id = conversationId(session.id);
-    // Each request is a `kubectl exec`; only the push watcher pays for the forms, and a failed read never hides the rest.
+    // Each request is a `kubectl exec`; only the push watcher and inbox pay for the forms, and a failed read never hides the rest.
     const [active, permissionResponse, forms] = await Promise.all([
-      this.request(session.id, session.pod_uid, "/api/session/active"),
-      this.request(session.id, session.pod_uid, `/api/session/${id}/permission`),
+      this.request(session.id, session.pod_uid, "/api/session/active", undefined, undefined, options.signal),
+      this.request(session.id, session.pod_uid, `/api/session/${id}/permission`, undefined, undefined, options.signal),
       options.questions
-        ? this.request(session.id, session.pod_uid, `/api/session/${id}/form`).catch(() => ({ status: 0, body: "" }))
+        ? this.request(session.id, session.pod_uid, `/api/session/${id}/form`, undefined, undefined, options.signal).catch(() => ({ status: 0, body: "" }))
         : Promise.resolve({ status: 0, body: "" }),
     ]);
     let working = false;

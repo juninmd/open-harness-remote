@@ -1660,7 +1660,7 @@ select {
 .model-pill:hover { color: var(--text); }
 .permission-pill { flex: none; max-width: none; }
 .permission-pill .icon { flex: none; }
-.permission-pill.tone-auto { border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong)); color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.permission-pill.tone-auto { border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong)); color: var(--accent-text); background: color-mix(in srgb, var(--accent) 9%, transparent); }
 .permission-pill.tone-safe { border-color: color-mix(in srgb, var(--success) 40%, var(--border-strong)); color: var(--text); }
 .permission-pill.tone-danger { border-color: color-mix(in srgb, var(--danger) 55%, var(--border-strong)); color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
 .permission-pill:disabled { opacity: 0.6; cursor: progress; }
@@ -1881,6 +1881,7 @@ select {
 .inbox-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.7rem; padding: 0.7rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .inbox-item.severity-critical { border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
 .inbox-item.is-permission { align-items: start; border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); background: color-mix(in srgb, var(--warn) 5%, var(--surface)); }
+.inbox-item.is-request { align-items: start; border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); background: color-mix(in srgb, var(--danger) 5%, var(--surface)); }
 .inbox-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; }
 .inbox-item.is-permission .inbox-actions { display: grid; gap: 0.45rem; justify-items: end; }
 .inbox-approval-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; }
@@ -1913,6 +1914,8 @@ select {
   .inbox-item { grid-template-columns: auto minmax(0, 1fr); }
   .inbox-item > .button, .inbox-item > .inbox-actions { grid-column: 1 / -1; }
   .inbox-item.is-permission .inbox-actions { justify-items: stretch; }
+  .inbox-item.is-request .inbox-actions { justify-content: stretch; }
+  .inbox-item.is-request .inbox-actions .button { min-height: 2.75rem; flex: 1; }
   .inbox-approval-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-content: stretch; }
   .inbox-approval-actions .button { min-height: 2.75rem; white-space: normal; }
   .inbox-approval-actions .button:first-child { grid-column: 1 / -1; }

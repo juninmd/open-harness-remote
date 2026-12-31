@@ -4,7 +4,7 @@ A interface web foi reescrita em 2026 com a arquitetura de layout e a linguagem 
 
 ## Princípios
 
-- **Shell coeso.** Sidebar de 248 px com marca, ação principal "Nova sessão", navegação agrupada (Trabalho / Sistema), busca `Ctrl K`, status do Kubernetes e saída. No celular a sidebar vira drawer acessível pelo botão de menu da topbar; o mesmo componente `Shell` atende todas as páginas, com título grande (`PageHeader`) na área de conteúdo e breadcrumb curto na topbar.
+- **Shell coeso.** Sidebar de 248 px com marca, ação principal "Nova sessão", navegação agrupada (Trabalho / Sistema), busca `Ctrl K`, status do Kubernetes e saída. No celular a sidebar vira drawer acessível pelo botão de menu da topbar; o mesmo componente `Shell` atende todas as páginas, com título grande (`PageHeader`) na área de conteúdo e breadcrumb curto na topbar. Abaixo de 768 px a topbar mostra só o nome da página, o título grande e a descrição ficam apenas para leitores de tela, e os ajustes de celular vivem em `src/web/phone.css`.
 - **Cor com significado.** O tema padrão usa fundo `#14171c`, painéis `#191e25`, bordas `#2d3744`, texto `#e8eef5` e acento menta `#87d9c2`; claro, meia-noite e floresta derivam a mesma estrutura de tokens. Verde indica executor vivo, âmbar indica espera/autorização, azul indica preparação e vermelho indica erro. O mesmo vocabulário aparece na lista, na conversa e nos PRs.
 - **Densidade legível.** O corpo usa 15 px (`--fs-body`), metadados ficam no piso de 13 px (`--fs-caption`, sem rótulos em caixa alta espaçada), a conversa fica centrada num limite de 52 rem e os painéis secundários (inspector, terminal, diff, browser) são contexto recolhível em vez de disputar espaço.
 - **Movimento discreto.** Transições de 150–220 ms, pulso apenas no estado vivo e respeito total a `prefers-reduced-motion`.
@@ -31,11 +31,11 @@ A interface web foi reescrita em 2026 com a arquitetura de layout e a linguagem 
 - Aba Diff com árvore de arquivos, escopo por turno, modo lado a lado, busca, filtros de testes/gerados, notas por linha e progresso "visto"; atalhos `j`/`k`, `v`, `u` e `c` para revisar sem mouse. Em telas de 767 px para baixo, tabelas Markdown de duas colunas viram blocos rótulo/valor e tabelas largas rolam na horizontal.
 - Busca na conversa (`Ctrl/Cmd+F`), citação de trechos da resposta, minimapa de turnos e atalho de novo conteúdo; sessões atualizadas na lista ganham marca de não visto até serem abertas.
 - Abas Conversa, Terminal, Ambos, Split, Browser e Alterações em barras de aba com acento suave; sessões paradas mostram um convite para retomar em vez de uma tela de erro. O terminal no celular ganha uma fileira de teclas auxiliares (Esc, Tab, setas, Ctrl+C/D).
-- No celular a topbar vira duas linhas (título + ações roláveis) e o composer fica ancorado acima do teclado virtual.
+- No celular o cabeçalho tem voltar, título, estado, interromper (durante o turno) e o menu **Mais ações** (folha inferior com modo de visualização, modelo, PR, inspector, busca, exportação e navegação); abaixo dele só as abas, sem Ambos/Split. O composer fica ancorado acima do teclado virtual.
 
 ### Providers (`/settings`)
 
-- Rail lateral agrupado com âncoras por seção, conteúdo em seções separadas por hairlines (sem caixas aninhadas), campos com preenchimento e foco no acento, e botão Salvar na topbar.
+- Rail lateral agrupado com âncoras por seção, conteúdo em seções separadas por hairlines (sem caixas aninhadas), campos com preenchimento e foco no acento, e botão Salvar na topbar. No celular um seletor **Seção** mostra uma seção por vez; Salvar continua enviando o formulário inteiro.
 - Prévia instantânea das skins Escura, Clara, Meia-noite e Floresta.
 - Editores visuais de agentes, comandos, skills, plugins, LSP e MCPs, com JSON avançado.
 

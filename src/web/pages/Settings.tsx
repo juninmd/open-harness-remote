@@ -5,6 +5,7 @@ import { Icon } from "../app/Icon";
 import { PageHeader } from "../app/PageHeader";
 import { Shell } from "../app/Shell";
 import { applyTheme, isThemePreference, type ThemePreference } from "../app/theme";
+import { useMediaQuery } from "../app/useMediaQuery";
 import { McpSection, PluginsSection, SkillsSection } from "./settings/Catalogs";
 import { AgentsSection, type AgentConfig } from "./settings/Agents";
 import { AgentTemplatesSection, PromptTemplatesSection } from "./settings/Templates";
@@ -64,6 +65,18 @@ const NAV: ({ group: string } | { href: string; label: string })[] = [
   { href: "doctor-settings", label: "Diagnóstico OpenCode" },
 ];
 const SECTION_IDS = NAV.flatMap(item => ("href" in item ? [item.href] : []));
+const SECTION_GROUPS = NAV.reduce<{ label: string; choices: { value: string; label: string }[] }[]>((groups, item) => {
+  if ("group" in item) groups.push({ label: item.group, choices: [] });
+  else groups.at(-1)!.choices.push({ value: item.href, label: item.label });
+  return groups;
+}, []);
+
+/** Section named by the URL hash, so deep links open it on a phone too. */
+function hashSection(): string {
+  const hash = decodeURIComponent(location.hash.slice(1));
+  const id = hash === "go-usage" ? "go-usage-settings" : hash;
+  return SECTION_IDS.includes(id) ? id : SECTION_IDS[0]!;
+}
 
 const GITLAB_COM = "https://gitlab.com";
 const THEME_OPTIONS: [ThemePreference, string][] = [["dark", "Escura"], ["light", "Clara"], ["midnight", "Meia-noite"], ["forest", "Floresta"], ["auto", "Sistema (automático)"]];
@@ -75,6 +88,8 @@ export function Settings() {
   const [discovering, setDiscovering] = useState(false);
   const [usageNonce, setUsageNonce] = useState(0);
   const [activeSection, setActiveSection] = useState(SECTION_IDS[0]);
+  const [phoneSection, setPhoneSection] = useState(hashSection);
+  const phone = useMediaQuery("(max-width: 767px)");
 
   const [appTheme, setAppTheme] = useState<ThemePreference>("dark");
   const [permissionMode, setPermissionMode] = useState("default");
@@ -198,6 +213,30 @@ export function Settings() {
     };
   }, [loaded]);
 
+  const pickSection = (id: string) => {
+    setPhoneSection(id);
+    const element = document.getElementById(id);
+    if (element instanceof HTMLDetailsElement) element.open = true;
+    document.querySelector(".app-main")?.scrollTo(0, 0);
+    window.scrollTo(0, 0);
+  };
+
+  // A hidden field cannot show the browser's validation bubble, so open its section first.
+  const revealInvalid = (event: FormEvent) => {
+    const field = event.target as HTMLInputElement;
+    const id = SECTION_IDS.find(section => document.getElementById(section)?.contains(field));
+    if (!id || id === phoneSection || field.offsetParent) return;
+    event.preventDefault();
+    pickSection(id);
+    requestAnimationFrame(() => field.reportValidity());
+  };
+
+  useEffect(() => {
+    const follow = () => setPhoneSection(hashSection());
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
+
   const changeTheme = (value: string) => {
     if (!isThemePreference(value)) return;
     setAppTheme(value);
@@ -311,8 +350,22 @@ export function Settings() {
         />
         <p id="error" role="alert" hidden={!error}>{error}</p>
         {view && (
-          <form id="provider-form" onSubmit={event => void submit(event)}>
+          <form id="provider-form" onSubmit={event => void submit(event)} onInvalidCapture={revealInvalid}>
             <button type="submit" className="sr-only" tabIndex={-1} aria-hidden="true">Salvar configuração</button>
+            {/* Phones show one section at a time; the others stay mounted so Save still sends every field. */}
+            <style>{`@media (max-width: 767px) { .settings-content > :not(#${phoneSection}):not(.settings-footnote) { display: none; } }`}</style>
+            {/* Native on purpose: the phone picker lists all sections at once, the searchable select filters by the current value. */}
+            {phone && (
+              <label className="settings-picker" htmlFor="settings-section">Seção
+                <select id="settings-section" value={phoneSection} onChange={event => pickSection(event.target.value)}>
+                  {SECTION_GROUPS.map(group => (
+                    <optgroup key={group.label} label={group.label}>
+                      {group.choices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+                    </optgroup>
+                  ))}
+                </select>
+              </label>
+            )}
             <div className="settings-layout">
               <nav className="settings-nav" aria-label="Seções de configuração">
                 {NAV.map(item => "group" in item

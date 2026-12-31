@@ -11,6 +11,7 @@ import "./sonido-overrides.css";
 import "./focus.css";
 import "./shell.css";
 import "./mobile.css";
+import "./phone.css";
 
 createRoot(document.getElementById("root")!).render(<StrictMode><SonidoProvider locale="pt-BR"><ErrorBoundary><App /></ErrorBoundary></SonidoProvider></StrictMode>);
 

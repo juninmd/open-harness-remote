@@ -229,29 +229,31 @@ test.describe("correções visuais mobile do #46", () => {
 
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Visão geral" })).toBeVisible();
-    await expect(page.locator(".topbar-crumbs")).toBeHidden();
+    // The topbar names the page; the large heading stays only for screen readers.
+    await expect(page.locator(".topbar-current")).toHaveText("Visão geral");
+    expect((await page.locator(".page-header").boundingBox())?.height).toBeLessThanOrEqual(1);
     await expect(page.getByRole("heading", { name: "Visão geral" })).toHaveCount(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 
     await page.goto("/board");
     await expect(page.locator("#board-columns")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Quadro" })).toBeVisible();
-    await expect(page.locator(".topbar-crumbs")).toBeHidden();
+    await expect(page.locator(".topbar-current")).toHaveText("Quadro");
     await expect(page.getByRole("heading", { name: "Quadro" })).toHaveCount(1);
 
     await page.goto(`/session?id=${SESSION_ID}`);
     await expect(page.locator("#messages")).toContainText("Qual é o erro?");
     await expect(page.locator("#questions")).toContainText("Qual banco devo usar no teste?");
-    await expect(page.locator("header.conversation-topbar .conversation-actions")).toHaveCount(0);
-    const actions = page.locator(".session-toolbar .conversation-actions");
-    await expect(actions).toBeVisible();
-    const toolbar = page.locator(".session-toolbar");
-    const actionsBox = await actions.boundingBox();
-    const tabsBox = await page.locator("#view-toggle").boundingBox();
-    expect(actionsBox).not.toBeNull();
-    expect(tabsBox).not.toBeNull();
-    expect(Math.abs((actionsBox!.y + actionsBox!.height / 2) - (tabsBox!.y + tabsBox!.height / 2))).toBeLessThan(12);
-    expect(await toolbar.evaluate(element => element.getBoundingClientRect().height)).toBeLessThanOrEqual(64);
+    // Secondary actions live in one sheet; the toolbar keeps only the views.
+    await expect(page.locator(".session-toolbar .conversation-actions")).toHaveCount(0);
+    await expect(page.locator("#session-menu")).toBeHidden();
+    await page.locator("#session-menu-toggle").click();
+    await expect(page.locator("#session-menu .conversation-actions")).toBeVisible();
+    await expect(page.locator("#session-menu #conversation-view-mode")).toBeVisible();
+    await page.locator("#inspector-toggle").click();
+    await expect(page.locator("#session-menu")).toBeHidden();
+    await expect(page.locator("#inspector")).toBeVisible();
+    expect(await page.locator(".session-toolbar").evaluate(element => element.getBoundingClientRect().height)).toBeLessThanOrEqual(64);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 
     await page.goto("/mobile");

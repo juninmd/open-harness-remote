@@ -213,6 +213,7 @@ test.describe("critérios de aceite na sessão", () => {
     await expect(page.locator("#title")).toContainText("Corrigir bug de login");
     await expect(page.locator("#messages")).toBeVisible();
     await expect(page.locator("#inspector")).toBeHidden();
+    await page.locator("#session-menu-toggle").click();
     await page.locator("#inspector-toggle").click();
     await expect(page.locator("#inspector")).toBeVisible();
 
@@ -247,7 +248,10 @@ test.describe("critérios de aceite na sessão", () => {
     await page.goto(`/session?id=${STOPPED_SESSION_ID}`);
     await expect(page.locator("#title")).toContainText("Atualizar documentação");
     await expect(page.locator("#messages")).toBeVisible();
-    if (!(await page.locator("#inspector").isVisible())) await page.locator("#inspector-toggle").click();
+    if (!(await page.locator("#inspector").isVisible())) {
+      await page.locator("#session-menu-toggle").click();
+      await page.locator("#inspector-toggle").click();
+    }
     await expect(page.locator("#acceptance-criteria")).toBeVisible();
     await expect(page.locator("#acceptance-criteria-input")).toHaveValue(updated);
     await expectReadableTextarea(page);

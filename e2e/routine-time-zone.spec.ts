@@ -17,7 +17,7 @@ test("fuso da rotina: a nova usa o da pessoa e a antiga muda só com um clique",
   await expect(page.locator(".routine-time-zone")).toHaveCount(0);
 
   await page.locator("#routine-repository").click();
-  await page.getByRole("option").first().click();
+  await page.getByRole("listbox").getByRole("option").first().click();
   await page.locator("#routine-title").fill("Diária");
   await page.locator("#routine-cron").fill("0 9 * * *");
   await page.locator("#routine-prompt").fill("Trabalhe");

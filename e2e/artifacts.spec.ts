@@ -17,7 +17,7 @@ async function openSession(page: Page, theme: "dark" | "light" = "dark") {
   await page.goto(`/session?id=${SESSION_ID}`);
   await expect(page.locator("#messages")).toContainText("Qual é o erro?");
   await expect(page.locator("#messages [data-artifact-slug=\"dashboard-login\"]")).toBeVisible();
-  await expect(page.locator("#artifacts-toggle .artifact-count")).toHaveText("4");
+  await expect(page.locator("#artifacts-mode .artifact-count")).toHaveText("4");
   return state;
 }
 

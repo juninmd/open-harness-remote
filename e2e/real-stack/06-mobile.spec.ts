@@ -29,9 +29,11 @@ test.describe("real-stack mobile 390x844 (dark and light)", () => {
       await page.goto(`/session?id=${s.ids.aliceRunning}`);
       await expect(page.locator("#messages")).toContainText("Qual é o erro?");
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+      await page.locator("#session-menu-toggle").click();
       await expect(page.locator("#conversation-view-mode")).toBeVisible();
+      await page.locator("#session-menu header button").click();
 
-      await page.locator("#artifacts-toggle").click();
+      await page.locator("#artifacts-mode").click();
       await page.locator("#artifact-pane").waitFor({ timeout: 8_000 });
       await page.locator("#artifact-list").waitFor({ timeout: 5_000 });
       await page.locator('#artifact-list [data-artifact-slug="dashboard-login"] .artifact-card-button').click();

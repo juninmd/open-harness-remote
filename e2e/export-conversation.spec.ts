@@ -84,6 +84,7 @@ test.describe("exportar conversa em Markdown", () => {
     await page.goto(`/session?id=${SESSION_ID}`);
     await expect(page.locator("#state-text")).toHaveText("Agente ocioso");
 
+    await page.locator("#session-menu-toggle").click();
     await page.locator("#export-conversation").click();
     await expect(page.locator("#export-preview")).toHaveValue(/_Nenhuma mensagem de texto nesta conversa\._/);
     await page.locator("#export-cancel").click();

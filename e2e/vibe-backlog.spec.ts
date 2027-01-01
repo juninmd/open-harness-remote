@@ -38,6 +38,7 @@ test.describe("backlog vibe-code no harness-remote", () => {
     // Single labels stay whole even on the narrowest card layout.
     await page.setViewportSize({ width: 390, height: 844 });
     const stoppedCard = page.locator("#sessions .session-card").filter({ hasText: "Documentação revisada" });
+    await stoppedCard.getByRole("button", { name: "Ações de Documentação revisada" }).click();
     const createPr = stoppedCard.getByRole("button", { name: "Criar PR/MR" });
     await expect(createPr).toBeVisible();
     await expect(createPr).toHaveText("Criar PR/MR");
@@ -244,8 +245,8 @@ test.describe("correções visuais mobile do #46", () => {
     await page.goto(`/session?id=${SESSION_ID}`);
     await expect(page.locator("#messages")).toContainText("Qual é o erro?");
     await expect(page.locator("#questions")).toContainText("Qual banco devo usar no teste?");
-    // Secondary actions live in one sheet; the toolbar keeps only the views.
-    await expect(page.locator(".session-toolbar .conversation-actions")).toHaveCount(0);
+    // Views and secondary actions live in one sheet; no toolbar row takes space from the transcript.
+    await expect(page.locator(".session-toolbar")).toHaveCount(0);
     await expect(page.locator("#session-menu")).toBeHidden();
     await page.locator("#session-menu-toggle").click();
     await expect(page.locator("#session-menu .conversation-actions")).toBeVisible();
@@ -253,7 +254,6 @@ test.describe("correções visuais mobile do #46", () => {
     await page.locator("#inspector-toggle").click();
     await expect(page.locator("#session-menu")).toBeHidden();
     await expect(page.locator("#inspector")).toBeVisible();
-    expect(await page.locator(".session-toolbar").evaluate(element => element.getBoundingClientRect().height)).toBeLessThanOrEqual(64);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 
     await page.goto("/mobile");

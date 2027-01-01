@@ -62,6 +62,8 @@ export function SessionCard({ session, full, busy, unseen = false, terminalEnabl
   const countdown = session.github_pr_number ? pullRequestArchiveCountdown(session) : undefined;
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(session.title);
+  // Phones list one line per session; the row's actions open on demand.
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     if (!renaming) setDraft(session.title);
@@ -80,7 +82,7 @@ export function SessionCard({ session, full, busy, unseen = false, terminalEnabl
 
   return (
     <li
-      className={`session-card${session.state === "archived" ? " is-archived" : ""}${pinned ? " is-pinned" : ""}${selected ? " is-selected" : ""}`}
+      className={`session-card${session.state === "archived" ? " is-archived" : ""}${expanded ? " is-open" : ""}${pinned ? " is-pinned" : ""}${selected ? " is-selected" : ""}`}
       data-state={session.state}
       data-session-state={meta.tone}
       data-unseen={unseen ? "true" : undefined}
@@ -97,6 +99,9 @@ export function SessionCard({ session, full, busy, unseen = false, terminalEnabl
             />
           </label>
         )}
+        <button type="button" className="icon-button session-more" aria-label={`Ações de ${session.title}`} aria-expanded={expanded} onClick={() => setExpanded(open => !open)}>
+          <Icon name="more-horizontal" />
+        </button>
         {pinned && <span className="session-pin-badge"><Icon name="pin" /><span>Fixada</span></span>}
         <button
           type="button"

@@ -357,6 +357,17 @@ export function Session() {
     <button id="interrupt" type="button" className="button ghost small" hidden={!working || archived || inactive} disabled={interrupting} onClick={() => void interrupt()}><Icon name="stop" /><span>Interromper</span></button>
   );
 
+  const viewNav = (
+    <nav id="view-toggle" className="session-tabs" aria-label="Visualização da sessão" hidden={!navVisible}>
+      {VIEWS.map(item => (
+        <button key={item.view} type="button" data-view={item.view} id={item.view === "chat" ? undefined : item.view === "terminal" ? "terminal-mode" : item.view === "artifacts" ? "artifacts-mode" : `${item.view}-mode`} aria-label={item.aria} aria-pressed={view === item.view} hidden={!viewVisible(item.view)} onClick={() => selectView(item.view)}>
+          <Icon name={item.icon} /><span>{item.label}</span>
+          {item.view === "artifacts" && artifactState.artifacts.length > 0 && <span className="artifact-count">{artifactState.artifacts.length}</span>}
+        </button>
+      ))}
+    </nav>
+  );
+
   const conversationActions = (
     <div className="conversation-actions">
       <button id="model-chip" type="button" className="button ghost small model-chip" title="Modelo atual — clique para trocar no inspector" aria-label="Modelo atual da conversa" onClick={() => setInspectorOpen(true)}>{picker.model ? shortModel(picker.model) : "Modelo padrão"}</button>
@@ -395,7 +406,11 @@ export function Session() {
         <button type="button" className="icon-button topbar-menu" aria-label="Abrir navegação" aria-expanded={navOpen} onClick={() => setNavOpen(true)}>
           <Icon name="menu" />
         </button>
-        <Link id="back-link" className="icon-button" href="/" aria-label="Voltar para sessões"><Icon name="chevron-left" /></Link>
+        {phoneLayout && view !== "chat" ? (
+          <button type="button" id="back-to-chat" className="icon-button" aria-label="Voltar para a conversa" onClick={() => selectView("chat")}><Icon name="chevron-left" /></button>
+        ) : (
+          <Link id="back-link" className="icon-button" href="/" aria-label="Voltar para sessões"><Icon name="chevron-left" /></Link>
+        )}
         <div className="conversation-heading">
           <div className="conversation-title-row">
             <h1 id="title">{session && isUntitled(session.title) ? <span className="sr-only">Nova conversa</span> : title}</h1>
@@ -412,6 +427,7 @@ export function Session() {
             {usage && <SessionContextMeter usage={usage} model={model} />}
             {interruptButton}
             <SessionMenu>
+              {viewNav}
               {viewModeControl}
               {conversationActions}
               {findButton}
@@ -421,23 +437,16 @@ export function Session() {
           </div>
         )}
       </header>
-      <div className="session-toolbar">
-        <nav id="view-toggle" className="session-tabs" aria-label="Visualização da sessão" hidden={!navVisible}>
-          {VIEWS.map(item => (
-            <button key={item.view} type="button" data-view={item.view} id={item.view === "chat" ? undefined : item.view === "terminal" ? "terminal-mode" : item.view === "artifacts" ? "artifacts-mode" : `${item.view}-mode`} aria-label={item.aria} aria-pressed={view === item.view} hidden={!viewVisible(item.view)} onClick={() => selectView(item.view)}>
-              <Icon name={item.icon} /><span>{item.label}</span>
-              {item.view === "artifacts" && artifactState.artifacts.length > 0 && <span className="artifact-count">{artifactState.artifacts.length}</span>}
-            </button>
-          ))}
-        </nav>
-        {compactLayout && !phoneLayout && conversationActions}
+      {!phoneLayout && (<div className="session-toolbar">
+        {viewNav}
+        {compactLayout && conversationActions}
         {!compactLayout && viewModeControl}
         <div className="session-toolbar-meta">
-          {!phoneLayout && (running || usage) && <SessionContextMeter usage={usage} model={model} />}
-          {!phoneLayout && exportButton}
-          {!phoneLayout && findButton}
+          {(running || usage) && <SessionContextMeter usage={usage} model={model} />}
+          {exportButton}
+          {findButton}
         </div>
-      </div>
+      </div>)}
       <p id="error" role="alert" hidden={!error}>{error}</p>
       {attention.notice && (
         <p id="attention-notice" role="status" className="mx-4 mt-2 mb-0 flex items-center justify-between gap-2 rounded-[0.8rem] border border-line bg-surface-2 px-3 py-2 text-caption">
@@ -515,6 +524,12 @@ export function Session() {
           />
           {agentPr.request && <PullRequestNotice request={agentPr.request} onRetry={() => void pullRequest.open()} />}
           {queued && !running && <QueuedNotice text={queued} onCancel={() => { dropTask(id); setQueued(""); }} />}
+          {phoneLayout && view === "chat" && (running || (artifactsAvailable && artifactState.artifacts.length > 0)) && (
+            <div className="session-chips">
+              {running && !archived && <button type="button" id="diff-chip" onClick={() => selectView("diff")}><Icon name="list" />Alterações{diffCount ? ` ${diffCount}` : ""}</button>}
+              {artifactsAvailable && artifactState.artifacts.length > 0 && <button type="button" id="artifacts-chip" onClick={() => selectView("artifacts")}><Icon name="sparkles" />Artefatos {artifactState.artifacts.length}</button>}
+            </div>
+          )}
           <Composer
             key={id}
             ref={composerRef}

@@ -436,7 +436,7 @@ export function Settings() {
                       <small> Escolha no GitHub quais repositórios o Harness pode acessar; o token expira sozinho e é renovado automaticamente.</small></p>
                   )}
                   <label htmlFor="github-token">Personal access token</label>
-                  <input id="github-token" type="password" autoComplete="new-password" maxLength={4096} placeholder="Deixe em branco para manter o token salvo" value={githubToken} onChange={event => setGithubToken(event.target.value)} />
+                  <input id="github-token" type="password" autoComplete="new-password" maxLength={4096} placeholder="Em branco mantém o token salvo" value={githubToken} onChange={event => setGithubToken(event.target.value)} />
                   <label className="check-row"><input id="clear-github" type="checkbox" checked={clearGithub} onChange={event => setClearGithub(event.target.checked)} /> Remover o token salvo</label>
                   <small>Use fine-grained PAT com acesso aos repositórios necessários e permissões Contents: read/write, Pull requests: read/write, Checks: read e Actions: read (logs do CI). O token é cifrado no PostgreSQL e montado no executor e no init container apenas quando o clone o exige.</small>
                 </section>
@@ -447,7 +447,7 @@ export function Settings() {
                   <ChoiceSelect id="gitlab-url" label="Domínio GitLab" value={gitlabUrl} onChange={setGitlabUrl} emptyLabel="GitLab.com" groups={[]}
                     customLabel="Instância própria (self-hosted)…" customProps={{ type: "url", inputMode: "url", placeholder: "https://gitlab.exemplo.com" }} />
                   <label htmlFor="gitlab-token">Personal access token</label>
-                  <input id="gitlab-token" type="password" autoComplete="new-password" maxLength={4096} placeholder="Deixe em branco para manter o token salvo" value={gitlabToken} onChange={event => setGitlabToken(event.target.value)} />
+                  <input id="gitlab-token" type="password" autoComplete="new-password" maxLength={4096} placeholder="Em branco mantém o token salvo" value={gitlabToken} onChange={event => setGitlabToken(event.target.value)} />
                   <label className="check-row"><input id="clear-gitlab" type="checkbox" checked={clearGitlab} onChange={event => setClearGitlab(event.target.checked)} /> Remover o token salvo</label>
                   <small>Use um token com api e read_repository/write_repository. O domínio aceita GitLab.com ou uma instância self-hosted HTTPS. O token é cifrado no PostgreSQL e só é enviado ao init container durante o clone.</small>
                 </section>
@@ -456,7 +456,7 @@ export function Settings() {
                   <h2>OpenCode Go</h2>
                   <p id="go-status" className={`provider-status${view.opencodeGo.configured ? " is-ok" : ""}`}>{view.opencodeGo.configured ? "Chave configurada" : "Sem chave configurada"}</p>
                   <label htmlFor="go-key">API key OpenCode Go</label>
-                  <input id="go-key" type="password" autoComplete="new-password" maxLength={4096} placeholder="Deixe em branco para manter a chave salva" value={goKey} onChange={event => setGoKey(event.target.value)} />
+                  <input id="go-key" type="password" autoComplete="new-password" maxLength={4096} placeholder="Em branco mantém a chave salva" value={goKey} onChange={event => setGoKey(event.target.value)} />
                   <label className="check-row"><input id="clear-go" type="checkbox" checked={clearGo} onChange={event => setClearGo(event.target.checked)} /> Remover a chave salva</label>
                 </section>
 
@@ -467,7 +467,7 @@ export function Settings() {
                   <label htmlFor="litellm-url">URL base</label>
                   <input id="litellm-url" type="url" inputMode="url" placeholder="https://llm.exemplo.com ou http://litellm.namespace.svc:4000" value={liteUrl} onChange={event => setLiteUrl(event.target.value)} />
                   <label htmlFor="litellm-key">API key</label>
-                  <input id="litellm-key" type="password" autoComplete="new-password" maxLength={4096} placeholder="Deixe em branco para manter a chave salva" value={liteKey} onChange={event => setLiteKey(event.target.value)} />
+                  <input id="litellm-key" type="password" autoComplete="new-password" maxLength={4096} placeholder="Em branco mantém a chave salva" value={liteKey} onChange={event => setLiteKey(event.target.value)} />
                   <label className="check-row"><input id="clear-litellm" type="checkbox" checked={clearLite} onChange={event => setClearLite(event.target.checked)} /> Remover a chave salva</label>
                   <div className="model-label">
                     <label htmlFor="litellm-model-add">Modelos disponíveis nas sessões</label>

@@ -361,7 +361,7 @@ export function Sessions() {
                 id="session-search"
                 type="search"
                 value={search}
-                placeholder="Buscar título, repo, branch ou estado"
+                placeholder="Buscar sessões"
                 aria-label="Buscar sessões"
                 onChange={event => setSearch(event.target.value)}
               />

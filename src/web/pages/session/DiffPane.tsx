@@ -1,4 +1,5 @@
 import { plural } from "../../app/format";
+import { useMediaQuery } from "../../app/useMediaQuery";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Icon } from "../../app/Icon";
 import { api, errorMessage, postJson } from "../../app/api";
@@ -127,6 +128,7 @@ export function DiffPane({ sessionId, archived, shown = false, refreshToken, tur
   const callbacks = useRef({ onLoaded, onError });
   callbacks.current = { onLoaded, onError };
   const findInputRef = useRef<HTMLInputElement>(null);
+  const phone = useMediaQuery("(max-width: 767px)");
   const review = useDiffReview(sessionId);
   const activeTurn = turns.some(option => option.id === turnId) ? turnId : "";
 
@@ -610,7 +612,7 @@ export function DiffPane({ sessionId, archived, shown = false, refreshToken, tur
                 }}
                 onToggleResolved={id => review.updateNotes(list => list.map(note => note.id === id ? { ...note, resolved: !note.resolved } : note))}
                 onDelete={id => review.updateNotes(list => list.filter(note => note.id !== id))}
-                layout={layout}
+                layout={phone ? "unified" : layout}
                 wordWrap={wordWrap}
                 searchQuery={diffFindOpen ? diffFindQuery : ""}
                 activeMatch={diffFindOpen ? activeMatch : null}

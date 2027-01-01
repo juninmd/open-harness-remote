@@ -168,7 +168,7 @@ export function Board() {
               type="search"
               id="board-search"
               aria-label="Buscar no quadro"
-              placeholder="Buscar sessão, repositório, branch ou issue"
+              placeholder="Buscar sessão ou branch"
               value={filters.query}
               onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
             />

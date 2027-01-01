@@ -409,6 +409,7 @@ export function Session() {
         {compactLayout && !phoneLayout && viewModeControl}
         {phoneLayout && (
           <div className="conversation-phone-actions">
+            {usage && <SessionContextMeter usage={usage} model={model} />}
             {interruptButton}
             <SessionMenu>
               {viewModeControl}
@@ -432,7 +433,7 @@ export function Session() {
         {compactLayout && !phoneLayout && conversationActions}
         {!compactLayout && viewModeControl}
         <div className="session-toolbar-meta">
-          {(running || usage) && <SessionContextMeter usage={usage} model={model} />}
+          {!phoneLayout && (running || usage) && <SessionContextMeter usage={usage} model={model} />}
           {!phoneLayout && exportButton}
           {!phoneLayout && findButton}
         </div>

@@ -42,7 +42,8 @@ export function PreviewPane({ sessionId, hidden, view, design, onToggleDesign, o
     if (!picked.current && detected.length && !detected.includes(Number(port))) setPort(String(detected[0]));
   }, [detected]); // eslint-disable-line react-hooks/exhaustive-deps -- only a fresh detection may replace an untouched default
   useEffect(() => {
-    if (visible && !url) form.current?.querySelector<HTMLElement>("#preview-port input")?.focus();
+    // On touch screens focusing the field opens the list and the keyboard over the pane.
+    if (visible && !url && !window.matchMedia?.("(pointer: coarse)").matches) form.current?.querySelector<HTMLElement>("#preview-port input")?.focus();
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps -- focus only when the view changes
 
   async function load(event: FormEvent) {

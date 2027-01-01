@@ -163,7 +163,6 @@ export function Environment() {
   return (
     <Shell
       active="environment"
-      eyebrow="Sistema"
       title="Ambiente"
       actions={
         <button id="env-save" type="submit" form="environment-form" className="button primary small" disabled={saving || !view}>
@@ -176,7 +175,6 @@ export function Environment() {
         <PageHeader
           title="Ambiente"
           meta={updatedLabel ? <span className="page-count">Atualizado {updatedLabel}</span> : undefined}
-          description="Gerencie variáveis de ambiente injetadas nas sessões e os endereços liberados para tráfego de saída (egress)."
         />
 
         <p id="error" role="alert" hidden={!error}>{error}</p>

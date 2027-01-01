@@ -342,11 +342,11 @@ export function Settings() {
   );
 
   return (
-    <Shell active="settings" eyebrow="Configurações" title="Providers e modelos" actions={actions}>
+    <Shell active="settings" title="Providers e modelos" actions={actions}>
       <div className="page-stack settings-shell">
         <PageHeader
           title="Providers e modelos"
-          description="Ajuste aparência, agentes, MCPs, rotinas, provedores de modelo e integrações. As alterações valem para sessões novas ou retomadas."
+         
         />
         <p id="error" role="alert" hidden={!error}>{error}</p>
         {view && (

@@ -18,7 +18,9 @@ test.describe("exportar conversa em Markdown", () => {
     await page.goto(`/session?id=${SESSION_ID}`);
     await expect(page.locator("#messages")).toContainText("O login falha depois de recarregar a página.");
 
+    const menu = page.locator("#session-menu-toggle");
     const trigger = page.locator("#export-conversation");
+    await menu.click();
     await expect(trigger).toBeVisible();
     await expect(trigger).toHaveAttribute("aria-label", "Exportar conversa em Markdown");
     await trigger.click();
@@ -64,6 +66,7 @@ test.describe("exportar conversa em Markdown", () => {
     await page.locator("#export-cancel").click();
     await expect(dialog).toBeHidden();
 
+    await menu.click();
     await trigger.click();
     await expect(page.locator("#export-include-tools")).not.toBeChecked();
     await expect(page.locator("#export-preview")).not.toHaveValue(withTools);

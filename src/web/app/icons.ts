@@ -44,7 +44,7 @@ export const ICONS = {
   inbox: '<path d="M4 5.5h16v13H4z"/><path d="M4 13h5l1.5 2h3L15 13h5"/>',
   phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18.5h2"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
-  "more-horizontal": '<circle cx="5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1" fill="currentColor" stroke="none"/>',
+  "more-horizontal": '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
   download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>',
   pin: '<path d="M9 4.5h6l-1 5 3 3v1.5H7V12.5l3-3-1-5ZM12 14v5.5"/>',
   pencil: '<path d="m4.5 19.5 4.2-.9L19 8.3a2 2 0 0 0-2.8-2.8L5.9 15.8l-1.4 3.7Z"/><path d="m14.8 7 2.8 2.8"/>',

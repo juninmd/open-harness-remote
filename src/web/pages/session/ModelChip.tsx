@@ -31,7 +31,7 @@ export function ModelChip({ value, onSelect }: { value: string; onSelect: (model
   return (
     <>
       <button id="model-picker" type="button" className="model-pill" aria-haspopup="dialog" onClick={() => { setRequested(true); setOpen(true); }}>
-        {value ? shortModel(value) : models.defaultModel ? shortModel(models.defaultModel) : "Modelo padrão"}<Icon name="chevron-down" className="icon tiny" />
+        <span className="model-pill-label">{value ? shortModel(value) : models.defaultModel ? shortModel(models.defaultModel) : "Modelo padrão"}</span><Icon name="chevron-down" className="icon tiny" />
       </button>
       <PickerDialog open={open} onOpenChange={setOpen} title="Selecionar modelo" label="Buscar modelo" placeholder="Buscar modelo" searchId="model-search" listId="model-sheet"
         onSubmit={query => { const [only, ...rest] = filterModels(options, query); if (only && !rest.length) { onSelect(only); setOpen(false); } }}>

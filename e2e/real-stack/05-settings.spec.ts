@@ -86,7 +86,7 @@ test.describe("real-stack settings: routines, CI metrics/goals, memories, themes
       bg: getComputedStyle(document.body).backgroundColor,
     }));
     expect(light.theme).toBe("light");
-    expect(light.bg).toMatch(/rgb\(24[0-9], 24[0-9], 237\)|rgb\(24[0-9], 24[0-9], 23[0-9]\)/);
+    expect(light.bg).toMatch(/^lab\(9/);
     if (process.env.HARNESS_EVIDENCE_DIR) {
       await page.screenshot({ path: `${process.env.HARNESS_EVIDENCE_DIR}/real-stack-settings-light.png` });
     }

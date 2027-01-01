@@ -6,15 +6,17 @@ Documento de trabalho para decisões de interface. Detalhes de telas e vocabulá
 
 - **Mobile-first de verdade:** 390 px de largura é o alvo primário, não uma redução do desktop. Alvos de toque com 44 px, `100dvh`, composer ancorado acima do teclado virtual (`visualViewport`), sidebar como drawer no celular e topbar em duas linhas na conversa. Nada pode causar overflow horizontal; tabelas Markdown empilham e tabelas largas rolam dentro do próprio container.
 - **Shell coeso e conteúdo protagonista:** uma única `Shell` atende todas as páginas, com sidebar persistente de 248 px no desktop, topbar de contexto enxuta e `PageHeader` na área de conteúdo. Painéis secundários (inspector, terminal, diff, browser) são contexto recolhível; a conversa fica centrada num limite de 52 rem.
-- **Cor com significado:** o mesmo vocabulário de estado aparece em lista, conversa, board e PRs — verde para executor vivo, âmbar para espera/autorização, azul para preparação, vermelho para erro. O tema padrão usa ardósia escura com acento menta (`#14171c`, `#191e25`, `#2d3744`, `#e8eef5`, `#87d9c2`); claro, meia-noite e floresta derivam a mesma estrutura de tokens, aplicada por `data-theme` antes da primeira pintura.
+- **Cor com significado:** o mesmo vocabulário de estado aparece em lista, conversa, board e PRs — verde para executor vivo, âmbar para espera/autorização, azul para preparação, vermelho para erro. As skins escura, clara, meia-noite e floresta são os temas `dark`, `light`, `glass` e `canto` do Sonido, aplicados por `data-theme` antes da primeira pintura.
 - **Densidade legível:** corpo em 15 px (`--fs-body`), metadados com piso de 13 px (`--fs-caption`), sem rótulos em caixa alta espaçada. Hierarquia por espaçamento, hairlines e peso tipográfico em vez de caixas aninhadas e adornos; a escala única vive em `src/web/styles.css` e é cobrada por `test/typography-scale.test.ts`.
 - **Movimento discreto:** transições de 150–220 ms, pulso apenas no estado vivo e respeito total a `prefers-reduced-motion`. Movimento nunca substitui feedback textual de estado.
 - **Texto em pt-BR:** toda a cópia visível é em português do Brasil, direta e sem jargão de implementação. Contagens usam `plural()`; erros carregam uma frase útil e, quando técnico, um detalhe separado com ação de tentar de novo. Código, identificadores e comentários seguem em inglês.
 
 ## Superfícies e largura
 
-- `src/web/polish.css` guarda a escala de raio e elevação (`--r-*`, `--elev-*`, `--hairline`). Listas são uma superfície com divisórias, não pilhas de caixas.
-- Painel lateral, composer e barra da sessão se adaptam à própria largura (container queries), não só à da janela. Abaixo de 1280 px as ações do cabeçalho viram ícones com o mesmo nome acessível.
+- Cores, fontes (Inter e Plus Jakarta Sans), raios e sombras são os do tema ativo do Sonido (`--sn-*`). Não sobrescrever a paleta; os nomes curtos em `styles.css` são só apelidos.
+- Sem caixa dentro de caixa: listas e seções usam espaço e divisória. `src/web/polish.css` guarda essas regras.
+- Cada tela mostra o título, o conteúdo e uma ação principal. Ações secundárias da sessão ficam no menu "Mais ações" (`SessionMenu`).
+- Diff e composer se adaptam à própria largura (container queries), não só à da janela.
 
 ## Acessibilidade
 

@@ -34,7 +34,7 @@ const pages = {
       "conversation-find", "conversation-find-input", "find-messages", "quote-selection", "turn-minimap", "jump-latest",
       "validation-panel", "validation-status", "validation-run", "validation-commands", "validation-baseline",
       "open-vscode",
-      "artifacts-toggle", "artifacts-mode", "artifact-pane", "artifact-list", "artifact-viewer",
+      "artifacts-mode", "artifact-pane", "artifact-list", "artifact-viewer",
       "artifact-frame", "artifact-tab-preview", "artifact-tab-code", "artifact-copy", "artifact-download",
       "artifact-fullscreen", "artifact-fullscreen-dialog", "artifact-close", "artifact-code", "artifact-fullscreen-frame",
       "delegation-panel", "delegation-status", "delegation-list",

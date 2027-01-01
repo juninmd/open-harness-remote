@@ -225,7 +225,7 @@ describeReal("real-stack API: validation, routines, metrics, memories, repos, au
   });
 
   test("typography: self-hosted fonts are served as woff2", async () => {
-    const font = await api("/fonts/instrument-sans-latin-wght-normal.woff2");
+    const font = await api("/fonts/inter-latin-wght-normal.woff2");
     expect(font.status).toBe(200);
     expect(font.headers.get("content-type") ?? "").toContain("font/woff2");
   });

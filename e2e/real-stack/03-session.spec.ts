@@ -30,7 +30,7 @@ test.describe("real-stack session: conversation, approvals, usage popover, view 
     await expect(worklog).toContainText(/bun test|12 pass|src\/session\.ts/);
 
     await expect(page.locator('#messages [data-artifact-slug="dashboard-login"]')).toBeVisible();
-    await expect(page.locator("#artifacts-toggle .artifact-count")).toHaveText("5");
+    await expect(page.locator("#artifacts-mode .artifact-count")).toHaveText("5");
 
     const approvals = page.locator("#approvals .approval-card");
     await approvals.first().waitFor({ timeout: 8_000 });
@@ -83,6 +83,11 @@ test.describe("real-stack session: conversation, approvals, usage popover, view 
     await authenticate(page, "alice", "dark");
     await page.goto(`/session?id=${state().ids.aliceRunning}`);
     await expect(page.locator("#messages")).toContainText("Qual é o erro?");
+    const pick = async (mode: string) => {
+      await page.locator("#session-menu-toggle").click();
+      await page.locator(`#conversation-view-mode [data-view-mode="${mode}"]`).click();
+    };
+    await page.locator("#session-menu-toggle").click();
     const viewMode = page.locator("#conversation-view-mode");
     await expect(viewMode.locator("button")).toHaveCount(3);
     const modes = await viewMode.innerText();
@@ -90,16 +95,16 @@ test.describe("real-stack session: conversation, approvals, usage popover, view 
     expect(modes).toContain("Normal");
     expect(modes).toContain("Detalhado");
 
-    await page.locator('#conversation-view-mode [data-view-mode="summary"]').click();
+    await viewMode.locator('[data-view-mode="summary"]').click();
     await expect(page.locator(".worklog").first()).toHaveClass(/is-compact/);
     expect(await page.evaluate(() => localStorage.getItem("harness.conversationViewMode"))).toBe("summary");
     await page.reload();
     await expect(page.locator("#messages")).toContainText("Qual é o erro?");
     await expect(page.locator('#conversation-view-mode [data-view-mode="summary"]')).toHaveAttribute("aria-pressed", "true");
-    await page.locator('#conversation-view-mode [data-view-mode="verbose"]').click();
+    await pick("verbose");
     await expect(page.locator(".worklog").first()).not.toHaveClass(/is-compact/);
     await expect(page.locator(".worklog-body").first()).toBeVisible();
-    await page.locator('#conversation-view-mode [data-view-mode="normal"]').click();
+    await pick("normal");
   });
 
   test("verify.md validation gate runs from the UI and shows approved baseline and commands", async ({ page }) => {
@@ -138,8 +143,8 @@ test.describe("real-stack session: conversation, approvals, usage popover, view 
       return { tokens, bodyFont, titleFont, monoFont, sidebar: sidebar ? { w: sidebar.width } : null, chat: chat ? { w: chat.width } : null };
     });
     expect(typography.tokens.every(([, value]) => value.length > 0)).toBe(true);
-    expect(typography.bodyFont).toContain("Instrument Sans");
-    expect(typography.titleFont).toContain("Fraunces");
+    expect(typography.bodyFont).toContain("Inter");
+    expect(typography.titleFont).toContain("Plus Jakarta Sans");
     expect(typography.monoFont).toContain("JetBrains Mono");
     const small = await smallTextCount(page);
     expect(small.count, JSON.stringify(small.sample)).toBe(0);

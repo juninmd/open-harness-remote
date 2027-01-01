@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
 
-/** Large in-page heading and description; the topbar keeps only the breadcrumb context. */
-export function PageHeader({ title, description, aside, meta }: {
+/** Page heading: the title, an optional count or timestamp and one aside. */
+export function PageHeader({ title, aside, meta }: {
   title: string;
-  description?: ReactNode;
   aside?: ReactNode;
   meta?: ReactNode;
 }) {
@@ -14,7 +13,6 @@ export function PageHeader({ title, description, aside, meta }: {
           <h1>{title}</h1>
           {meta}
         </div>
-        {description && <p>{description}</p>}
       </div>
       {aside && <div className="page-header-aside">{aside}</div>}
     </header>

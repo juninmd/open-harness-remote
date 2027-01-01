@@ -52,18 +52,6 @@ const EMPTY_COPY: Record<Filter, { title: string; text: string }> = {
   stopped: { title: "Nenhuma sessão parada", text: "Quando você parar uma sessão, ela aparece aqui com o workspace preservado." },
 };
 
-function Stat({ label, value, children }: { label: string; value: string; children?: React.ReactNode }) {
-  return (
-    <div className="stat">
-      <dt>{label}</dt>
-      <dd>
-        <strong>{value}</strong>
-        {children}
-      </dd>
-    </div>
-  );
-}
-
 export function Sessions() {
   const { auth } = useAuth();
   const [snapshot, setSnapshot] = useState<SessionList>();
@@ -209,9 +197,7 @@ export function Sessions() {
   const full = snapshot ? occupied >= maximum : false;
   const active = sessions.filter(isActive);
   const stopped = sessions.filter(session => session.state === "stopped").length;
-  const archived = sessions.filter(session => session.state === "archived").length;
   const pullRequestSessions = sessions.filter(session => session.github_pr_number && session.state !== "archived");
-  const percent = maximum ? Math.min(100, Math.round((occupied / maximum) * 100)) : 0;
 
   const reminders: string[] = [];
   const stoppedWithoutPr = sessions.filter(session => session.state === "stopped" && !session.github_pr_number).length;
@@ -313,7 +299,6 @@ export function Sessions() {
   return (
     <Shell
       active="sessions"
-      eyebrow="Harness Remote"
       title="Visão geral"
       actions={
         <p id="capacity" className={`capacity-pill${full ? " is-full" : ""}`} role="status">{capacityText}</p>
@@ -323,22 +308,10 @@ export function Sessions() {
         <p id="error" role="alert" hidden={!error}>{error}</p>
         <PageHeader
           title="Visão geral"
-          description="Sessões OpenCode isoladas em Kubernetes. Escolha um repositório para abrir um workspace ou retome uma sessão existente."
+         
         />
 
-        <div className="overview-top">
-          <CreateForm full={full} creating={creating} onCreating={setCreating} onError={setError} sessions={sessions} />
-          <section className="overview-panel" aria-label="Resumo do ambiente">
-            <dl className="overview-stats" aria-label="Resumo do ambiente">
-              <Stat label="Ativas" value={formatNumber(active.length)} />
-              <Stat label="Capacidade" value={`${percent}%`}>
-                <span className="stat-meter" aria-hidden="true"><span style={{ width: `${percent}%` }} /></span>
-              </Stat>
-              <Stat label="Pull requests" value={formatNumber(pullRequestSessions.length)} />
-              <Stat label="Arquivadas" value={formatNumber(archived)} />
-            </dl>
-          </section>
-        </div>
+        <CreateForm full={full} creating={creating} onCreating={setCreating} onError={setError} sessions={sessions} />
 
         <p id="stopped-reminder" role="status" className="home-reminder" hidden={reminders.length === 0}>{reminders.join(" ")}</p>
 
@@ -504,7 +477,6 @@ export function Sessions() {
             </ul>
           )}
           <div id="sessions-empty" className="empty-state" hidden={!snapshot || visible.length > 0}>
-            <span className="empty-icon" aria-hidden="true"><Icon name="sparkles" /></span>
             <h3>{empty.title}</h3>
             <p className="muted">{empty.text}</p>
           </div>

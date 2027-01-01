@@ -131,10 +131,10 @@ test.describe("Artefatos da sessão", () => {
     // Closes the panel and returns to chat.
     await page.locator("#artifact-close").click();
     await expect(page.locator("#artifact-pane")).toBeHidden();
-    await expect(page.locator("#artifacts-toggle")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator("#artifacts-mode")).toHaveAttribute("aria-pressed", "false");
 
     // Other kinds render safely inside the sandbox with zero external requests.
-    await page.locator("#artifacts-toggle").click();
+    await page.locator("#artifacts-mode").click();
     await expect(page.locator("#artifact-pane")).toBeVisible();
     const selector = page.locator("#artifact-list");
     await expect(selector).toBeVisible();
@@ -215,7 +215,7 @@ fetch("https://example.com/csp-probe")
     }, CONTENT_SECURITY_POLICY);
     const renderResponsePromise = page.waitForResponse(response =>
       response.url().endsWith(`/api/sessions/${SESSION_ID}/artifacts/csp-probe/versions/1/render`));
-    await page.locator("#artifacts-toggle").click();
+    await page.locator("#artifacts-mode").click();
     await expect(page.locator("#artifact-pane")).toBeVisible();
     await expect(page.locator("#artifact-list [data-artifact-slug=\"csp-probe\"]")).toBeVisible();
     const renderResponse = await renderResponsePromise;
@@ -259,8 +259,8 @@ fetch("https://example.com/csp-probe")
     await mockApi(page, state);
     await page.goto(`/session?id=${SESSION_ID}`);
     await expect(page.locator("#messages")).toContainText("Qual é o erro?");
-    await expect(page.locator("#artifacts-toggle .artifact-count")).toHaveCount(0);
-    await page.locator("#artifacts-toggle").click();
+    await expect(page.locator("#artifacts-mode .artifact-count")).toHaveCount(0);
+    await page.locator("#artifacts-mode").click();
     await expect(page.locator("#artifact-empty")).toContainText("Nenhum artefato ainda");
     expect(await axeViolations(page)).toEqual([]);
   });

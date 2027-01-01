@@ -215,7 +215,7 @@ export class Sessions {
         const maxConcurrentChildren = delegationConcurrencyLimit(environment.capacity);
         const [children] = await tx<{ count: number }[]>`SELECT count(*)::int AS count FROM harness_sessions
           WHERE environment_id = ${this.environment} AND parent_session_id = ${parent.id}
-            AND delegation_status IN ('pending', 'running')`;
+            AND delegation_status IN ('pending', 'running') AND state NOT IN ('archived', 'archiving')`;
         if (children.count >= maxConcurrentChildren) throw new SessionError(409, "Todas as vagas estão ocupadas.", true);
       }
       const [usage] = await tx<{ occupied: number }[]>`SELECT count(*)::int AS occupied
@@ -309,7 +309,10 @@ export class Sessions {
         catch { throw new SessionError(409, "Não foi possível verificar o workspace com segurança. Os arquivos foram mantidos; tente novamente."); }
         if (reason) throw new SessionError(409, reason);
       }
-      const [updated] = await tx<Session[]>`UPDATE harness_sessions SET state = 'archiving', last_error = NULL, failure_code = NULL
+      const [updated] = await tx<Session[]>`UPDATE harness_sessions SET state = 'archiving', last_error = NULL, failure_code = NULL,
+          delegation_status = CASE WHEN delegation_status IN ('pending', 'running') THEN 'cancelled' ELSE delegation_status END,
+          delegation_error = CASE WHEN delegation_status IN ('pending', 'running') THEN 'Sessão arquivada.' ELSE delegation_error END,
+          delegation_completed_at = CASE WHEN delegation_status IN ('pending', 'running') THEN now() ELSE delegation_completed_at END
         WHERE id = ${id} RETURNING id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url, last_activity_at, pull_request_created_at, last_resumed_at, issue_url, issue_lane, board_lane, parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error, delegation_requested_at, delegation_completed_at, delegation_result_delivered_at`;
       return updated;
     });
@@ -485,97 +488,118 @@ export class Sessions {
     } catch { /* Stopping/archiving must proceed even if capture fails. */ }
   }
 
-  async reconcile() {
+  async reconcile(): Promise<{ transitioning: boolean }> {
     const candidates = await this.db<{ id: string; owner_id: string; repository_url: string | null; default_branch: string | null; work_branch: string | null }[]>`SELECT id, owner_id, repository_url, default_branch, work_branch FROM harness_sessions
       WHERE environment_id = ${this.environment} AND state NOT IN ('stopped', 'archived') ORDER BY created_at`;
-    for (const { id, owner_id } of candidates) {
-      await this.db.begin(async tx => {
-        const [session] = await tx<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url
-          FROM harness_sessions WHERE id = ${id} FOR UPDATE SKIP LOCKED`;
-        if (!session || session.state === "stopped" || session.state === "archived") return;
-        let state: State = session.state;
-        let uid = session.pod_uid;
-        let error: string | null = null;
-        let failureCode: SessionFailureCode | null = null;
-        try {
-          const pod = await this.executor.getPod(id);
-          if (session.state === "stopping") {
-            if (pod) {
-              if (!pod.terminating) {
-                await this.captureTranscriptBestEffort(session, owner_id, tx);
-                await this.executor.stopPod(id);
-              } else if (pod.deletionTimestamp && Date.now() - Date.parse(pod.deletionTimestamp) > POD_DELETE_TIMEOUT_MS) {
-                // Deletion is stuck (e.g. kubelet still pulling the image).
-                // Force-remove the pod object so the session can settle.
-                await this.executor.forceStopPod?.(id);
+    let transitioning = false;
+    let cursor = 0;
+    const worker = async () => {
+      for (;;) {
+        const next = candidates[cursor++];
+        if (!next) return;
+        const { id, owner_id } = next;
+        await this.db.begin(async tx => {
+          const [session] = await tx<Session[]>`SELECT id, title, state, pod_uid, last_error, failure_code, repository_url, default_branch, work_branch, github_pr_number, github_pr_url
+            FROM harness_sessions WHERE id = ${id} FOR UPDATE SKIP LOCKED`;
+          if (!session || session.state === "stopped" || session.state === "archived") return;
+          let state: State = session.state;
+          let uid = session.pod_uid;
+          let error: string | null = null;
+          let failureCode: SessionFailureCode | null = null;
+          try {
+            const pod = await this.executor.getPod(id);
+            if (session.state === "stopping") {
+              if (pod) {
+                if (!pod.terminating) {
+                  await this.captureTranscriptBestEffort(session, owner_id, tx);
+                  await this.executor.stopPod(id);
+                } else if (pod.deletionTimestamp && Date.now() - Date.parse(pod.deletionTimestamp) > POD_DELETE_TIMEOUT_MS) {
+                  // Deletion is stuck (e.g. kubelet still pulling the image).
+                  // Force-remove the pod object so the session can settle.
+                  await this.executor.forceStopPod?.(id);
+                }
+              } else {
+                state = "stopped";
+                uid = null;
               }
-            } else {
+            } else if (session.state === "archiving") {
+              if (pod && pod.ready && !pod.terminating) await this.captureTranscriptBestEffort(session, owner_id, tx);
+              state = await this.executor.archiveSession(id) ? "archived" : "archiving";
+              uid = null;
+            } else if (!pod) {
+              // Titles are generated from the first prompt, so a non-placeholder title is the prompt context available at pod creation.
+              const prompt = session.title && session.title !== untitledSessionTitle ? session.title : undefined;
+              const [volumeResult, providerResult] = await Promise.allSettled([
+                this.executor.ensureVolume(id),
+                this.providerForOwner
+                  ? this.providerForOwner(owner_id, session.repository_url ?? undefined, session.default_branch ?? undefined, session.work_branch ?? undefined, prompt ? { prompt } : undefined)
+                  : Promise.resolve(undefined),
+              ]);
+              if (providerResult.status === "rejected" && providerResult.reason instanceof EnvironmentSettingsUnreadableError) {
+                throw providerResult.reason;
+              }
+              if (volumeResult.status === "rejected") throw volumeResult.reason;
+              if (providerResult.status === "rejected") throw providerResult.reason;
+              await this.executor.createPod(id, providerResult.value);
+              state = "starting";
+              uid = null;
+            } else if (!pod.ready && !pod.terminating && pod.phase === "Failed") {
+              const hint = podFailureHint(pod);
+              await this.executor.stopPod(id).catch(() => {});
               state = "stopped";
               uid = null;
-            }
-          } else if (session.state === "archiving") {
-            if (pod && pod.ready && !pod.terminating) await this.captureTranscriptBestEffort(session, owner_id, tx);
-            state = await this.executor.archiveSession(id) ? "archived" : "archiving";
-            uid = null;
-          } else if (!pod) {
-            await this.executor.ensureVolume(id);
-            // Titles are generated from the first prompt, so a non-placeholder title is the prompt context available at pod creation.
-            const prompt = session.title && session.title !== untitledSessionTitle ? session.title : undefined;
-            await this.executor.createPod(id, await this.providerForOwner?.(owner_id, session.repository_url ?? undefined, session.default_branch ?? undefined, session.work_branch ?? undefined, prompt ? { prompt } : undefined));
-            state = "starting";
-            uid = null;
-          } else if (!pod.ready && !pod.terminating && pod.phase === "Failed") {
-            const hint = podFailureHint(pod);
-            await this.executor.stopPod(id).catch(() => {});
-            state = "stopped";
-            uid = null;
-            error = hint?.message ?? "O pod do executor falhou ao iniciar.";
-            failureCode = hint?.code ?? "provisioning";
-          } else if (!pod.ready && !pod.terminating && pod.waitingReason === "CrashLoopBackOff" && (pod.restartCount ?? 0) >= EXECUTOR_CRASH_RESTARTS) {
-            // Crashing after each restart keeps resetting the Ready clock, so the timeout alone would never fire.
-            await this.executor.stopPod(id);
-            state = "stopped";
-            uid = null;
-            error = `O executor reiniciou ${pod.restartCount} vezes seguidas (CrashLoopBackOff). A sessão foi parada com o workspace preservado; veja os logs do pod e tente iniciar novamente.`;
-            failureCode = "provisioning";
-          } else if (!pod.ready && !pod.terminating && notReadyForMs(pod) > EXECUTOR_START_TIMEOUT_MS) {
-            // The executor never became ready (slow image pull, probe never
-            // passes). Fail the start explicitly instead of spinning in
-            // "starting" forever; the PVC/workspace is preserved.
-            await this.executor.stopPod(id);
-            state = "stopped";
-            uid = null;
-            error = lostReadiness(pod)
-              ? "O executor ficou indisponível por 10 minutos. A sessão foi parada com o workspace preservado; tente iniciar novamente."
-              : "O executor não ficou pronto em 10 minutos (primeira inicialização baixa a imagem do runner). A sessão foi parada com o workspace preservado; tente iniciar novamente.";
-            failureCode = "timeout";
-          } else {
-            state = pod.ready && !pod.terminating ? "running" : "starting";
-            uid = pod.uid;
-            if (!pod.ready && !pod.terminating) {
-              const hint = podFailureHint(pod);
-              if (hint) {
-                error = hint.message;
-                failureCode = hint.code;
+              error = hint?.message ?? "O pod do executor falhou ao iniciar.";
+              failureCode = hint?.code ?? "provisioning";
+            } else if (!pod.ready && !pod.terminating && pod.waitingReason === "CrashLoopBackOff" && (pod.restartCount ?? 0) >= EXECUTOR_CRASH_RESTARTS) {
+              // Crashing after each restart keeps resetting the Ready clock, so the timeout alone would never fire.
+              await this.executor.stopPod(id);
+              state = "stopped";
+              uid = null;
+              error = `O executor reiniciou ${pod.restartCount} vezes seguidas (CrashLoopBackOff). A sessão foi parada com o workspace preservado; veja os logs do pod e tente iniciar novamente.`;
+              failureCode = "provisioning";
+            } else if (!pod.ready && !pod.terminating && notReadyForMs(pod) > EXECUTOR_START_TIMEOUT_MS) {
+              // The executor never became ready (slow image pull, probe never
+              // passes). Fail the start explicitly instead of spinning in
+              // "starting" forever; the PVC/workspace is preserved.
+              await this.executor.stopPod(id);
+              state = "stopped";
+              uid = null;
+              error = lostReadiness(pod)
+                ? "O executor ficou indisponível por 10 minutos. A sessão foi parada com o workspace preservado; tente iniciar novamente."
+                : "O executor não ficou pronto em 10 minutos (primeira inicialização baixa a imagem do runner). A sessão foi parada com o workspace preservado; tente iniciar novamente.";
+              failureCode = "timeout";
+            } else {
+              state = pod.ready && !pod.terminating ? "running" : "starting";
+              uid = pod.uid;
+              if (!pod.ready && !pod.terminating) {
+                const hint = podFailureHint(pod);
+                if (hint) {
+                  error = hint.message;
+                  failureCode = hint.code;
+                }
               }
             }
+          } catch (failure) {
+            if (failure instanceof EnvironmentSettingsUnreadableError) {
+              // Retrying cannot decrypt them; the person has to act before this session can start.
+              state = "stopped";
+              uid = null;
+              error = failure.message;
+              failureCode = "credential";
+            } else {
+              error = "Falha ao consultar ou provisionar o executor. Nova tentativa automática.";
+              failureCode = classifyFailure({ message: failure instanceof Error ? failure.message : String(failure) });
+            }
           }
-        } catch (failure) {
-          if (failure instanceof EnvironmentSettingsUnreadableError) {
-            // Retrying cannot decrypt them; the person has to act before this session can start.
-            state = "stopped";
-            uid = null;
-            error = failure.message;
-            failureCode = "credential";
-          } else {
-            error = "Falha ao consultar ou provisionar o executor. Nova tentativa automática.";
-            failureCode = classifyFailure({ message: failure instanceof Error ? failure.message : String(failure) });
-          }
-        }
-        if (error) error = redactSecrets(error, owner_id);
-        await tx`UPDATE harness_sessions SET state = ${state}, pod_uid = ${uid}, last_error = ${error}, failure_code = ${failureCode}
-          WHERE id = ${id}`;
-      });
-    }
+          if (state === "starting" || state === "stopping" || state === "archiving") transitioning = true;
+          if (error) error = redactSecrets(error, owner_id);
+          await tx`UPDATE harness_sessions SET state = ${state}, pod_uid = ${uid}, last_error = ${error}, failure_code = ${failureCode}
+            WHERE id = ${id}`;
+        });
+      }
+    };
+    const concurrency = Math.min(candidates.length, 8);
+    if (concurrency > 0) await Promise.all(Array.from({ length: concurrency }, () => worker()));
+    return { transitioning };
   }
 }

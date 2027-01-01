@@ -43,7 +43,7 @@ const shellQuote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
 const validationScript = "/opt/harness/deploy/validate-workspace.ts";
 const sanitizedRunnerPath = "/usr/local/go/bin:/usr/local/cargo/bin:/usr/local/bin:/usr/bin:/bin";
 const baselineInitCommand = [
-  `if [ -f ${validationScript} ] && [ -d /session/workspace ]; then`,
+  `if [ ! -f /session/.harness/baseline.json ] && [ -f ${validationScript} ] && [ -d /session/workspace ]; then`,
   "  mkdir -p /session/.harness;",
   `  (cd /session/workspace && env -i PATH=${sanitizedRunnerPath} HOME=/session/home CI=true HARNESS_VALIDATION_MODE=baseline HARNESS_VALIDATION_OUTPUT=/session/.harness/baseline.json bun ${validationScript} >/session/.harness/baseline.log 2>&1) || true;`,
   "fi",
@@ -172,11 +172,13 @@ export class Kubernetes implements Executor {
   /** Executor password per `id:uid`; a replaced pod has a new uid, so a stale entry is never reused. */
   private readonly executorPasswords = new Map<string, string>();
   private readonly executorProxyPasswords = new Map<string, string>();
+  private readonly executorPasswordInFlight = new Map<string, Promise<string>>();
+  private readonly executorProxyPasswordInFlight = new Map<string, Promise<string>>();
   /** `callback` lets the in-pod agent tool ask this manager for a pull request (see deploy/harness-mcp.ts). */
   constructor(private readonly namespace: string, private readonly sshHost?: string, private readonly callback?: { url: string; token: (id: string) => string }, private readonly placement: Placement = { hardened: true }, private readonly runner: RunnerConfig = parseRunnerConfig(process.env)) {
     if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(namespace)) throw new Error("Invalid Kubernetes namespace");
     if (sshHost && !/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(sshHost)) throw new Error("Invalid SSH host alias");
-    setInterval(() => {
+    const timer = setInterval(() => {
       for (const [key, forward] of this.previewForwards) {
         if (forward.process.exitCode !== null || (forward.connections === 0 && Date.now() - forward.lastUsed > 10 * 60_000)) {
           this.previewForwards.delete(key);
@@ -184,6 +186,7 @@ export class Kubernetes implements Executor {
         }
       }
     }, 60_000);
+    timer.unref?.();
   }
 
   private place<T extends Parameters<typeof applyPlacement>[0]>(spec: T): T {
@@ -312,11 +315,13 @@ export class Kubernetes implements Executor {
   }
 
   async createPod(id: string, provider?: { env: Record<string, string> }) {
-    const authSecret = await this.ensureAuthSecret(id);
-    const providerSecret = await this.ensureProviderSecret(id, provider);
     const gitTokenKey = provider?.env.HARNESS_REPOSITORY_URL?.startsWith("https://github.com/")
       ? "HARNESS_GITHUB_TOKEN" : provider?.env.HARNESS_REPOSITORY_URL ? "HARNESS_GITLAB_TOKEN" : undefined;
-    const workspaceSecret = await this.ensureWorkspaceSecret(id, provider, gitTokenKey);
+    const [authSecret, providerSecret, workspaceSecret] = await Promise.all([
+      this.ensureAuthSecret(id),
+      this.ensureProviderSecret(id, provider),
+      this.ensureWorkspaceSecret(id, provider, gitTokenKey),
+    ]);
     const workspaceEnv: object[] = [
       { name: "HARNESS_WORK_BRANCH", value: provider?.env.HARNESS_WORK_BRANCH ?? `harness/${id.slice(0, 8)}` },
       { name: "HARNESS_REPOSITORY_URL", value: provider?.env.HARNESS_REPOSITORY_URL ?? "" },
@@ -335,6 +340,7 @@ export class Kubernetes implements Executor {
         initContainers: [...(provider?.env.HARNESS_SKILL_REPOS ? [{
           name: "skills",
           image: this.runner.image,
+          imagePullPolicy: "IfNotPresent",
           command: ["/bin/sh", "-c"],
           args: [SKILL_CLONE_SCRIPT],
           env: [{ name: "HARNESS_SKILL_REPOS", value: provider.env.HARNESS_SKILL_REPOS }],
@@ -345,8 +351,9 @@ export class Kubernetes implements Executor {
           // Reuse the runner image (already pulled for the main containers):
           // it ships git+curl, so fresh PVCs skip the per-session apk download.
           image: this.runner.image,
+          imagePullPolicy: "IfNotPresent",
           command: ["/bin/sh", "-ec"],
-          args: ["mkdir -p " + CONFIG_DIR + "/plugins; if [ -n \"${HARNESS_GLOBAL_INSTRUCTIONS:-}\" ]; then printf '%s' \"$HARNESS_GLOBAL_INSTRUCTIONS\" > " + GLOBAL_INSTRUCTIONS_FILE + "; else rm -f " + GLOBAL_INSTRUCTIONS_FILE + "; fi; if [ -n \"${HARNESS_HOOK_PLUGIN_CONTENT:-}\" ]; then printf '%s' \"$HARNESS_HOOK_PLUGIN_CONTENT\" > " + HOOK_PLUGIN_FILE + "; else rm -f " + HOOK_PLUGIN_FILE + "; fi; if [ ! -e /session/workspace/.git ]; then if [ -n \"${HARNESS_REPOSITORY_URL:-}\" ]; then printf '%s\\n' '#!/bin/sh' 'case \"$1\" in *Username*) case \"$HARNESS_REPOSITORY_URL\" in https://github.com/*) printf \"%s\\n\" x-access-token ;; *) printf \"%s\\n\" oauth2 ;; esac ;; *) case \"$HARNESS_REPOSITORY_URL\" in https://github.com/*) printf \"%s\\n\" \"$HARNESS_GITHUB_TOKEN\" ;; *) printf \"%s\\n\" \"$HARNESS_GITLAB_TOKEN\" ;; esac ;; esac' > /session/home/github-askpass; chmod 700 /session/home/github-askpass; export HOME=/session/home GIT_TERMINAL_PROMPT=0; git config --global core.askPass /session/home/github-askpass; if [ ! -d /session/repository/.git ]; then git clone --no-checkout --depth 1 --branch \"$HARNESS_DEFAULT_BRANCH\" \"$HARNESS_REPOSITORY_URL\" /session/repository; fi; git -C /session/repository worktree add --no-track -b \"$HARNESS_WORK_BRANCH\" /session/workspace \"refs/remotes/origin/$HARNESS_DEFAULT_BRANCH\"; else mkdir -p /session/workspace; git init /session/workspace; git -C /session/workspace checkout -b \"$HARNESS_WORK_BRANCH\"; fi; fi; if [ -e /session/workspace/.git ] && [ -n \"${HARNESS_REPOSITORY_URL:-}\" ] && [ -n \"${HARNESS_DEFAULT_BRANCH:-}\" ]; then export HOME=/session/home GIT_TERMINAL_PROMPT=0; git config --global core.askPass /session/home/github-askpass; git -C /session/workspace fetch --quiet --depth=1 origin \"$HARNESS_DEFAULT_BRANCH:refs/remotes/origin/$HARNESS_DEFAULT_BRANCH\" || true; git -C /session/workspace fetch --quiet origin \"$HARNESS_WORK_BRANCH:refs/remotes/origin/$HARNESS_WORK_BRANCH\" || true; fi; if [ -e /session/workspace/.git ]; then common=$(git -C /session/workspace rev-parse --git-common-dir 2>/dev/null || true); case \"$common\" in \"\") ;; /*) ;; *) common=\"/session/workspace/$common\" ;; esac; if [ -n \"$common\" ]; then mkdir -p \"$common/info\"; grep -qxF \".harness/\" \"$common/info/exclude\" 2>/dev/null || printf '%s\\n' \".harness/\" >> \"$common/info/exclude\"; fi; mkdir -p /session/workspace/.harness/artifacts; fi; " + baselineInitCommand],
+          args: ["mkdir -p " + CONFIG_DIR + "/plugins; if [ -n \"${HARNESS_GLOBAL_INSTRUCTIONS:-}\" ]; then printf '%s' \"$HARNESS_GLOBAL_INSTRUCTIONS\" > " + GLOBAL_INSTRUCTIONS_FILE + "; else rm -f " + GLOBAL_INSTRUCTIONS_FILE + "; fi; if [ -n \"${HARNESS_HOOK_PLUGIN_CONTENT:-}\" ]; then printf '%s' \"$HARNESS_HOOK_PLUGIN_CONTENT\" > " + HOOK_PLUGIN_FILE + "; else rm -f " + HOOK_PLUGIN_FILE + "; fi; if [ ! -e /session/workspace/.git ]; then if [ -n \"${HARNESS_REPOSITORY_URL:-}\" ]; then printf '%s\\n' '#!/bin/sh' 'case \"$1\" in *Username*) case \"$HARNESS_REPOSITORY_URL\" in https://github.com/*) printf \"%s\\n\" x-access-token ;; *) printf \"%s\\n\" oauth2 ;; esac ;; *) case \"$HARNESS_REPOSITORY_URL\" in https://github.com/*) printf \"%s\\n\" \"$HARNESS_GITHUB_TOKEN\" ;; *) printf \"%s\\n\" \"$HARNESS_GITLAB_TOKEN\" ;; esac ;; esac' > /session/home/github-askpass; chmod 700 /session/home/github-askpass; export HOME=/session/home GIT_TERMINAL_PROMPT=0; git config --global core.askPass /session/home/github-askpass; if [ ! -d /session/repository/.git ]; then git clone --no-checkout --depth 1 --branch \"$HARNESS_DEFAULT_BRANCH\" \"$HARNESS_REPOSITORY_URL\" /session/repository; fi; git -C /session/repository worktree add --no-track -b \"$HARNESS_WORK_BRANCH\" /session/workspace \"refs/remotes/origin/$HARNESS_DEFAULT_BRANCH\"; else mkdir -p /session/workspace; git init /session/workspace; git -C /session/workspace checkout -b \"$HARNESS_WORK_BRANCH\"; fi; elif [ -n \"${HARNESS_REPOSITORY_URL:-}\" ] && [ -n \"${HARNESS_DEFAULT_BRANCH:-}\" ]; then export HOME=/session/home GIT_TERMINAL_PROMPT=0; git config --global core.askPass /session/home/github-askpass; git -C /session/workspace fetch --quiet --depth=1 origin \"$HARNESS_DEFAULT_BRANCH:refs/remotes/origin/$HARNESS_DEFAULT_BRANCH\" || true; git -C /session/workspace fetch --quiet origin \"$HARNESS_WORK_BRANCH:refs/remotes/origin/$HARNESS_WORK_BRANCH\" || true; fi; if [ -e /session/workspace/.git ]; then common=$(git -C /session/workspace rev-parse --git-common-dir 2>/dev/null || true); case \"$common\" in \"\") ;; /*) ;; *) common=\"/session/workspace/$common\" ;; esac; if [ -n \"$common\" ]; then mkdir -p \"$common/info\"; grep -qxF \".harness/\" \"$common/info/exclude\" 2>/dev/null || printf '%s\\n' \".harness/\" >> \"$common/info/exclude\"; fi; mkdir -p /session/workspace/.harness/artifacts; fi; " + baselineInitCommand],
           env: workspaceEnv,
           resources: this.runner.agentResources,
           volumeMounts,
@@ -380,7 +387,7 @@ export class Kubernetes implements Executor {
           ...(providerSecret ? { envFrom: [{ secretRef: { name: providerSecret } }] } : {}),
           readinessProbe: {
             exec: { command: ["/bin/sh", "-c", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4096/api/info | grep -q '401'"] },
-            periodSeconds: 3,
+            periodSeconds: 1,
           },
           resources: this.runner.agentResources,
           volumeMounts: [...volumeMounts, authMount],
@@ -394,7 +401,7 @@ export class Kubernetes implements Executor {
           ],
           readinessProbe: {
             exec: { command: ["/bin/sh", "-c", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:14100/api/info | grep -q '401'"] },
-            periodSeconds: 3,
+            periodSeconds: 1,
           },
           resources: { requests: { cpu: "25m", memory: "64Mi" }, limits: { cpu: "250m", memory: "256Mi" } },
           volumeMounts: [authMount],
@@ -883,11 +890,13 @@ export class Kubernetes implements Executor {
       if (!pod.metadata.deletionTimestamp) await this.stopPod(id);
       return false;
     }
-    const pvcDeleted = await this.deleteOwnedResource("persistentvolumeclaims", id);
-    const secretDeleted = await this.deleteOwnedResource("secrets", id, `${this.name(id)}-auth`);
-    const providerSecretDeleted = await this.deleteOwnedResource("secrets", id, `${this.name(id)}-provider`);
-    const workspaceSecretDeleted = await this.deleteOwnedResource("secrets", id, `${this.name(id)}-workspace`);
-    return pvcDeleted && secretDeleted && providerSecretDeleted && workspaceSecretDeleted;
+    const deleted = await Promise.all([
+      this.deleteOwnedResource("persistentvolumeclaims", id),
+      this.deleteOwnedResource("secrets", id, `${this.name(id)}-auth`),
+      this.deleteOwnedResource("secrets", id, `${this.name(id)}-provider`),
+      this.deleteOwnedResource("secrets", id, `${this.name(id)}-workspace`),
+    ]);
+    return deleted.every(Boolean);
   }
 
   /** Runner image configured for new/recreated session pods (diagnostics only). */
@@ -905,23 +914,37 @@ export class Kubernetes implements Executor {
     return version;
   }
 
+  private async executorPassword(id: string, uid: string): Promise<string> {
+    const cacheKey = `${id}:${uid}`;
+    const cached = this.executorPasswords.get(cacheKey);
+    if (cached) return cached;
+    let loading = this.executorPasswordInFlight.get(cacheKey);
+    if (!loading) {
+      loading = (async () => {
+        const password = await this.kubectl(["exec", this.name(id), "-c", "opencode", "--", "cat", "/run/harness-auth/server-password"])
+          .catch(async () => /server password\s+(\S+)/.exec(await this.kubectl(["logs", this.name(id), "-c", "opencode"]))?.[1]);
+        if (!password) throw new Error("The executor credential is unavailable");
+        const confirmed = await this.getPod(id);
+        if (confirmed?.uid !== uid || !confirmed.ready || confirmed.terminating) {
+          throw new Error("The session executor changed during authentication");
+        }
+        for (const key of this.executorPasswords.keys()) if (key.startsWith(`${id}:`)) this.executorPasswords.delete(key);
+        if (this.executorPasswords.size >= 256) this.executorPasswords.delete(this.executorPasswords.keys().next().value as string);
+        this.executorPasswords.set(cacheKey, password);
+        return password;
+      })().finally(() => {
+        if (this.executorPasswordInFlight.get(cacheKey) === loading) this.executorPasswordInFlight.delete(cacheKey);
+      });
+      this.executorPasswordInFlight.set(cacheKey, loading);
+    }
+    return loading;
+  }
+
   async openCode(id: string, uid: string, path: string, body?: object, method: "GET" | "POST" | "DELETE" = body === undefined ? "GET" : "POST", signal?: AbortSignal) {
     const pod = await this.getPod(id);
     if (!pod?.ready || pod.terminating || pod.uid !== uid) throw new Error("The session executor has changed");
     const cacheKey = `${id}:${uid}`;
-    let password = this.executorPasswords.get(cacheKey);
-    if (!password) {
-      password = await this.kubectl(["exec", this.name(id), "-c", "opencode", "--", "cat", "/run/harness-auth/server-password"])
-        .catch(async () => /server password\s+(\S+)/.exec(await this.kubectl(["logs", this.name(id), "-c", "opencode"]))?.[1]);
-      if (!password) throw new Error("The executor credential is unavailable");
-      const confirmed = await this.getPod(id);
-      if (confirmed?.uid !== uid || !confirmed.ready || confirmed.terminating) {
-        throw new Error("The session executor changed during authentication");
-      }
-      for (const key of this.executorPasswords.keys()) if (key.startsWith(`${id}:`)) this.executorPasswords.delete(key);
-      if (this.executorPasswords.size >= 256) this.executorPasswords.delete(this.executorPasswords.keys().next().value as string);
-      this.executorPasswords.set(cacheKey, password);
-    }
+    const password = await this.executorPassword(id, uid);
     const authorization = Buffer.from(`opencode:${password}`).toString("base64");
     const script = [
       "set -eu; umask 077; read -r auth",
@@ -948,19 +971,27 @@ export class Kubernetes implements Executor {
 
   private async executorProxyPassword(id: string, uid: string) {
     const cacheKey = `${id}:${uid}`;
-    let password = this.executorProxyPasswords.get(cacheKey);
-    if (!password) {
-      password = await this.kubectl(["exec", this.name(id), "-c", "opencode", "--", "cat", "/run/harness-auth/proxy-password"]);
-      if (!password) throw new Error("The executor proxy credential is unavailable");
-      const confirmed = await this.getPod(id);
-      if (confirmed?.uid !== uid || !confirmed.ready || confirmed.terminating) {
-        throw new Error("The session executor changed during authentication");
-      }
-      for (const key of this.executorProxyPasswords.keys()) if (key.startsWith(`${id}:`)) this.executorProxyPasswords.delete(key);
-      if (this.executorProxyPasswords.size >= 256) this.executorProxyPasswords.delete(this.executorProxyPasswords.keys().next().value as string);
-      this.executorProxyPasswords.set(cacheKey, password);
+    const cached = this.executorProxyPasswords.get(cacheKey);
+    if (cached) return cached;
+    let loading = this.executorProxyPasswordInFlight.get(cacheKey);
+    if (!loading) {
+      loading = (async () => {
+        const password = await this.kubectl(["exec", this.name(id), "-c", "opencode", "--", "cat", "/run/harness-auth/proxy-password"]);
+        if (!password) throw new Error("The executor proxy credential is unavailable");
+        const confirmed = await this.getPod(id);
+        if (confirmed?.uid !== uid || !confirmed.ready || confirmed.terminating) {
+          throw new Error("The session executor changed during authentication");
+        }
+        for (const key of this.executorProxyPasswords.keys()) if (key.startsWith(`${id}:`)) this.executorProxyPasswords.delete(key);
+        if (this.executorProxyPasswords.size >= 256) this.executorProxyPasswords.delete(this.executorProxyPasswords.keys().next().value as string);
+        this.executorProxyPasswords.set(cacheKey, password);
+        return password;
+      })().finally(() => {
+        if (this.executorProxyPasswordInFlight.get(cacheKey) === loading) this.executorProxyPasswordInFlight.delete(cacheKey);
+      });
+      this.executorProxyPasswordInFlight.set(cacheKey, loading);
     }
-    return password;
+    return loading;
   }
 
   /** Long-lived SSE `/api/event` stream from the pod's scoped conversation-proxy. */

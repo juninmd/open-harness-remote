@@ -673,11 +673,16 @@ export class ProviderSettings {
 
   async runnerEnvironment(owner: string, repositoryUrl?: string, defaultBranch?: string, workBranch?: string, context?: RunnerContext): Promise<RunnerProvider | undefined> {
     if (!this.key) return workBranch && /^harness\/[0-9a-f]{8}$/.test(workBranch) ? { env: { HARNESS_WORK_BRANCH: workBranch } } : undefined;
-    const profile = await this.readFresh(owner);
+    const [profile, memoryInstructions, repositoryModel] = await Promise.all([
+      this.readFresh(owner),
+      this.memories
+        ? this.memories.instructionsFor(owner, repositoryUrl, { prompt: context?.prompt }).catch(() => "")
+        : Promise.resolve(""),
+      repositoryUrl
+        ? this.repositoryDefault(owner, repositoryUrl).catch(() => undefined)
+        : Promise.resolve(undefined),
+    ]);
     const env: Record<string, string> = {};
-    const memoryInstructions = this.memories
-      ? await this.memories.instructionsFor(owner, repositoryUrl, { prompt: context?.prompt }).catch(() => "")
-      : "";
     const { instructions: globalInstructions } = composeSessionInstructions(profile.globalInstructions, memoryInstructions, { maxChars: context?.maxChars });
     if (globalInstructions) env.HARNESS_GLOBAL_INSTRUCTIONS = globalInstructions;
     if (profile.hookPlugin) env.HARNESS_HOOK_PLUGIN_CONTENT = profile.hookPlugin;
@@ -703,14 +708,11 @@ export class ProviderSettings {
       env.HARNESS_WORK_BRANCH = workBranch;
     }
     let effectiveModel = profile.defaultModel;
-    if (repositoryUrl) {
-      const repositoryModel = await this.repositoryDefault(owner, repositoryUrl).catch(() => undefined);
-      if (repositoryModel && validModelReference(repositoryModel)) {
-        const providerId = repositoryModel.slice(0, repositoryModel.indexOf("/"));
-        const providerKnown = providerId === "litellm" || providerId === "opencode-go" || providerId === "opencode"
-          || (profile.customProviders ?? []).some(provider => provider.id === providerId);
-        if (providerKnown) effectiveModel = repositoryModel;
-      }
+    if (repositoryUrl && repositoryModel && validModelReference(repositoryModel)) {
+      const providerId = repositoryModel.slice(0, repositoryModel.indexOf("/"));
+      const providerKnown = providerId === "litellm" || providerId === "opencode-go" || providerId === "opencode"
+        || (profile.customProviders ?? []).some(provider => provider.id === providerId);
+      if (providerKnown) effectiveModel = repositoryModel;
     }
     const config: Record<string, unknown> = { $schema: "https://opencode.ai/config.json" };
     if (effectiveModel) config.model = effectiveModel;

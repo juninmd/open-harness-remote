@@ -196,9 +196,11 @@ const environmentSettings = new EnvironmentSettings(
 );
 const unreadableSettings = await environmentSettings.loadSecrets();
 if (unreadableSettings) console.warn(`Environment settings: ${unreadableSettings} owner(s) have variables that cannot be decrypted with the current HARNESS_AUTH_SECRET.`);
-const sessions = new Sessions(db, namespace, executor, async (owner, repositoryUrl, defaultBranch, workBranch) => {
-  const base = await providerSettings.runnerEnvironment(owner, repositoryUrl, defaultBranch, workBranch);
-  const customEnv = await environmentSettings.runtimeEnv(owner);
+const sessions = new Sessions(db, namespace, executor, async (owner, repositoryUrl, defaultBranch, workBranch, context) => {
+  const [base, customEnv] = await Promise.all([
+    providerSettings.runnerEnvironment(owner, repositoryUrl, defaultBranch, workBranch, context),
+    environmentSettings.runtimeEnv(owner),
+  ]);
   void environmentSettings.syncEgress(owner).catch(() => {});
   if (!base && !Object.keys(customEnv).length) return undefined;
   return { ...(base ?? {}), env: { ...customEnv, ...(base?.env ?? {}) } };
@@ -277,6 +279,8 @@ const delegationProcessor = new DelegationProcessor({
 }, positiveInterval("HARNESS_DELEGATION_INTERVAL_MS", 5_000));
 
 let reconciling = false;
+let reconcilePending = false;
+let reconcileFastTimer: ReturnType<typeof setTimeout> | undefined;
 let retaining = false;
 const previewActivity = new Map<string, number>();
 async function handlePreviewRequest(
@@ -421,14 +425,33 @@ async function handlePreviewRequest(
 }
 
 async function reconcile() {
-  if (reconciling) return;
+  if (reconciling) {
+    reconcilePending = true;
+    return;
+  }
   reconciling = true;
+  if (reconcileFastTimer) {
+    clearTimeout(reconcileFastTimer);
+    reconcileFastTimer = undefined;
+  }
+  let transitioning = false;
   try {
-    await sessions.reconcile();
+    do {
+      reconcilePending = false;
+      const result = await sessions.reconcile();
+      transitioning = result.transitioning;
+    } while (reconcilePending);
   } catch {
     console.error("Session reconciliation failed; retrying.");
   } finally {
     reconciling = false;
+    if (transitioning && !reconcileFastTimer) {
+      reconcileFastTimer = setTimeout(() => {
+        reconcileFastTimer = undefined;
+        void reconcile();
+      }, 1000);
+      reconcileFastTimer.unref?.();
+    }
   }
 }
 

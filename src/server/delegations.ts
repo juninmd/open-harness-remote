@@ -209,7 +209,7 @@ export class Delegations {
       parent_session_id, delegation_depth, delegation_status, delegation_task, delegation_result, delegation_error,
       delegation_requested_at, delegation_completed_at, delegation_result_delivered_at FROM harness_sessions
       WHERE environment_id = ${this.environment} AND parent_session_id IS NOT NULL
-        AND delegation_status IN ('pending', 'running') AND state NOT IN ('archived', 'archiving')
+        AND delegation_status IN ('pending', 'running')
       ORDER BY created_at LIMIT 100`;
   }
 

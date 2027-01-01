@@ -34,17 +34,24 @@ export function splitSkillSources(skills: unknown): { entries: unknown[]; reposi
 export const skillRepositoriesEnv = (repositories: SkillRepository[]) => repositories.map(({ dir, url }) => `${dir} ${url}`).join("\n");
 
 /** Runs in /bin/sh with HARNESS_SKILL_REPOS set. Never fails the pod: an unreachable repository only skips its skills, and the whole step stops starting new clones after 120 s so a black-holed egress cannot eat the session start timeout. */
-export const SKILL_CLONE_SCRIPT = `d="\${HARNESS_SKILLS_DIR:-${SKILLS_DIR}}"; mkdir -p "$d"
+export const SKILL_CLONE_SCRIPT = `d="\${HARNESS_SKILLS_DIR:-${SKILLS_DIR}}"; mkdir -p "$d" "$d/.tmp"
 export HOME=\${HOME:-/session/home} GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/true
 start=$(date +%s)
-printf '%s\\n' "\${HARNESS_SKILL_REPOS:-}" | while read -r name url; do
+list="$d/.tmp/.list"
+printf '%s\\n' "\${HARNESS_SKILL_REPOS:-}" > "$list"
+pids=""
+while read -r name url; do
   [ -n "$name" ] && [ -n "$url" ] || continue
   [ -d "$d/$name" ] && continue
   if [ $(( $(date +%s) - start )) -ge 120 ]; then echo "skills: $name skipped (time budget spent)" >&2; continue; fi
-  tmp="$d/.tmp/$name"; rm -rf "$tmp"; mkdir -p "$d/.tmp"
-  if timeout 45 git clone --quiet --depth 1 --single-branch -- "$url" "$tmp"; then
-    rm -rf "$tmp/.git"; mv "$tmp" "$d/$name"; echo "skills: $name ready"
-  else rm -rf "$tmp"; echo "skills: $name unavailable" >&2; fi
-done
+  (
+    tmp="$d/.tmp/$name"; rm -rf "$tmp"
+    if timeout 45 git clone --quiet --depth 1 --single-branch -- "$url" "$tmp"; then
+      rm -rf "$tmp/.git"; mv "$tmp" "$d/$name"; echo "skills: $name ready"
+    else rm -rf "$tmp"; echo "skills: $name unavailable" >&2; fi
+  ) &
+  pids="$pids $!"
+done < "$list"
+for pid in $pids; do wait "$pid" || true; done
 rm -rf "$d/.tmp"
 exit 0`;

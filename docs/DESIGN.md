@@ -11,6 +11,11 @@ Documento de trabalho para decisões de interface. Detalhes de telas e vocabulá
 - **Movimento discreto:** transições de 150–220 ms, pulso apenas no estado vivo e respeito total a `prefers-reduced-motion`. Movimento nunca substitui feedback textual de estado.
 - **Texto em pt-BR:** toda a cópia visível é em português do Brasil, direta e sem jargão de implementação. Contagens usam `plural()`; erros carregam uma frase útil e, quando técnico, um detalhe separado com ação de tentar de novo. Código, identificadores e comentários seguem em inglês.
 
+## Superfícies e largura
+
+- `src/web/polish.css` guarda a escala de raio e elevação (`--r-*`, `--elev-*`, `--hairline`). Listas são uma superfície com divisórias, não pilhas de caixas.
+- Painel lateral, composer e barra da sessão se adaptam à própria largura (container queries), não só à da janela. Abaixo de 1280 px as ações do cabeçalho viram ícones com o mesmo nome acessível.
+
 ## Acessibilidade
 
 - Alvos interativos com 44 px, foco visível e navegação por teclado; `?` e `Ctrl/⌘+K` abrem ajuda/paleta, `Esc` fecha.

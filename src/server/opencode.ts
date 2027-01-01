@@ -116,12 +116,56 @@ export class OpenCode {
   private readonly heldPermissions = new Set<string>();
   private readonly answeredPermissions = new Set<string>();
   private readonly permissionWork = new Map<string, Promise<PermissionDecisionValue | "skip">>();
+  private readonly knownConversations = new Set<string>();
+  private readonly ensuringConversation = new Map<string, Promise<void>>();
 
   constructor(
     private readonly request: Transport,
     private readonly streamEvents?: EventTransport,
     private readonly permissionGate?: Pick<AutoPermissionGate, "decide">,
   ) {}
+
+  private rememberConversation(sessionId: string, uid: string) {
+    const key = `${sessionId}:${uid}`;
+    if (this.knownConversations.has(key)) return;
+    for (const existing of this.knownConversations) {
+      if (existing.startsWith(`${sessionId}:`)) this.knownConversations.delete(existing);
+    }
+    if (this.knownConversations.size >= 512) {
+      const oldest = this.knownConversations.values().next().value;
+      if (oldest) this.knownConversations.delete(oldest);
+    }
+    this.knownConversations.add(key);
+  }
+
+  private async ensureConversation(session: Session, uid: string, id: string): Promise<void> {
+    const key = `${session.id}:${uid}`;
+    if (this.knownConversations.has(key)) return;
+    let pending = this.ensuringConversation.get(key);
+    if (!pending) {
+      const root = `/api/session/${id}`;
+      pending = (async () => {
+        const existing = await this.request(session.id, uid, root);
+        if (existing.status === 404) {
+          // An unset title asks OpenCode to generate one from the first prompt
+          // (same as T3 Code); never seed the placeholder as a real title.
+          const created = await this.request(session.id, uid, "/api/session", session.title === untitledSessionTitle ? { id } : { id, title: session.title });
+          if (created.status === 409) {
+            if ((await this.request(session.id, uid, root)).status !== 200) throw new SessionError(502, "Não foi possível localizar a conversa.");
+          } else if (created.status !== 200 || JSON.parse(created.body).data?.id !== id) {
+            throw new SessionError(502, "O executor não confirmou o identificador da conversa.");
+          }
+        } else if (existing.status !== 200) {
+          throw new SessionError(502, "Não foi possível acessar a conversa.");
+        }
+        this.rememberConversation(session.id, uid);
+      })().finally(() => {
+        if (this.ensuringConversation.get(key) === pending) this.ensuringConversation.delete(key);
+      });
+      this.ensuringConversation.set(key, pending);
+    }
+    await pending;
+  }
 
   private async autoResolvePermissions(
     session: Session, uid: string, managedId: string, pending: PendingPermission[],
@@ -350,26 +394,38 @@ export class OpenCode {
     if (operation === "questionReply" && !questionAnswers) {
       throw new SessionError(400, "A resposta da pergunta é inválida.");
     }
-    const existing = await upstream(root);
-    if (existing.status === 404) {
-      if (operation === "interrupt") throw new SessionError(409, "A conversa ainda não começou.");
-      // An unset title asks OpenCode to generate one from the first prompt
-      // (same as T3 Code); never seed the placeholder as a real title.
-      const created = await upstream("/api/session", session.title === untitledSessionTitle ? { id } : { id, title: session.title });
-      if (created.status === 409) {
-        if ((await upstream(root)).status !== 200) throw new SessionError(502, "Não foi possível localizar a conversa.");
-      } else if (created.status !== 200 || JSON.parse(created.body).data?.id !== id) {
-        throw new SessionError(502, "O executor não confirmou o identificador da conversa.");
-      }
-    } else if (existing.status !== 200) {
-      throw new SessionError(502, "Não foi possível acessar a conversa.");
-    }
+    const cacheKey = `${session.id}:${uid}`;
     if (operation === "info") {
+      let existing = await upstream(root);
+      if (existing.status === 404) {
+        const created = await upstream("/api/session", session.title === untitledSessionTitle ? { id } : { id, title: session.title });
+        if (created.status === 409) {
+          existing = await upstream(root);
+          if (existing.status !== 200) throw new SessionError(502, "Não foi possível localizar a conversa.");
+        } else if (created.status !== 200 || JSON.parse(created.body).data?.id !== id) {
+          throw new SessionError(502, "O executor não confirmou o identificador da conversa.");
+        } else {
+          existing = created;
+        }
+      } else if (existing.status !== 200) {
+        throw new SessionError(502, "Não foi possível acessar a conversa.");
+      }
+      this.rememberConversation(session.id, uid);
       try {
         const payload = JSON.parse(existing.body) as { data?: { title?: unknown } };
         const title = typeof payload.data?.title === "string" ? payload.data.title : "";
         return Response.json({ data: { title } }, { headers: { "Cache-Control": "no-store" } });
       } catch { return Response.json({ data: { title: "" } }, { headers: { "Cache-Control": "no-store" } }); }
+    }
+    if (operation === "interrupt") {
+      if (!this.knownConversations.has(cacheKey)) {
+        const existing = await upstream(root);
+        if (existing.status === 404) throw new SessionError(409, "A conversa ainda não começou.");
+        if (existing.status !== 200) throw new SessionError(502, "Não foi possível acessar a conversa.");
+        this.rememberConversation(session.id, uid);
+      }
+    } else {
+      await this.ensureConversation(session, uid, id);
     }
     if (operation === "suggestions") {
       const [commands, availableAgents, availableSkills] = await Promise.all([
@@ -443,6 +499,10 @@ export class OpenCode {
       : operation === "questionReject" ? await upstream(`${root}/form/${fields.questionId}`, undefined, "DELETE")
       : operation === "model" ? await upstream(`${root}/model`, { model: { id: fields.modelID, providerID: fields.providerID } })
       : await upstream(`${root}/interrupt`, {});
+    if (result.status === 404 && operation !== "reply" && operation !== "questionReply" && operation !== "questionReject") {
+      this.knownConversations.delete(cacheKey);
+      if (operation === "interrupt") throw new SessionError(409, "A conversa ainda não começou.");
+    }
     if (result.status === 409) throw new SessionError(409, "O estado da conversa mudou. Consulte o histórico antes de tentar novamente.");
     if (result.status < 200 || result.status >= 300) throw new SessionError(502, "O OpenCode não concluiu a solicitação.");
     if (operation === "reply") this.heldPermissions.delete(`${session.id}:${String(fields.permissionId)}`);

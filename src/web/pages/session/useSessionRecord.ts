@@ -10,7 +10,8 @@ export type Phase = "loading" | "ready" | "failed" | "invalid";
 const EMPTY_SUGGESTIONS: SessionSuggestions = { commands: [], agents: [], skills: [] };
 const VALID_ID = /^[0-9a-f-]{36}$/i;
 const TRANSIENT = new Set(["starting", "stopping", "archiving"]);
-const POLL_MS = 2500;
+const FAST_POLL_MS = 1000;
+const TITLE_POLL_MS = 2500;
 
 export const isValidSessionId = (id: string) => VALID_ID.test(id);
 
@@ -29,14 +30,17 @@ export function useSessionRecord(id: string) {
     return found;
   }, [id]);
 
-  const apply = useCallback(async (found: Session, isCurrent: () => boolean) => {
-    const next = found.state === "running" && latest.current?.state !== "running"
-      ? await api<SessionSuggestions>(`/api/sessions/${id}/suggestions`).catch(() => EMPTY_SUGGESTIONS)
-      : undefined;
+  const apply = useCallback((found: Session, isCurrent: () => boolean) => {
     if (!isCurrent()) return;
+    const becameRunning = found.state === "running" && latest.current?.state !== "running";
     document.title = isUntitled(found.title) ? "Harness Remote" : `${found.title} · Harness Remote`;
     setSession(found);
-    if (next) setSuggestions(next);
+    if (becameRunning) {
+      // Load slash-command autocomplete in the background so chat, SSE and queued prompts never wait on it.
+      void api<SessionSuggestions>(`/api/sessions/${id}/suggestions`)
+        .then(next => { if (isCurrent()) setSuggestions(next); })
+        .catch(() => { if (isCurrent()) setSuggestions(EMPTY_SUGGESTIONS); });
+    }
   }, [id]);
 
   useEffect(() => {
@@ -48,7 +52,7 @@ export function useSessionRecord(id: string) {
     setSuggestions(EMPTY_SUGGESTIONS);
     void (async () => {
       try {
-        await apply(await fetchRecord(), () => !cancelled);
+        apply(await fetchRecord(), () => !cancelled);
         if (!cancelled) setPhase("ready");
       } catch (failure) {
         if (cancelled) return;
@@ -60,16 +64,20 @@ export function useSessionRecord(id: string) {
   }, [id, fetchRecord, apply]);
 
   // The title only exists after the first prompt: keep reading the row until OpenCode has named the conversation.
-  const transient = Boolean(session && (TRANSIENT.has(session.state) || (session.state === "running" && isUntitled(session.title))));
+  const pollInterval = session && TRANSIENT.has(session.state)
+    ? FAST_POLL_MS
+    : session && session.state === "running" && isUntitled(session.title)
+      ? TITLE_POLL_MS
+      : 0;
   useEffect(() => {
-    if (!transient) return;
+    if (!pollInterval) return;
     let cancelled = false;
-    const stop = pollWhileVisible(() => fetchRecord().then(found => apply(found, () => !cancelled)).catch(() => { /* retry on the next tick */ }), POLL_MS);
+    const stop = pollWhileVisible(() => fetchRecord().then(found => apply(found, () => !cancelled)).catch(() => { /* retry on the next tick */ }), pollInterval);
     return () => { cancelled = true; stop(); };
-  }, [transient, fetchRecord, apply]);
+  }, [pollInterval, fetchRecord, apply]);
 
   /** Re-reads the row on demand (after resume, after the agent's PR lands). */
-  const reload = useCallback(async () => { await apply(await fetchRecord(), () => true); }, [fetchRecord, apply]);
+  const reload = useCallback(async () => { apply(await fetchRecord(), () => true); }, [fetchRecord, apply]);
 
   return { phase, session, setSession, suggestions, error, setError, reload };
 }

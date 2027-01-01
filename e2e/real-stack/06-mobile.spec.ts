@@ -33,7 +33,7 @@ test.describe("real-stack mobile 390x844 (dark and light)", () => {
       await expect(page.locator("#conversation-view-mode")).toBeVisible();
       await page.locator("#session-menu header button").click();
 
-      await page.locator("#artifacts-mode").click();
+      await page.locator("#artifacts-chip").click();
       await page.locator("#artifact-pane").waitFor({ timeout: 8_000 });
       await page.locator("#artifact-list").waitFor({ timeout: 5_000 });
       await page.locator('#artifact-list [data-artifact-slug="dashboard-login"] .artifact-card-button').click();

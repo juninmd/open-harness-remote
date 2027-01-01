@@ -67,4 +67,56 @@
   .settings-picker { display: grid; gap: 4px; font-size: var(--fs-caption); color: var(--text-muted); }
   .settings-picker select { min-height: 2.75rem; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--field); color: var(--text); font: inherit; font-size: var(--fs-touch); }
   .settings-shell .settings-nav { display: none; }
+  .settings-picker { margin-bottom: 10px; }
+  .settings-content button.quiet { min-height: 2.75rem; padding: 0 14px; border-radius: 8px; }
+  .settings-content .catalog-actions { display: flex; flex-direction: row; flex-wrap: wrap; flex-basis: 100%; gap: 8px; }
+  .settings-content input:not([type="checkbox"], [type="radio"]) { min-height: 2.75rem; }
+
+  /* Finger-sized controls. */
+  #session-search, #inbox-search, #board-search, .create-branch > summary { min-height: 2.75rem; }
+  .create-branch > summary { align-content: center; }
+  .sessions-toolbar #select-mode, .conversation-find button, #refresh-ports { min-width: 2.75rem; }
+  .conversation-find input, .preview-port input, #jump-latest, .todo-panel .sn-plan__head, .context-popover__link, .terminal-mode-link { min-height: 2.75rem; }
+
+  /* The session header carries the context usage, so the five views fit on one line. */
+  .session-toolbar-meta:empty { display: none; }
+  .conversation-shell .session-toolbar { padding-inline: 6px; }
+  .session-toolbar .session-tabs { flex: 1; gap: 0; }
+  .session-toolbar .session-tabs button { flex: 1 0 auto; justify-content: center; padding: 0 4px; gap: 3px; }
+  .conversation-phone-actions #context-meter { display: grid; width: auto; min-width: 2.75rem; min-height: 2.75rem; margin: 0; padding: 4px; align-content: center; justify-items: center; }
+  .conversation-phone-actions #context-meter :is(.session-context__track, .session-context__caption, #context-label) { display: none; }
+  .conversation-phone-actions #context-meter .session-context__compact { display: inline; }
+
+  .inspector { width: 100%; }
+  .preview-port .sn-field__control, .inspector .sn-field__control { min-height: 2.75rem; }
+
+  .terminal-topbar { flex-wrap: wrap; }
+  .terminal-topbar h1 { flex: 1 0 calc(100% - 4rem); }
+  .terminal-topbar.is-embedded #terminal-back { display: none; }
+  .terminal-topbar.is-embedded h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  /* Diff: one scrolling column, so the code gets the screen instead of the controls around it. */
+  .diff-pane { overflow-y: auto; }
+  .diff-pane > * { flex: none; }
+  .diff-toggle-group { display: none; }
+  .diff-toggle, .diff-tree-dir, .diff-file, .diff-link, .diff-filter input, .diff-viewed, .diff-toolbar .button, .diff-file-actions .button { min-height: 2.75rem; }
+  .diff-toolbar .button { height: auto; }
+  .diff-layout { display: flex; flex-direction: column; }
+  .diff-sidebar { max-height: 35dvh; }
+  .diff-main { overflow: visible; }
+  .diff-main :is(.diff-body, .diff-dl) { flex: none; overflow: auto visible; }
+  #validation-panel { order: 1; border-top: 1px solid var(--border); }
+  #diff-comment-form { order: 2; }
+
+  /* Artifacts: short cards and a preview that is worth scrolling to. */
+  .artifact-pane { overflow-y: auto; }
+  .artifact-pane > * { flex: none; }
+  .artifact-card-description, .artifact-description, .artifact-version-meta { display: none; }
+  .artifact-pane .artifact-viewer { min-height: 75dvh; }
+}
+
+@media (max-width: 380px) {
+  .conversation-shell .session-toolbar { padding-inline: 2px; }
+  .session-toolbar .session-tabs { padding-inline: 0; }
+  .session-toolbar .session-tabs button { padding: 0 2px; }
 }

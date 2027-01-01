@@ -250,7 +250,7 @@ export function Environment() {
                       id={`env-value-${index}`}
                       type={row.secret ? "password" : "text"}
                       className="env-mono"
-                      placeholder={row.secret && row.configured ? "Em branco mantém o valor salvo" : "Valor da variável"}
+                      placeholder={row.secret && row.configured ? "Manter valor salvo" : "Valor da variável"}
                       value={row.value}
                       maxLength={4096}
                       spellCheck={false}

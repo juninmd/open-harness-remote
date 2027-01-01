@@ -145,7 +145,7 @@ export function Inbox() {
               id="inbox-search"
               type="search"
               aria-label="Buscar no inbox"
-              placeholder="Buscar título, descrição, repositório ou tipo"
+              placeholder="Buscar no inbox"
               value={query}
               onChange={event => setQuery(event.target.value)}
             />

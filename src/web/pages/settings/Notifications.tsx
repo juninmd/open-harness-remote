@@ -85,7 +85,7 @@ export function NotificationsSection({ value, chatId, enabled, token, clearToken
         {value.configured ? `Telegram configurado${value.enabled ? "" : " (avisos desativados)"}` : "Sem bot Telegram configurado"}
       </p>
       <label htmlFor="telegram-token">Token do bot Telegram</label>
-      <input id="telegram-token" type="password" autoComplete="new-password" maxLength={256} placeholder="Deixe em branco para manter o token salvo" value={token} onChange={event => onToken(event.target.value)} />
+      <input id="telegram-token" type="password" autoComplete="new-password" maxLength={256} placeholder="Em branco mantém o token salvo" value={token} onChange={event => onToken(event.target.value)} />
       <label className="check-row"><input id="clear-telegram-token" type="checkbox" checked={clearToken} onChange={event => onClear(event.target.checked)} /> Remover o token salvo do Telegram</label>
       <label htmlFor="telegram-chat-id">Chat ID ou @canal</label>
       <input id="telegram-chat-id" maxLength={64} placeholder="123456789 ou @meu_canal" value={chatId} onChange={event => onChatId(event.target.value)} />

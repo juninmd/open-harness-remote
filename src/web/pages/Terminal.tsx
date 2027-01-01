@@ -23,6 +23,8 @@ export function TerminalPage() {
   const validId = id && SESSION_ID.test(id) ? id : null;
   const mode: TerminalMode = params.get("mode") === "shell" ? "shell" : "tui";
   const modeLabel = mode === "shell" ? "Shell da sessão" : "TUI do OpenCode";
+  // Inside the session tab, the session header already has the title and the way back.
+  const embedded = window.self !== window.top;
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -205,7 +207,7 @@ export function TerminalPage() {
 
   return (
     <>
-      <header className="terminal-topbar">
+      <header className={`terminal-topbar${embedded ? " is-embedded" : ""}`}>
         <Link id="terminal-back" className="icon-button" href={validId ? `/session?id=${encodeURIComponent(validId)}` : "/"} aria-label="Voltar para a sessão"><Icon name="chevron-left" /></Link>
         <h1 id="terminal-title">{title}</h1>
         <nav className="terminal-modes" aria-label="Modo do terminal">

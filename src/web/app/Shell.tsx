@@ -10,9 +10,8 @@ import { SoundToggle } from "./SoundToggle";
 
 export type NavKey = "sessions" | "board" | "inbox" | "pull-requests" | "settings" | "environment" | "mobile";
 
-const GROUPS: { label: string; items: { key: NavKey; label: string; href: string; icon: IconName }[] }[] = [
+const GROUPS: { items: { key: NavKey; label: string; href: string; icon: IconName }[] }[] = [
   {
-    label: "Trabalho",
     items: [
       { key: "sessions", label: "Visão geral", href: "/", icon: "layout-grid" },
       { key: "board", label: "Quadro", href: "/board", icon: "columns" },
@@ -21,7 +20,6 @@ const GROUPS: { label: string; items: { key: NavKey; label: string; href: string
     ],
   },
   {
-    label: "Sistema",
     items: [
       { key: "settings", label: "Providers", href: "/settings", icon: "settings" },
       { key: "environment", label: "Ambiente", href: "/environment", icon: "server" },
@@ -51,8 +49,7 @@ export function AppSidebar({ active, open, onClose }: { active: NavKey; open: bo
       </Link>
       <nav className="sidebar-nav" aria-label="Navegação principal">
         {GROUPS.map(group => (
-          <div className="sidebar-group" key={group.label}>
-            <p className="sidebar-heading">{group.label}</p>
+          <div className="sidebar-group" key={group.items[0]!.key}>
             {group.items.map(item => (
               <Link
                 key={item.key}
@@ -79,7 +76,6 @@ export function AppSidebar({ active, open, onClose }: { active: NavKey; open: bo
         <div className="sidebar-tools">
           <SoundToggle />
           <PushToggle />
-          <div className="sidebar-status"><span className="status-dot tone-live" /><span>Kubernetes</span></div>
           {(auth.providers.length > 0 || auth.tokenEnabled) && (
             <form id="logout" action="/auth/logout" method="post">
               <button type="submit" className="sidebar-item sidebar-logout">
@@ -95,9 +91,8 @@ export function AppSidebar({ active, open, onClose }: { active: NavKey; open: bo
 }
 
 /** App shell: persistent sidebar on desktop, drawer on mobile, slim context topbar and a single scroll surface. */
-export function Shell({ active, eyebrow = "Harness", title, actions, children }: {
+export function Shell({ active, title, actions, children }: {
   active: NavKey;
-  eyebrow?: string;
   title: string;
   actions?: ReactNode;
   children: ReactNode;
@@ -128,8 +123,6 @@ export function Shell({ active, eyebrow = "Harness", title, actions, children }:
             <Icon name="menu" />
           </button>
           <div className="topbar-crumbs">
-            <span className="topbar-root">{eyebrow}</span>
-            <span className="topbar-sep" aria-hidden="true">/</span>
             <span className="topbar-current">{title}</span>
           </div>
           {actions && <div className="topbar-actions">{actions}</div>}

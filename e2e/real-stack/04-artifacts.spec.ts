@@ -90,7 +90,7 @@ test.describe("real-stack artifacts: sandbox, versions, preview kinds, CSP and r
       if (/example\.com/.test(request.url())) externalRequests.push(request.url());
     });
 
-    await page.locator("#artifacts-toggle").click();
+    await page.locator("#artifacts-mode").click();
     await page.locator("#artifact-list").waitFor({ timeout: 8_000 });
     await page.locator('#artifact-list [data-artifact-slug="csp-probe"] .artifact-card-button').click();
     const frame = page.locator("#artifact-frame");
@@ -117,7 +117,7 @@ test.describe("real-stack artifacts: sandbox, versions, preview kinds, CSP and r
     await page.goto(`/session?id=${state().ids.aliceRunning}`);
     await expect(page.locator("#messages")).toContainText("Qual é o erro?");
     if (!(await page.locator("#artifact-pane").isVisible().catch(() => false))) {
-      await page.locator("#artifacts-toggle").click();
+      await page.locator("#artifacts-mode").click();
     }
     await page.locator("#artifact-pane").waitFor({ timeout: 5_000 });
     const handle = page.locator(".pane-resize-handle");
@@ -136,7 +136,7 @@ test.describe("real-stack artifacts: sandbox, versions, preview kinds, CSP and r
     await page.reload();
     await expect(page.locator("#messages")).toContainText("Qual é o erro?");
     if (!(await page.locator("#artifact-pane").isVisible().catch(() => false))) {
-      await page.locator("#artifacts-toggle").click();
+      await page.locator("#artifacts-mode").click();
     }
     const restoredHandle = page.locator(".pane-resize-handle");
     await restoredHandle.waitFor({ timeout: 5_000 });

@@ -1,7 +1,7 @@
 import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { Icon } from "../../app/Icon";
 
-/** Phone-only bottom sheet that holds the secondary session actions; the content stays mounted while closed. */
+/** Sheet on phones, popover on wide screens: holds the secondary session actions; the content stays mounted while closed. */
 export function SessionMenu({ children }: { children: ReactNode }) {
   const sheet = useRef<HTMLDialogElement>(null);
   const close = () => sheet.current?.close();

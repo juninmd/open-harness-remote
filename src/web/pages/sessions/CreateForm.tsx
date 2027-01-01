@@ -93,14 +93,7 @@ export function CreateForm({ full, creating, onCreating, onError, sessions }: {
   }
 
   return (
-    <section className="create-panel" aria-labelledby="create-title">
-      <div className="create-copy">
-        <span className="create-mark" aria-hidden="true"><Icon name="sparkles" /></span>
-        <div>
-          <h2 id="create-title">Em que vamos trabalhar?</h2>
-          <p>Escolha um repositório. O workspace abre em segundos; o modelo e o prompt você define na conversa.</p>
-        </div>
-      </div>
+    <section className="create-panel" aria-label="Nova sessão">
       <div id="create" className="create-actions">
         <div className="create-button-row">
           <Button className="sn-button--lg" variant="primary" id="repository-open" disabled={creating} loading={Boolean(opening) && opening !== recent?.value} iconStart={<Icon name="search" />} onClick={() => setPicking(true)}>Escolher repositório</Button>

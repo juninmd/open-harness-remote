@@ -103,7 +103,7 @@ export function Session() {
   const { phase, session, setSession, suggestions, error, setError, reload } = useSessionRecord(id);
   const [view, setView] = useState<ViewName>("chat");
   const [conversationViewMode, setConversationViewMode] = useState<ConversationViewMode>(() => readConversationViewMode());
-  const [inspectorOpen, setInspectorOpen] = useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 1280px)").matches);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [design, setDesign] = useState(false);
   const [model, setModel] = useState<string | null>(null);
@@ -353,6 +353,9 @@ export function Session() {
     </div>
   );
 
+  // The plan lives in the inspector only while it is on screen; otherwise it sits above the chat.
+  const planInChat = compactLayout || !inspectorOpen;
+
   const interruptButton = (
     <button id="interrupt" type="button" className="button ghost small" hidden={!working || archived || inactive} disabled={interrupting} onClick={() => void interrupt()}><Icon name="stop" /><span>Interromper</span></button>
   );
@@ -368,6 +371,12 @@ export function Session() {
     </nav>
   );
 
+  const inspectorButton = (
+    <button id="inspector-toggle" type="button" className={phoneLayout ? "button ghost small inspector-toggle" : "icon-button inspector-toggle"} aria-pressed={inspectorOpen} aria-controls="inspector" aria-label="Inspector" title="Inspector" onClick={toggleInspector}>
+      <Icon name="panel" />{phoneLayout && <span>Inspector</span>}
+    </button>
+  );
+
   const conversationActions = (
     <div className="conversation-actions">
       <button id="model-chip" type="button" className="button ghost small model-chip" title="Modelo atual — clique para trocar no inspector" aria-label="Modelo atual da conversa" onClick={() => setInspectorOpen(true)}>{picker.model ? shortModel(picker.model) : "Modelo padrão"}</button>
@@ -375,24 +384,15 @@ export function Session() {
       <button id="open-pr" type="button" className="button ghost small" hidden={!pullRequest.canOpen || agentPr.enabled} disabled={pullRequest.busy} aria-busy={pullRequest.busy || undefined} onClick={() => void pullRequest.open()}>
         <Icon name={pullRequest.busy ? "loader" : "git-pull-request"} className={pullRequest.busy ? "icon spin" : "icon"} /><span>{pullRequest.busy ? "Abrindo PR…" : "Abrir PR"}</span>
       </button>
-      {!phoneLayout && (
-        <button id="artifacts-toggle" type="button" className={`button ghost small artifacts-toggle${view === "artifacts" ? " is-active" : ""}`} aria-pressed={view === "artifacts"} aria-controls="artifact-pane" aria-label="Artefatos (Artifacts)" hidden={!artifactsAvailable} onClick={() => selectView(view === "artifacts" ? "chat" : "artifacts")}>
-          <Icon name="sparkles" /><span>Artefatos</span>
-          {artifactState.artifacts.length > 0 && <b className="artifact-count">{artifactState.artifacts.length}</b>}
-        </button>
-      )}
-      {!phoneLayout && interruptButton}
-      <button id="inspector-toggle" type="button" className="button ghost small inspector-toggle" aria-pressed={inspectorOpen} aria-controls="inspector" onClick={toggleInspector}>
-        <Icon name="panel" /><span>Inspector</span>
-      </button>
+      {phoneLayout && inspectorButton}
     </div>
   );
 
   const exportButton = (
-    <button id="export-conversation" type="button" className={phoneLayout ? "button ghost small" : "icon-button"} hidden={phase !== "ready"} disabled={!loaded} aria-label="Exportar conversa em Markdown" title="Exportar conversa em Markdown" onClick={() => setExporting(true)}><Icon name="download" />{phoneLayout && <span>Exportar conversa</span>}</button>
+    <button id="export-conversation" type="button" className="button ghost small" hidden={phase !== "ready"} disabled={!loaded} aria-label="Exportar conversa em Markdown" title="Exportar conversa em Markdown" onClick={() => setExporting(true)}><Icon name="download" /><span>Exportar conversa</span></button>
   );
   const findButton = (
-    <button id="find-messages" type="button" className={phoneLayout ? "button ghost small" : "icon-button"} hidden={view !== "chat" || phase !== "ready"} aria-pressed={finding} aria-label="Buscar na conversa" title="Buscar na conversa (Ctrl+F)" onClick={() => setFinding(open => !open)}><Icon name="search" />{phoneLayout && <span>Buscar na conversa</span>}</button>
+    <button id="find-messages" type="button" className="button ghost small" hidden={view !== "chat" || phase !== "ready"} aria-pressed={finding} aria-label="Buscar na conversa" title="Buscar na conversa (Ctrl+F)" onClick={() => setFinding(open => !open)}><Icon name="search" /><span>Buscar na conversa</span></button>
   );
 
   return (
@@ -420,31 +420,24 @@ export function Session() {
           </div>
           {session ? <SessionMeta session={session} /> : <div id="session-meta" className="conversation-meta" />}
         </div>
-        {!compactLayout && conversationActions}
-        {compactLayout && !phoneLayout && viewModeControl}
-        {phoneLayout && (
-          <div className="conversation-phone-actions">
-            {usage && <SessionContextMeter usage={usage} model={model} />}
-            {interruptButton}
-            <SessionMenu>
-              {viewNav}
-              {viewModeControl}
-              {conversationActions}
-              {findButton}
-              {exportButton}
-              <button type="button" className="button ghost small" onClick={() => setNavOpen(true)}><Icon name="menu" /><span>Navegação</span></button>
-            </SessionMenu>
-          </div>
-        )}
+        <div className="conversation-header-actions">
+          {phoneLayout && usage && <SessionContextMeter usage={usage} model={model} />}
+          {interruptButton}
+          {!phoneLayout && inspectorButton}
+          <SessionMenu>
+            {phoneLayout && viewNav}
+            {viewModeControl}
+            {conversationActions}
+            {findButton}
+            {exportButton}
+            {phoneLayout && <button type="button" className="button ghost small" onClick={() => setNavOpen(true)}><Icon name="menu" /><span>Navegação</span></button>}
+          </SessionMenu>
+        </div>
       </header>
       {!phoneLayout && (<div className="session-toolbar">
         {viewNav}
-        {compactLayout && conversationActions}
-        {!compactLayout && viewModeControl}
         <div className="session-toolbar-meta">
-          {(running || usage) && <SessionContextMeter usage={usage} model={model} />}
-          {exportButton}
-          {findButton}
+          {usage && <SessionContextMeter usage={usage} model={model} />}
         </div>
       </div>)}
       <p id="error" role="alert" hidden={!error}>{error}</p>
@@ -458,7 +451,7 @@ export function Session() {
       <div className="conversation-body">
       <div id="panes" ref={panesRef} className="session-panes" data-view={view} data-resizable={panesResizable ? "true" : undefined} data-resizing={paneResize.resizing ? "true" : undefined} style={panesResizable ? ({ "--side-pane-width": `${paneResize.width}px` } as CSSProperties) : undefined}>
         <section id="chat-pane" className="chat-pane" aria-label="Conversa">
-          {compactLayout && <TodoPanel todos={todos} />}
+          {planInChat && <TodoPanel todos={todos} />}
           <div className="messages-wrap">
             {finding && phase === "ready" && view === "chat" && (
               <ConversationFind root={messages} refreshKey={contentSize} onClose={() => setFinding(false)} />
@@ -600,7 +593,7 @@ export function Session() {
         permissionMode={permissionsMode.mode}
         context={usage}
         diffCount={diffCount}
-        todos={compactLayout ? [] : todos}
+        todos={planInChat ? [] : todos}
         onClose={() => setInspectorOpen(false)}
         onModelChanged={value => { setModel(value); void refreshContext(); }}
         onError={showError}

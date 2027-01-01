@@ -7,7 +7,7 @@ const initScript = readFileSync(new URL("../src/web/public/theme-init.js", impor
 
 function runInit(stored: unknown, prefersLight: boolean) {
   const dataset: Record<string, string> = {};
-  const meta = { content: "#181816" };
+  const meta = { content: "#0f1013" };
   const document = {
     documentElement: { dataset },
     querySelector: () => ({ setAttribute: (_name: string, value: string) => { meta.content = value; } }),
@@ -39,20 +39,20 @@ test("appearance validator accepts the four skins and auto only", () => {
 test("theme-init paints the resolved skin before first paint without losing the auto preference", () => {
   const light = runInit("auto", true);
   expect(light.dataset).toEqual({ skin: "light", theme: "light", appearance: "auto" });
-  expect(light.color).toBe("#f5f4ed");
+  expect(light.color).toBe("#f3f4f7");
 
   const dark = runInit("auto", false);
   expect(dark.dataset).toEqual({ skin: "dark", theme: "dark", appearance: "auto" });
-  expect(dark.color).toBe("#181816");
+  expect(dark.color).toBe("#0f1013");
 
   const forest = runInit("forest", true);
   expect(forest.dataset).toEqual({ skin: "forest", theme: "canto", appearance: "forest" });
-  expect(forest.color).toBe("#15170f");
+  expect(forest.color).toBe("#0a0f16");
 
   for (const stored of [null, "unknown", 7, "{bad"]) {
     const ignored = runInit(stored, true);
     expect(ignored.dataset).toEqual({});
-    expect(ignored.color).toBe("#181816");
+    expect(ignored.color).toBe("#0f1013");
   }
 });
 
@@ -82,12 +82,12 @@ test("applyTheme persists the preference and reacts to system changes only in au
     applyTheme("auto");
     expect(dataset).toEqual({ skin: "dark", theme: "dark", appearance: "auto" });
     expect(storage.get("harness-appearance")).toBe(JSON.stringify("auto"));
-    expect(color).toBe("#181816");
+    expect(color).toBe("#0f1013");
 
     matches = true;
     listener?.({ matches });
     expect(dataset).toEqual({ skin: "light", theme: "light", appearance: "auto" });
-    expect(color).toBe("#f5f4ed");
+    expect(color).toBe("#f3f4f7");
 
     applyTheme("forest");
     matches = false;

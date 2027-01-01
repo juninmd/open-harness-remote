@@ -57,9 +57,9 @@ export function PullRequests() {
   }, [refreshAll]);
 
   return (
-    <Shell active="pull-requests" eyebrow="Git" title="Pull requests">
+    <Shell active="pull-requests" title="Pull requests">
       <div className="page-stack pull-requests-shell">
-        <PageHeader title="Pull requests" description="Acompanhe PRs e MRs abertos pelas sessões e o estado dos checks do pipeline." />
+        <PageHeader title="Pull requests" />
         <h2 className="sr-only">PRs das sessões</h2>
         <p id="refresh-status" className="refresh-status" role="status">{message}</p>
         <p id="error" role="alert" hidden={!error}>{error}</p>

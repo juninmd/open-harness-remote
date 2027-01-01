@@ -4,7 +4,7 @@ A interface web foi reescrita em 2026 com a arquitetura de layout e a linguagem 
 
 ## Princípios
 
-- **Shell coeso.** Sidebar de 248 px com marca, ação principal "Nova sessão", navegação agrupada (Trabalho / Sistema), busca `Ctrl K`, status do Kubernetes e saída. No celular a sidebar vira drawer acessível pelo botão de menu da topbar; o mesmo componente `Shell` atende todas as páginas, com título grande (`PageHeader`) na área de conteúdo e breadcrumb curto na topbar. Abaixo de 768 px a topbar mostra só o nome da página, o título grande e a descrição ficam apenas para leitores de tela, e os ajustes de celular vivem em `src/web/phone.css`.
+- **Shell coeso.** Sidebar de 248 px com marca, ação principal "Nova sessão", navegação em dois grupos sem rótulo, busca `Ctrl K` e saída. No celular a sidebar vira drawer acessível pelo botão de menu da topbar; o mesmo componente `Shell` atende todas as páginas, com título grande (`PageHeader`) na área de conteúdo e breadcrumb curto na topbar. Abaixo de 768 px a topbar mostra só o nome da página, o título grande e a descrição ficam apenas para leitores de tela, e os ajustes de celular vivem em `src/web/phone.css`.
 - **Cor com significado.** O tema padrão usa fundo `#14171c`, painéis `#191e25`, bordas `#2d3744`, texto `#e8eef5` e acento menta `#87d9c2`; claro, meia-noite e floresta derivam a mesma estrutura de tokens. Verde indica executor vivo, âmbar indica espera/autorização, azul indica preparação e vermelho indica erro. O mesmo vocabulário aparece na lista, na conversa e nos PRs.
 - **Densidade legível.** O corpo usa 15 px (`--fs-body`), metadados ficam no piso de 13 px (`--fs-caption`, sem rótulos em caixa alta espaçada), a conversa fica centrada num limite de 52 rem e os painéis secundários (inspector, terminal, diff, browser) são contexto recolhível em vez de disputar espaço.
 - **Movimento discreto.** Transições de 150–220 ms, pulso apenas no estado vivo e respeito total a `prefers-reduced-motion`.
@@ -21,8 +21,8 @@ A interface web foi reescrita em 2026 com a arquitetura de layout e a linguagem 
 
 ### Conversa (`/session?id=…`)
 
-- Topbar com voltar, título, estado do agente, repositório/branch/PR e ações (modelo, PR, interromper, inspector). Barra de abas abaixo separa Conversa, Terminal, Ambos, Split, Browser e Alterações do medidor de contexto e da busca.
-- Inspector ("Contexto") como coluna lateral fixa no desktop e gaveta no celular, com cartões de Ambiente, Sessão, Contexto, Revisão e seletor de modelo; recolhível pelo botão Inspector.
+- Topbar com voltar, título, estado do agente, repositório/branch/PR, interromper (durante o turno), Inspector e **Mais ações** (modo da conversa, modelo, VS Code, abrir PR, buscar e exportar). Barra de abas abaixo separa as visões, Artefatos incluso.
+- Inspector ("Contexto") como coluna lateral fixa no desktop e gaveta no celular, com cartões de Ambiente, Sessão, Contexto, Revisão e seletor de modelo; fechado por padrão, aberto pelo botão Inspector.
 - Mensagens com Markdown seguro (títulos, listas, tabelas, código, links apenas `http(s)`/`mailto`), cartões de ferramenta expansíveis e botão de copiar.
 - Aprovações com ações Permitir uma vez / Permitir sempre / Recusar.
 - Artefatos publicados pelo agente aparecem como cards editoriais compactos na conversa (também em uma faixa de artefatos) e abrem no painel lateral **Artefatos**, com seletor de versões, abas Prévia/Código, copiar, baixar e tela cheia; no celular o painel vira um sheet lateral sobre a conversa. A prévia HTML/SVG/Mermaid/Markdown/gráfico/JSON roda isolada em iframe sem `allow-same-origin` e sem rede.

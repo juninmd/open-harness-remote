@@ -1,80 +1,45 @@
-/* Visual pass: one elevation and radius scale, quieter chrome, panels that adapt to their own width.
-   Same layer as shell.css and loaded after it; mobile.css and phone.css stay unlayered and still win. */
+/* Sonido's geometry and surfaces applied to the harness classes: one control height, one radius
+   scale, hairlines instead of shadows, and no box inside a box. */
 @layer harness {
+.button { border-radius: var(--sn-radius-control); box-shadow: none; }
+.button.small { border-radius: var(--sn-radius-sm); }
+@media (min-width: 768px) {
+  .button:not(.small) { min-height: var(--sn-control-h); }
+}
+.button.primary { background: var(--sn-color-btn-primary-bg); color: var(--sn-color-btn-primary-fg); box-shadow: none; }
+.button:not(:disabled):active { transform: scale(0.98); }
+.sidebar-new { border-radius: var(--sn-radius-control); }
+.sidebar-nav { gap: var(--sn-space-4); }
 
-:root {
-  --r-sm: 8px;
-  --r-md: 12px;
-  --r-lg: 18px;
-  --hairline: color-mix(in srgb, var(--border) 72%, transparent);
-  --elev-1: 0 1px 2px rgb(0 0 0 / 0.14), 0 8px 24px -20px rgb(0 0 0 / 0.55);
-  --elev-2: 0 2px 6px rgb(0 0 0 / 0.16), 0 24px 48px -28px rgb(0 0 0 / 0.65);
-}
-:root[data-theme="light"] {
-  --elev-1: 0 1px 2px rgb(40 30 20 / 0.06), 0 8px 24px -20px rgb(40 30 20 / 0.2);
-  --elev-2: 0 2px 6px rgb(40 30 20 / 0.07), 0 20px 40px -28px rgb(40 30 20 / 0.28);
-}
-::selection { background: color-mix(in srgb, var(--accent) 38%, transparent); }
 h1, h2, h3 { text-wrap: balance; }
 p { text-wrap: pretty; }
-time, dd, .artifact-count { font-variant-numeric: tabular-nums; }
-button, .button, summary { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 
-/* Controls answer hover and press the same way everywhere. */
-.button { border-radius: var(--r-sm); transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease; }
-.button:not(:disabled):active, .icon-button:not(:disabled):active { transform: scale(0.97); }
-.button.primary { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 6px 16px -10px color-mix(in srgb, var(--accent) 80%, transparent); }
-.button.ghost { border-color: var(--hairline); }
-
-/* Shell */
-.app-sidebar { border-right-color: var(--hairline); }
-.app-topbar { border-bottom-color: var(--hairline); }
-.page-header h1 { font-family: var(--display); letter-spacing: var(--tracking-tight); }
-
-/* Overview: one centred column, the launcher first, numbers as a quiet strip. */
-.page-stack.overview { width: 100%; max-width: 60rem; margin-inline: auto; }
-.overview-top { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.create-panel { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px 28px; padding: 22px 24px; border-radius: var(--r-lg); box-shadow: var(--elev-2); }
-.overview-panel { padding: 0 4px; border: 0; background: transparent; box-shadow: none; }
-.overview-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
-.stat { grid-auto-flow: column; grid-auto-columns: max-content; align-items: baseline; justify-content: start; gap: 8px; padding: 6px 0; border: 0; background: transparent; }
-.stat:hover { background: transparent; }
-.stat dd { grid-row: 1; grid-column: 1; grid-auto-flow: column; align-items: center; }
-.stat dt { grid-row: 1; grid-column: 2; }
-.stat strong { font-size: var(--fs-h3); }
-.stat-meter { width: 3.5rem; }
-.sessions-section { max-width: none; }
-
+/* Pages: a title, the content, nothing else around it. */
+.page-stack.overview { max-width: 48rem; margin-inline: auto; width: 100%; }
+.create-panel { margin: 0; padding: 0; }
+#create.create-actions { padding: 0; }
+.composer-hints { display: none; }
+.conversation-header-actions .icon-button { color: var(--text-muted); }
 @media (min-width: 768px) {
-/* Lists are one surface with hairlines instead of a stack of boxes. */
-.sessions-grid { gap: 0; overflow: hidden; border: 1px solid var(--hairline); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--elev-1); }
-.session-card { border: 0; border-radius: 0; background: transparent; }
-.session-card + .session-card { border-top: 1px solid var(--hairline); }
-.session-card:hover { background: color-mix(in srgb, var(--surface-2) 55%, transparent); box-shadow: none; }
-.session-card.is-pinned { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+  .app-topbar .topbar-crumbs { visibility: hidden; }
+  .sessions-grid { display: flex; flex-direction: column; gap: 0; }
+  .sessions-grid > * { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; box-shadow: none; }
 }
+@media (min-width: 768px) and (hover: hover) {
+  .session-card:not(:hover):not(:focus-within) .session-card-actions { opacity: 0; }
+}
+.settings-card, .environment-card { box-shadow: none; }
+.settings-card .settings-card, .inspector section, .environment-row, .egress-row { background: none; box-shadow: none; }
+.inspector section { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
 
 /* Conversation */
-.conversation-topbar, .session-toolbar { border-color: var(--hairline); }
-@media (min-width: 768px) {
-  .conversation-actions .button.ghost { border-color: transparent; background: transparent; color: var(--text-secondary); }
-  .conversation-actions .button.ghost:not(:disabled):hover, .conversation-actions .button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
-}
-.session-tabs, .session-toolbar .segmented { border-color: var(--hairline); border-radius: var(--r-md); }
-.session-tabs button, .session-toolbar .segmented button { border-radius: var(--r-sm); }
-.composer-box { border-radius: var(--r-lg); box-shadow: var(--elev-2); }
 .composer-stack { grid-template-columns: minmax(0, 1fr); min-width: 0; }
-.composer-box, .composer-toolbar { min-width: 0; }
-.composer-hints { flex: 1 1 0; min-width: 0; text-align: right; }
-.composer { container: composer / inline-size; }
-@container composer (max-width: 44rem) {
-  .composer-toolbar .composer-hints { display: none; }
-}
-.approval-card, .artifact-card-button, .inbox-item, .todo-panel .sn-plan { border-radius: var(--r-md); }
-.artifact-card-button { border-color: var(--hairline); }
-.inspector-section, .settings-card, .env-section { border-color: var(--hairline); border-radius: var(--r-md); }
+.composer-box { border-radius: var(--sn-radius); box-shadow: none; }
+.model-pill-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-heading { flex: 1; min-width: 0; }
+.session-tabs { border: 0; background: none; }
+.session-toolbar-meta { margin-left: auto; }
 
-/* Side panels follow their own width, not the window's. */
 .diff-pane { container: diff / inline-size; overflow-y: auto; }
 @container diff (max-width: 40rem) {
   /* A narrow panel scrolls as one column, so the controls cannot squeeze the code away. */
@@ -90,41 +55,27 @@ button, .button, summary { -webkit-tap-highlight-color: transparent; touch-actio
   .session-card:not(:hover, :focus-within) .session-card-tools .icon-button:not([aria-pressed="true"]) { opacity: 0; }
 }
 
-/* The conversation toolbar stays on one line by dropping decoration as it narrows. */
-.session-toolbar { container: toolbar / inline-size; }
-.session-toolbar-meta { margin-left: auto; }
-@container toolbar (max-width: 80rem) {
-  .session-tabs .icon { display: none; }
+.session-menu {
+  width: 18rem; max-width: 100vw; max-height: 85dvh; margin: calc(var(--topbar-height) + 4px) 12px auto auto; padding: 0; overflow-y: auto;
+  border: 1px solid var(--border-strong); border-radius: var(--sn-radius-control); background: var(--surface); color: var(--text);
 }
-@container toolbar (max-width: 64rem) {
-  .session-toolbar-meta #context-meter { display: grid; width: auto; min-width: 2.25rem; }
-  .session-toolbar-meta #context-meter .session-context__caption,
-  .session-toolbar-meta #context-meter #context-label { display: none; }
-  .session-toolbar-meta #context-meter .session-context__compact { display: inline; }
+.session-menu::backdrop { background: var(--sn-scrim-soft); }
+.session-menu-body { display: grid; gap: 6px; padding: 8px 14px calc(14px + env(safe-area-inset-bottom)); }
+.session-menu-body > * { grid-area: auto; grid-column: 1 / -1; }
+.session-menu header { display: flex; align-items: center; justify-content: space-between; }
+.session-menu h2 { margin: 0; font-size: var(--fs-h3); }
+.session-menu .segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.session-menu .conversation-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.session-menu .button { width: 100%; min-height: var(--sn-control-h); justify-content: flex-start; }
+.session-menu .button[hidden] { display: none; }
+.session-menu .button span { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
+.session-menu .model-chip { display: inline-flex; }
+.session-menu #model-chip::before { content: "Modelo:"; margin-right: 4px; color: var(--text-muted); }
+.conversation-header-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.session-menu .button { border-color: transparent; }
+@media (max-width: 767px) {
+  .session-menu { width: 100%; max-width: 100%; margin: auto 0 0; border-width: 1px 0 0; border-radius: var(--sn-radius) var(--sn-radius) 0 0; }
+  .session-menu::backdrop { background: var(--sn-scrim); }
+  .session-menu .button { min-height: 2.75rem; }
 }
-@media (min-width: 768px) {
-  .session-toolbar { flex-wrap: wrap; row-gap: 6px; }
-  .session-tabs { flex: 0 1 auto; max-width: 100%; }
-}
-
-/* Below a wide desktop the header actions are icons, so the title keeps its width. */
-@media (min-width: 768px) and (max-width: 1279px) {
-  .conversation-actions :is(#open-vscode, #open-pr, #artifacts-toggle, #inspector-toggle, #interrupt) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .conversation-actions .model-chip { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .conversation-heading { flex: 1; min-width: 14rem; }
-}
-@media (min-width: 768px) and (max-width: 900px) {
-  .session-tabs { flex: 1 0 100%; order: -1; }
-  .session-toolbar .conversation-actions { flex: 0 1 auto; }
-}
-
-@media (min-width: 768px) and (max-width: 1100px) {
-  /* The composer and the inspector already name the model. */
-  .conversation-actions .model-chip { display: none; }
-}
-
-@media (max-width: 1100px) {
-  .create-panel { grid-template-columns: minmax(0, 1fr); }
-}
-
 }

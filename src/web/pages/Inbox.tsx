@@ -130,13 +130,13 @@ export function Inbox() {
     ].filter(Boolean).join(" · ");
 
   return (
-    <Shell active="inbox" eyebrow="Atenção" title="Inbox" actions={
+    <Shell active="inbox" title="Inbox" actions={
       <button id="inbox-refresh" type="button" className="button ghost small" disabled={refreshing} onClick={() => void refresh()}>
         <Icon name={refreshing ? "loader" : "refresh-cw"} className={refreshing ? "icon spin" : "icon"} />Atualizar
       </button>
     }>
       <div className="page-stack inbox-shell">
-        <PageHeader title="Inbox" description="Falhas de sessão, aprovações, perguntas e segredos pendentes, PRs e erros do sync de labels reunidos em um só lugar." />
+        <PageHeader title="Inbox" />
         <p id="error" role="alert" hidden={!error}>{error}</p>
         <div className="board-filters inbox-toolbar">
           <label className="board-search">

@@ -146,7 +146,7 @@ export function Board() {
     : "Sync de labels desativado";
 
   return (
-    <Shell active="board" eyebrow="Fluxo" title="Quadro" actions={
+    <Shell active="board" title="Quadro" actions={
       <>
         <span id="board-sync" className={`board-sync-pill${lanes?.enabled ? " is-on" : ""}`}>{laneSync}</span>
         <button id="board-refresh" type="button" className="button ghost small" disabled={refreshing} onClick={() => void refresh()}>
@@ -158,7 +158,6 @@ export function Board() {
         <PageHeader
           title="Quadro"
           meta={<span className="page-count">{total}</span>}
-          description="Colunas seguem o estado real: execução, atenção, CI e revisões do PR."
         />
         <p id="error" role="alert" hidden={!error}>{error}</p>
         <div className="board-filters">
@@ -227,7 +226,6 @@ export function Board() {
             </section>
           ))}
         </section>
-        <p className="board-help">Arraste um card parado ou use o seletor “Mover para” para trocar a coluna. Com o sync ativo, a coluna vira o label da issue no GitHub/GitLab (e o contrário também).</p>
       </div>
     </Shell>
   );

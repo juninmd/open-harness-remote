@@ -4,11 +4,10 @@ const BUILD = /*BUILD*/ "dev";
 const CACHE = "harness-shell-" + BUILD;
 // Fonts are stable public URLs (not content-hashed), so the worker caches them with the shell for offline text rendering.
 const FONTS = [
-  "/fonts/instrument-sans-latin-wght-normal.woff2",
-  "/fonts/instrument-sans-latin-ext-wght-normal.woff2",
-  "/fonts/fraunces-latin-wght-normal.woff2",
-  "/fonts/fraunces-latin-ext-wght-normal.woff2",
-  "/fonts/fraunces-latin-wght-italic.woff2",
+  "/fonts/inter-latin-wght-normal.woff2",
+  "/fonts/inter-latin-ext-wght-normal.woff2",
+  "/fonts/plus-jakarta-sans-latin-wght-normal.woff2",
+  "/fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2",
   "/fonts/jetbrains-mono-latin-wght-normal.woff2",
   "/fonts/jetbrains-mono-latin-ext-wght-normal.woff2",
 ];

@@ -86,7 +86,6 @@ export function Mobile() {
   return (
     <Shell
       active="mobile"
-      eyebrow="Companion"
       title="Mobile"
       actions={
         <Link className="button ghost max-sm:hidden" href="/">
@@ -96,7 +95,7 @@ export function Mobile() {
       }
     >
       <div className="page-stack mobile-shell">
-        <PageHeader title="Companion mobile" description="Responda aprovações pendentes e acompanhe as sessões em execução em uma tela feita para o toque." />
+        <PageHeader title="Companion mobile" />
         <p id="mobile-status" className="muted" role="status">{status}</p>
         <p id="error" role="alert" hidden={!error}>{error}</p>
         <section id="mobile-approvals" className="mobile-approvals" aria-label="Aprovações pendentes">

@@ -63,7 +63,7 @@ export function faviconBadgeSvg(count: number): string {
     '<g fill="none" stroke="#fbf2e2" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">',
     '<path d="M20 15 37 27 20 39"/><path d="M24 50h19"/>',
     "</g>",
-    '<circle cx="46" cy="18" r="16" fill="#d64545" stroke="#181816" stroke-width="3"/>',
+    '<circle cx="46" cy="18" r="16" fill="#d64545" stroke="#0f1013" stroke-width="3"/>',
     `<text x="46" y="${label.length >= 3 ? 23 : 25}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="${fontSize}" font-weight="700" fill="#fff">${label}</text>`,
     "</svg>",
   ].join("");

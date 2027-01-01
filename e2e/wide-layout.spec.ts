@@ -28,3 +28,14 @@ test("the composer stays inside the chat when a side panel opens", async ({ page
   const send = (await page.locator("#send").boundingBox())!;
   expect(send.x + send.width).toBeLessThanOrEqual(chat.x + chat.width);
 });
+
+test("the header keeps secondary actions in one menu", async ({ page }) => {
+  await openSession(page, 1440, 900);
+  await expect(page.locator("#inspector")).toBeHidden();
+  await expect(page.locator("#conversation-view-mode")).toBeHidden();
+  await page.locator("#session-menu-toggle").click();
+  await expect(page.locator("#session-menu #conversation-view-mode")).toBeVisible();
+  await expect(page.locator("#session-menu #export-conversation")).toBeVisible();
+  // Every menu entry is named, never icon-only.
+  expect((await page.locator("#session-menu #open-pr span").boundingBox())!.width).toBeGreaterThan(20);
+});

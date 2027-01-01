@@ -16,8 +16,8 @@ test.describe("real-stack mobile 390x844 (dark and light)", () => {
       await page.waitForFunction(expected => document.documentElement.dataset.theme === expected, theme, { timeout: 8_000 });
       expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
       const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-      if (theme === "dark") expect(background).not.toMatch(/rgb\(245/);
-      else expect(background).toMatch(/rgb\(245/);
+      if (theme === "dark") expect(background).not.toMatch(/^lab\(9/);
+      else expect(background).toMatch(/^lab\(9/);
 
       await page.locator(".topbar-menu").click();
       await page.locator(".app-sidebar.is-open").waitFor({ timeout: 5_000 });

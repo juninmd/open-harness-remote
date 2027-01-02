@@ -1002,13 +1002,6 @@ select {
 .shortcuts-hint { color: var(--text-faint); font-size: var(--fs-caption); }
 .shortcuts-list dd { display: flex; flex: none; align-items: center; gap: 0.15rem; margin: 0; }
 .shortcuts-list kbd { font-family: var(--mono); font-size: var(--fs-mono); }
-.inspector {
-  position: fixed; top: 0; right: 0; bottom: 0; z-index: 60; width: min(21rem, 92vw); overflow-y: auto;
-  border-left: 1px solid var(--border); background: var(--bg-elevated); padding: 1rem; box-shadow: -18px 0 40px rgb(0 0 0 / .35);
-}
-.inspector-fields { display: grid; gap: 0.55rem; margin-top: 0.8rem; }
-.inspector-fields dt { color: var(--text-faint); font-size: var(--fs-caption); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-normal); text-transform: none; }
-.inspector-fields dd { margin: 0.1rem 0 0; font-size: var(--fs-small); overflow-wrap: anywhere; }
 .mobile-shell { display: grid; gap: 1rem; padding: 1rem; max-width: 44rem; }
 .mobile-approvals { display: grid; gap: 0.8rem; }
 .mobile-approval-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }

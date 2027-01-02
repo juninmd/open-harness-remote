@@ -61,8 +61,7 @@
   .conversation-header-actions #context-meter :is(.session-context__track, .session-context__caption, #context-label) { display: none; }
   .conversation-header-actions #context-meter .session-context__compact { display: inline; }
 
-  .inspector { width: 100%; }
-  .preview-port .sn-field__control, .inspector .sn-field__control { min-height: 2.75rem; }
+  .preview-port .sn-field__control { min-height: 2.75rem; }
 
   .terminal-topbar { flex-wrap: wrap; }
   .terminal-topbar h1 { flex: 1 0 calc(100% - 4rem); }

@@ -35,6 +35,7 @@ import { ArtifactPane } from "./session/ArtifactPane";
 import { useSessionArtifacts } from "./session/useSessionArtifacts";
 import { InactiveNotice } from "./session/InactiveNotice";
 import { Inspector } from "./session/Inspector";
+import type { InspectorTab } from "./session/InspectorTabs";
 import { PreviewPane } from "./session/PreviewPane";
 import { TerminalPane } from "./session/TerminalPane";
 import { PaneResizeHandle, usePaneResize } from "./session/PaneResizeHandle";
@@ -104,6 +105,7 @@ export function Session() {
   const [view, setView] = useState<ViewName>("chat");
   const [conversationViewMode, setConversationViewMode] = useState<ConversationViewMode>(() => readConversationViewMode());
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("activity");
   const [navOpen, setNavOpen] = useState(false);
   const [design, setDesign] = useState(false);
   const [model, setModel] = useState<string | null>(null);
@@ -114,7 +116,6 @@ export function Session() {
   const [exporting, setExporting] = useState(false);
   const [activeTurnIndex, setActiveTurnIndex] = useState(0);
   const [conversationAttention, setConversationAttention] = useState(INITIAL_ATTENTION);
-  const compactLayout = useMediaQuery("(max-width: 900px)");
   const desktopLayout = useMediaQuery("(min-width: 1024px)");
   const phoneLayout = useMediaQuery("(max-width: 767px)");
   const panesRef = useRef<HTMLDivElement>(null);
@@ -353,8 +354,15 @@ export function Session() {
     </div>
   );
 
-  // The plan lives in the inspector only while it is on screen; otherwise it sits above the chat.
-  const planInChat = compactLayout || !inspectorOpen;
+  // Plan and subtasks live in the inspector while it is on screen; otherwise they sit above the chat.
+  const delegationPanel = (
+    <DelegationPanel
+      view={delegations.view}
+      error={delegations.error}
+      cancelling={delegations.cancelling}
+      onCancel={childId => void delegations.cancel(childId)}
+    />
+  );
 
   const interruptButton = (
     <button id="interrupt" type="button" className="button ghost small" hidden={!working || archived || inactive} disabled={interrupting} onClick={() => void interrupt()}><Icon name="stop" /><span>Interromper</span></button>
@@ -379,7 +387,7 @@ export function Session() {
 
   const conversationActions = (
     <div className="conversation-actions">
-      <button id="model-chip" type="button" className="button ghost small model-chip" title="Modelo atual — clique para trocar no inspector" aria-label="Modelo atual da conversa" onClick={() => setInspectorOpen(true)}>{picker.model ? shortModel(picker.model) : "Modelo padrão"}</button>
+      <button id="model-chip" type="button" className="button ghost small model-chip" title="Modelo atual — clique para trocar no inspector" aria-label="Modelo atual da conversa" onClick={() => { setInspectorTab("details"); setInspectorOpen(true); }}>{picker.model ? shortModel(picker.model) : "Modelo padrão"}</button>
       {auth.vscodeEnabled && running && <VsCodeButton sessionId={id} onError={showError} />}
       <button id="open-pr" type="button" className="button ghost small" hidden={!pullRequest.canOpen || agentPr.enabled} disabled={pullRequest.busy} aria-busy={pullRequest.busy || undefined} onClick={() => void pullRequest.open()}>
         <Icon name={pullRequest.busy ? "loader" : "git-pull-request"} className={pullRequest.busy ? "icon spin" : "icon"} /><span>{pullRequest.busy ? "Abrindo PR…" : "Abrir PR"}</span>
@@ -451,7 +459,7 @@ export function Session() {
       <div className="conversation-body">
       <div id="panes" ref={panesRef} className="session-panes" data-view={view} data-resizable={panesResizable ? "true" : undefined} data-resizing={paneResize.resizing ? "true" : undefined} style={panesResizable ? ({ "--side-pane-width": `${paneResize.width}px` } as CSSProperties) : undefined}>
         <section id="chat-pane" className="chat-pane" aria-label="Conversa">
-          {planInChat && <TodoPanel todos={todos} />}
+          {!inspectorOpen && <TodoPanel todos={todos} />}
           <div className="messages-wrap">
             {finding && phase === "ready" && view === "chat" && (
               <ConversationFind root={messages} refreshKey={contentSize} onClose={() => setFinding(false)} />
@@ -509,12 +517,7 @@ export function Session() {
           {running && (
             <SecretRequestCards requests={secrets.requests} sessionId={id} refresh={secrets.refresh} onError={showError} />
           )}
-          <DelegationPanel
-            view={delegations.view}
-            error={delegations.error}
-            cancelling={delegations.cancelling}
-            onCancel={childId => void delegations.cancel(childId)}
-          />
+          {!inspectorOpen && delegationPanel}
           {agentPr.request && <PullRequestNotice request={agentPr.request} onRetry={() => void pullRequest.open()} />}
           {queued && !running && <QueuedNotice text={queued} onCancel={() => { dropTask(id); setQueued(""); }} />}
           {phoneLayout && view === "chat" && (running || (artifactsAvailable && artifactState.artifacts.length > 0)) && (
@@ -593,7 +596,14 @@ export function Session() {
         permissionMode={permissionsMode.mode}
         context={usage}
         diffCount={diffCount}
-        todos={planInChat ? [] : todos}
+        todos={inspectorOpen ? todos : []}
+        delegation={inspectorOpen ? delegationPanel : null}
+        artifacts={artifactState.artifacts}
+        phone={phoneLayout}
+        tab={inspectorTab}
+        onTab={setInspectorTab}
+        onOpenArtifact={openArtifact}
+        onOpenDiff={running && !archived ? () => selectView("diff") : undefined}
         onClose={() => setInspectorOpen(false)}
         onModelChanged={value => { setModel(value); void refreshContext(); }}
         onError={showError}

@@ -14,7 +14,7 @@
 .choice-select .sn-field__msg { margin: 0; font-size: var(--fs-caption); line-height: var(--lh-small); }
 .settings-card .choice-select { margin-top: 0.9rem; }
 .settings-card .choice-select .sn-field__msg { margin-top: 0; }
-.settings-card .choice-select .sn-field__label, .inspector .choice-select .sn-field__label { margin: 0; }
+.settings-card .choice-select .sn-field__label { margin: 0; }
 .ci-goals-form .choice-select { margin-top: 0; }
 .ci-goals-form .choice-select .sn-field__label { margin: 0 0 0.3rem; }
 .choice-select .sn-field--error .sn-field__control { border-color: var(--danger); }
@@ -25,7 +25,6 @@
 .preview-toolbar .choice-select .sn-combobox__list { max-height: 11rem; }
 .preview-toolbar .choice-select .sn-field__control { width: 100%; min-height: 2rem; padding: 0.25rem 1.8rem 0.25rem 0.55rem; font-size: var(--fs-caption); border-radius: 6px; }
 .preview-toolbar .choice-select .sn-combobox__list { inset-inline-end: auto; min-width: 11rem; }
-.inspector .choice-select .sn-combobox__list { top: auto; bottom: calc(100% + 6px); }
 .sn-field__control { font-family: inherit; }
 
 /* Dense conversation cards: Sonido surfaces, without the card shadow or blur. */

@@ -10,6 +10,7 @@ import "./tailwind.css";
 import "./sonido-overrides.css";
 import "./focus.css";
 import "./shell.css";
+import "./inspector.css";
 import "./polish.css";
 import "./mobile.css";
 import "./phone.css";

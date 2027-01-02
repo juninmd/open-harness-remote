@@ -29,8 +29,7 @@ p { text-wrap: pretty; }
   .session-card:not(:hover):not(:focus-within) .session-card-actions { opacity: 0; }
 }
 .settings-card, .environment-card { box-shadow: none; }
-.settings-card .settings-card, .inspector section, .environment-row, .egress-row { background: none; box-shadow: none; }
-.inspector section { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
+.settings-card .settings-card, .environment-row, .egress-row { background: none; box-shadow: none; }
 
 /* Conversation */
 .composer-stack { grid-template-columns: minmax(0, 1fr); min-width: 0; }

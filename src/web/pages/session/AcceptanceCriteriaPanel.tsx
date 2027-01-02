@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../app/api";
+import { InspectorSection } from "./InspectorSection";
 
 const MAX_LENGTH = 4000;
 
@@ -77,8 +78,7 @@ export function AcceptanceCriteriaPanel({ sessionId, onError }: { sessionId: str
 
   if (!sessionId) return null;
   return (
-    <section id="acceptance-criteria" className="inspector-section acceptance-criteria" aria-labelledby="acceptance-criteria-title">
-      <h3 id="acceptance-criteria-title">Critérios de aceite</h3>
+    <InspectorSection id="acceptance-criteria" title="Critérios de aceite" className="acceptance-criteria">
       <div className="acceptance-criteria-body">
         <label className="acceptance-criteria-label" htmlFor="acceptance-criteria-input">O que o agente deve entregar</label>
         <textarea
@@ -113,6 +113,6 @@ export function AcceptanceCriteriaPanel({ sessionId, onError }: { sessionId: str
           </span>
         </div>
       </div>
-    </section>
+    </InspectorSection>
   );
 }

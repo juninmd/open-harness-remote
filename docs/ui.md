@@ -22,7 +22,7 @@ A interface web foi reescrita em 2026 com a arquitetura de layout e a linguagem 
 ### Conversa (`/session?id=…`)
 
 - Topbar com voltar, título, estado do agente, repositório/branch/PR, interromper (durante o turno), Inspector e **Mais ações** (modo da conversa, modelo, VS Code, abrir PR, buscar e exportar). Barra de abas abaixo separa as visões, Artefatos incluso.
-- Inspector ("Contexto") como coluna lateral fixa no desktop e gaveta no celular, com cartões de Ambiente, Sessão, Contexto, Revisão e seletor de modelo; fechado por padrão, aberto pelo botão Inspector.
+- Inspector ("Visão geral") como coluna lateral no desktop, gaveta no tablet e tela cheia no celular, em três abas: **Atividade** (plano do agente, subtarefas delegadas e critérios de aceite), **Biblioteca** (artefatos, pull request e alterações) e **Detalhes** (modelo, ambiente, sessão e contexto), com seções recolhíveis; fechado por padrão, aberto pelo botão Inspector.
 - Mensagens com Markdown seguro (títulos, listas, tabelas, código, links apenas `http(s)`/`mailto`), cartões de ferramenta expansíveis e botão de copiar.
 - Aprovações com ações Permitir uma vez / Permitir sempre / Recusar.
 - Artefatos publicados pelo agente aparecem como cards editoriais compactos na conversa (também em uma faixa de artefatos) e abrem no painel lateral **Artefatos**, com seletor de versões, abas Prévia/Código, copiar, baixar e tela cheia; no celular o painel vira um sheet lateral sobre a conversa. A prévia HTML/SVG/Mermaid/Markdown/gráfico/JSON roda isolada em iframe sem `allow-same-origin` e sem rede.

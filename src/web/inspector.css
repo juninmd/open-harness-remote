@@ -1,0 +1,73 @@
+/* Session overview: a side column on wide screens, a drawer on tablets, a full screen on phones.
+   Unlayered so it also beats the Sonido component parts it adjusts. */
+.inspector {
+  display: flex; flex-direction: column; flex: none; width: var(--inspector-width); height: 100%; min-height: 0;
+  overflow-y: auto; border-left: 1px solid var(--border); background: var(--surface);
+}
+.inspector[hidden], .inspector [role="tabpanel"][hidden], .inspector-section-body[hidden] { display: none; }
+
+.inspector-heading { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 0 8px 0 16px; }
+.inspector-heading h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.inspector-heading .icon-button { width: 2.75rem; height: 2.75rem; color: var(--text-muted); }
+
+.inspector-tabs { position: sticky; top: 0; z-index: 2; display: grid; flex: none; grid-auto-flow: column; grid-auto-columns: 1fr; border-bottom: 1px solid var(--border); background: var(--surface); }
+.inspector-tabs button { min-height: 2.75rem; padding: 0 4px; border: 0; border-radius: 0; background: transparent; color: var(--text-muted); font-size: var(--fs-small); cursor: pointer; }
+.inspector-tabs button span { display: inline-flex; align-items: center; height: 2.75rem; border-block: 2px solid transparent; }
+.inspector-tabs button[aria-selected="true"] { color: var(--text); font-weight: var(--fw-semibold); }
+.inspector-tabs button[aria-selected="true"] span { border-bottom-color: var(--text); }
+.inspector-tabs button:focus-visible { outline-offset: -2px; }
+
+.inspector-fields { flex: 1; padding: 4px 16px calc(20px + env(safe-area-inset-bottom)); }
+.inspector-fields [role="tabpanel"] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.inspector .todo-panel, .inspector .delegation-panel { margin: 8px 0 0; }
+.inspector .delegation-panel { max-width: none; padding: 0; border: 0; background: transparent; }
+
+.inspector-section h3 { margin: 0; font-size: var(--fs-small); }
+.inspector-section h3 button { display: flex; align-items: center; justify-content: flex-start; gap: 6px; width: 100%; min-height: 2.75rem; padding: 0; border: 0; background: transparent; color: var(--text-muted); font-size: var(--fs-small); font-weight: var(--fw-medium); cursor: pointer; }
+.inspector-section h3 .icon { width: 0.95rem; height: 0.95rem; }
+.inspector-section-body { padding-bottom: 12px; }
+.inspector-section dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; margin: 0; }
+.inspector-section dt { color: var(--text-muted); font-size: var(--fs-caption); }
+.inspector-section dd { margin: 0; font-size: var(--fs-caption); text-align: right; overflow-wrap: anywhere; }
+.inspector-empty { margin: 24px 0; color: var(--text-muted); font-size: var(--fs-small); text-align: center; }
+
+.inspector-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.inspector-cards button { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: 100%; padding: 0; border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; }
+.inspector-card-tile { display: grid; place-items: center; aspect-ratio: 16 / 10; margin-bottom: 2px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--text-muted); }
+.inspector-card-tile .icon { width: 1.5rem; height: 1.5rem; }
+.inspector-cards strong { overflow: hidden; font-size: var(--fs-small); font-weight: var(--fw-medium); white-space: nowrap; text-overflow: ellipsis; }
+.inspector-cards small { color: var(--text-muted); font-size: var(--fs-caption); }
+
+.inspector-rows { margin: 0; padding: 0; list-style: none; }
+.inspector-rows li + li { border-top: 1px solid var(--border); }
+.inspector-rows :is(a, button) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; min-height: 3rem; padding: 0; border: 0; background: transparent; color: var(--text); font-size: var(--fs-small); text-align: left; text-decoration: none; cursor: pointer; }
+.inspector-rows .icon { width: 1.05rem; height: 1.05rem; color: var(--text-muted); }
+.inspector-rows .inspector-forward { transform: rotate(180deg); }
+
+.acceptance-criteria-body { display: grid; gap: 8px; }
+.acceptance-criteria-label { color: var(--text-muted); font-size: var(--fs-caption); }
+.acceptance-criteria textarea { box-sizing: border-box; width: 100%; min-height: 7.5rem; max-height: 16rem; field-sizing: content; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--text); font-family: var(--mono); font-size: var(--fs-mono); line-height: var(--lh-body); resize: vertical; }
+.acceptance-criteria-meta { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.acceptance-criteria-meta small { color: var(--text-faint); font-size: var(--fs-caption); line-height: var(--lh-small); }
+.acceptance-criteria-meta code { font-family: var(--mono); font-size: var(--fs-mono); }
+.acceptance-criteria-count { flex: none; color: var(--text-faint); font-family: var(--mono); font-size: var(--fs-mono); white-space: nowrap; }
+.acceptance-criteria-actions { display: grid; gap: 6px; }
+.acceptance-criteria-actions .button { min-height: 2.75rem; justify-content: center; }
+.acceptance-criteria-status { min-height: 1.1rem; color: var(--text-muted); font-size: var(--fs-caption); }
+
+.inspector-model .inspector-section-body:not([hidden]) { display: grid; gap: 8px; }
+.inspector-model small { color: var(--text-faint); font-size: var(--fs-caption); line-height: var(--lh-body); }
+
+@media (max-width: 1100px) {
+  .inspector { position: fixed; inset: 0 0 0 auto; z-index: 60; width: min(340px, 92vw); height: auto; box-shadow: -20px 0 50px rgb(0 0 0 / 0.45); }
+}
+
+@media (max-width: 767px) {
+  .inspector { width: 100%; border-left: 0; box-shadow: none; padding-top: env(safe-area-inset-top); }
+  .inspector-heading { position: relative; justify-content: center; min-height: 56px; padding: 0 56px; }
+  .inspector-heading h2 { font-size: var(--fs-h3); }
+  .inspector-heading .icon-button { position: absolute; left: 6px; }
+  .inspector-fields { padding-inline: 20px; }
+  .inspector-tabs button, .inspector-section h3 button, .inspector-rows :is(a, button) { font-size: var(--fs-body); }
+  .inspector .sn-field__control { min-height: 2.75rem; }
+}
